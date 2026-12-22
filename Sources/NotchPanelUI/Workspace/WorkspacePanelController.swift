@@ -1,24 +1,52 @@
 import AppKit
 import NotchPanelCore
 import Observation
+import QuartzCore
 import SwiftUI
 
-@MainActor
-@Observable
-final class WorkspaceRevealState {
-    var isPresented: Bool = false
+/// 顶部锚定的根容器视图：保证整个工作台（毛玻璃背景 + 顶栏 + 四象限卡片）作为单一刚体图层统一缩放
+private final class TopAnchoredAnimationView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        syncTopCenterAnchor()
+    }
+
+    func syncTopCenterAnchor() {
+        guard let layer, let superBounds = superview?.bounds else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
+        layer.bounds = CGRect(origin: .zero, size: superBounds.size)
+        layer.position = CGPoint(x: superBounds.midX, y: superBounds.maxY)
+        CATransaction.commit()
+    }
 }
 
 /// 展开态近黑石墨工作台面板控制器。
-/// 惰性创建 NSPanel，配合克制物理弹簧（并尊重减少动态效果）从刘海自然延展展开，绝不移动常驻刘海窗口。
+/// 通过单层 CoreAnimation 顶部锚定弹簧 + WindowServer 整窗透明度同步动画，彻底消除背景与内部卡片收起不同步。
 @MainActor
 public final class WorkspacePanelController {
+    private static let shadowHorizontalPadding: CGFloat = 28
+    private static let shadowBottomPadding: CGFloat = 32
+
     private let store: AppStore
     private let notchController: NotchWindowController
-    private let revealState = WorkspaceRevealState()
     private var panel: NonActivatingPanel?
+    private var animationContainer: TopAnchoredAnimationView?
+    private var hostingView: NSHostingView<WorkspaceRootView>?
+    private var visiblePanelFrame: CGRect = .zero
+    private var animationGeneration: UInt64 = 0
     private var observationTask: Task<Void, Never>?
-    private var hideOrderOutTask: Task<Void, Never>?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
 
@@ -33,15 +61,9 @@ public final class WorkspacePanelController {
 
     public func stop() {
         observationTask?.cancel()
-        hideOrderOutTask?.cancel()
         removeDismissMonitors()
         panel?.orderOut(nil)
     }
-
-    private static let shadowHorizontalPadding: CGFloat = 28
-    private static let shadowBottomPadding: CGFloat = 32
-
-    private var visiblePanelFrame: CGRect = .zero
 
     private func paddedWindowFrame(for contentFrame: CGRect) -> CGRect {
         CGRect(
@@ -70,25 +92,37 @@ public final class WorkspacePanelController {
         window.allowsKeyWindow = true
         window.isOpaque = false
         window.backgroundColor = .clear
-        // 关闭系统窗口阴影，彻底消除 macOS WindowServer 在 borderless 窗口顶缘自动绘制的 1pt 亮边
         window.hasShadow = false
         window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.hidesOnDeactivate = false
 
+        let rootWrapper = NSView(frame: CGRect(origin: .zero, size: windowFrame.size))
+        rootWrapper.wantsLayer = true
+        rootWrapper.autoresizingMask = [.width, .height]
+
+        let animContainer = TopAnchoredAnimationView(frame: rootWrapper.bounds)
+        animContainer.autoresizingMask = [.width, .height]
+
         let root = WorkspaceRootView(
             store: store,
             geometry: geometry,
             panelFrame: contentFrame,
-            revealState: revealState,
             shadowHorizontalPadding: Self.shadowHorizontalPadding,
             shadowBottomPadding: Self.shadowBottomPadding
         )
         let host = NSHostingView(rootView: root)
-        host.frame = CGRect(origin: .zero, size: windowFrame.size)
+        host.frame = animContainer.bounds
         host.autoresizingMask = [.width, .height]
-        window.contentView = host
+
+        animContainer.addSubview(host)
+        rootWrapper.addSubview(animContainer)
+        window.contentView = rootWrapper
+        animContainer.syncTopCenterAnchor()
+
         self.panel = window
+        self.animationContainer = animContainer
+        self.hostingView = host
     }
 
     private func observeExpansionState() {
@@ -118,11 +152,12 @@ public final class WorkspacePanelController {
     }
 
     private func showPanel() {
-        hideOrderOutTask?.cancel()
         if panel == nil {
             setupPanel()
         }
-        guard let panel else { return }
+        guard let panel, let animContainer = animationContainer else { return }
+
+        animationGeneration &+= 1
         let geometry = notchController.currentGeometry
         let contentFrame = geometry.workspacePanelFrame(
             width: NotchTheme.panelWidth,
@@ -131,49 +166,99 @@ public final class WorkspacePanelController {
         visiblePanelFrame = contentFrame
         let windowFrame = paddedWindowFrame(for: contentFrame)
 
-        if let host = panel.contentView as? NSHostingView<WorkspaceRootView> {
-            host.rootView = WorkspaceRootView(
-                store: store,
-                geometry: geometry,
-                panelFrame: contentFrame,
-                revealState: revealState,
-                shadowHorizontalPadding: Self.shadowHorizontalPadding,
-                shadowBottomPadding: Self.shadowBottomPadding
-            )
-        }
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        revealState.isPresented = reduceMotion
+        hostingView?.rootView = WorkspaceRootView(
+            store: store,
+            geometry: geometry,
+            panelFrame: contentFrame,
+            shadowHorizontalPadding: Self.shadowHorizontalPadding,
+            shadowBottomPadding: Self.shadowBottomPadding
+        )
+
         panel.setFrame(windowFrame, display: true)
-        panel.alphaValue = 1
+        animContainer.syncTopCenterAnchor()
+        animContainer.layer?.removeAllAnimations()
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            animContainer.layer?.transform = CATransform3DIdentity
+            CATransaction.commit()
+            panel.alphaValue = 1
+            panel.makeKeyAndOrderFront(nil)
+            installDismissMonitors()
+            return
+        }
+
+        // 先设置模型终态为 identity，再叠加从顶部向下延展的弹簧形变与整窗淡入
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        animContainer.layer?.transform = CATransform3DIdentity
+        CATransaction.commit()
+
+        panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
 
-        if !reduceMotion {
-            DispatchQueue.main.async { [weak self] in
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.88, blendDuration: 0)) {
-                    self?.revealState.isPresented = true
-                }
-            }
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = CATransform3DMakeScale(0.975, 0.90, 1.0)
+        spring.toValue = CATransform3DIdentity
+        spring.mass = 0.9
+        spring.stiffness = 380
+        spring.damping = 30
+        spring.initialVelocity = 0
+        spring.duration = spring.settlingDuration
+        animContainer.layer?.add(spring, forKey: "notchPanelExpand")
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
         }
         installDismissMonitors()
     }
 
     private func hidePanel() {
         removeDismissMonitors()
-        guard let panel else { return }
+        guard let panel, let animContainer = animationContainer else { return }
+
+        animationGeneration &+= 1
+        let currentGen = animationGeneration
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reduceMotion {
-            revealState.isPresented = false
+            animContainer.layer?.removeAllAnimations()
             panel.orderOut(nil)
             return
         }
-        withAnimation(.easeIn(duration: 0.14)) {
-            revealState.isPresented = false
-        }
-        hideOrderOutTask?.cancel()
-        hideOrderOutTask = Task { [weak self, weak panel] in
-            try? await Task.sleep(for: .milliseconds(160))
-            guard !Task.isCancelled, let self, !self.store.isWorkspaceExpanded else { return }
-            panel?.orderOut(nil)
+
+        animContainer.syncTopCenterAnchor()
+        let currentTransform = animContainer.layer?.presentation()?.transform ?? CATransform3DIdentity
+        let targetTransform = CATransform3DMakeScale(0.975, 0.91, 1.0)
+
+        let shrink = CABasicAnimation(keyPath: "transform")
+        shrink.fromValue = currentTransform
+        shrink.toValue = targetTransform
+        shrink.duration = 0.14
+        shrink.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        shrink.fillMode = .forwards
+        shrink.isRemovedOnCompletion = false
+        animContainer.layer?.removeAnimation(forKey: "notchPanelExpand")
+        animContainer.layer?.add(shrink, forKey: "notchPanelCollapse")
+
+        // WindowServer 整窗透明度与根图层缩放严格同步，背景与卡片零错位
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.14
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self, weak panel, weak animContainer] in
+            Task { @MainActor in
+                guard let self, self.animationGeneration == currentGen, !self.store.isWorkspaceExpanded else { return }
+                panel?.orderOut(nil)
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                animContainer?.layer?.removeAllAnimations()
+                animContainer?.layer?.transform = CATransform3DIdentity
+                CATransaction.commit()
+            }
         }
     }
 
@@ -193,16 +278,14 @@ public final class WorkspacePanelController {
             }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { // Escape
+            if event.keyCode == 53 {
                 guard let self, let panel = self.panel else { return event }
-                // 若有下拉菜单、Popover 或弹窗打开，交由子层优先处理 Esc
                 if NotchDropdownRegistry.activePanelCount > 0
                     || panel.attachedSheet != nil
                     || !(panel.childWindows?.isEmpty ?? true)
                     || NSApp.keyWindow !== panel {
                     return event
                 }
-                // 若正在编辑单行输入控件，先退出编辑焦点而非直接收起面板
                 if panel.firstResponder is NSTextView {
                     panel.makeFirstResponder(nil)
                     return nil

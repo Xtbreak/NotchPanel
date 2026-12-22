@@ -7,7 +7,6 @@ public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
     public let geometry: NotchGeometrySnapshot
     public let panelFrame: CGRect
-    let revealState: WorkspaceRevealState
     let shadowHorizontalPadding: CGFloat
     let shadowBottomPadding: CGFloat
 
@@ -19,14 +18,12 @@ public struct WorkspaceRootView: View {
         store: AppStore,
         geometry: NotchGeometrySnapshot,
         panelFrame: CGRect,
-        revealState: WorkspaceRevealState,
         shadowHorizontalPadding: CGFloat = 0,
         shadowBottomPadding: CGFloat = 0
     ) {
         self.store = store
         self.geometry = geometry
         self.panelFrame = panelFrame
-        self.revealState = revealState
         self.shadowHorizontalPadding = shadowHorizontalPadding
         self.shadowBottomPadding = shadowBottomPadding
     }
@@ -96,13 +93,6 @@ public struct WorkspaceRootView: View {
         .shadow(color: Color.black.opacity(0.44), radius: 14, x: 0, y: 9)
         .padding(.horizontal, shadowHorizontalPadding)
         .padding(.bottom, shadowBottomPadding)
-        .scaleEffect(
-            x: (revealState.isPresented || reduceMotion) ? 1.0 : 0.975,
-            y: (revealState.isPresented || reduceMotion) ? 1.0 : 0.91,
-            anchor: .top
-        )
-        .offset(y: (revealState.isPresented || reduceMotion) ? 0 : -8)
-        .opacity(revealState.isPresented ? 1.0 : 0.0)
         .sheet(isPresented: $showingAPISheet) {
             APIConfigSheetView(store: store)
         }

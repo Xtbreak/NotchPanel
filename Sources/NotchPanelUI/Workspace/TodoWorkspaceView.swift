@@ -9,27 +9,34 @@ public struct TodoWorkspaceView: View {
     }
 
     public var body: some View {
-        let columns = [
-            GridItem(.flexible(), spacing: 10),
-            GridItem(.flexible(), spacing: 10),
-        ]
-        LazyVGrid(columns: columns, spacing: 10) {
-            ForEach(TodoPriority.allCases) { priority in
-                TodoQuadrantCard(
-                    priority: priority,
-                    categoryName: store.todoBoard.categoryName(for: priority),
-                    items: sortedItems(for: priority),
-                    onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
-                    onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
-                    onToggleDone: { store.toggleTodoDone(id: $0) },
-                    onUpdate: { id, text, deadline in store.updateTodo(id: id, text: text, deadline: deadline) },
-                    onDelete: { store.deleteTodo(id: $0) },
-                    onClearDone: { store.clearDoneTodos(in: priority) },
-                    onDropTodo: { id in store.moveTodo(id: id, to: priority) }
-                )
+        // 固定 2×2 同步布局，确保四象限卡片在展开与收起动画中与外窗完全同步，零惰性滞后
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                quadrantView(for: .p0)
+                quadrantView(for: .p1)
+            }
+            HStack(spacing: 10) {
+                quadrantView(for: .p2)
+                quadrantView(for: .p3)
             }
         }
         .padding(NotchTheme.outerPadding)
+    }
+
+    private func quadrantView(for priority: TodoPriority) -> some View {
+        TodoQuadrantCard(
+            priority: priority,
+            categoryName: store.todoBoard.categoryName(for: priority),
+            items: sortedItems(for: priority),
+            onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
+            onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
+            onToggleDone: { store.toggleTodoDone(id: $0) },
+            onUpdate: { id, text, deadline in store.updateTodo(id: id, text: text, deadline: deadline) },
+            onDelete: { store.deleteTodo(id: $0) },
+            onClearDone: { store.clearDoneTodos(in: priority) },
+            onDropTodo: { id in store.moveTodo(id: id, to: priority) }
+        )
+        .frame(maxWidth: .infinity)
     }
 
     private func sortedItems(for priority: TodoPriority) -> [TodoItem] {
