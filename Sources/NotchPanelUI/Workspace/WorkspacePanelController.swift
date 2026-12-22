@@ -290,6 +290,12 @@ public final class WorkspacePanelController {
                     panel.makeFirstResponder(nil)
                     return nil
                 }
+                if self.store.isAPIConfigSheetPresented {
+                    Task { @MainActor [weak self] in
+                        self?.store.isAPIConfigSheetPresented = false
+                    }
+                    return nil
+                }
                 Task { @MainActor [weak self] in
                     self?.store.collapseWorkspace()
                 }

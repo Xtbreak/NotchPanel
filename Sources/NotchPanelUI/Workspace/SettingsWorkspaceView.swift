@@ -88,7 +88,7 @@ public struct SettingsWorkspaceView: View {
 
     private var generalSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("本机与唤出", subtitle: "配置全局快捷键、默认展开页与登录自启")
+            sectionTitle("本机与唤出", subtitle: "配置全局快捷键、系统权限、默认展开页与登录自启")
 
             HotkeyRecorderControl(
                 title: "面板唤出快捷键",
@@ -114,9 +114,11 @@ public struct SettingsWorkspaceView: View {
                     store.saveSettings(next)
                 },
                 onRequestPermission: {
-                    Task { _ = await store.services.hotkeyService.requestAccessibilityPermission() }
+                    openAccessibilityPermissionSettings()
                 }
             )
+
+            permissionsCard
 
             settingsCard {
                 HStack {
@@ -241,7 +243,107 @@ public struct SettingsWorkspaceView: View {
                     .buttonStyle(NotchPillButtonStyle(prominent: false))
                 }
             }
+
+            audioPermissionsCard
         }
+    }
+
+    private var permissionsCard: some View {
+        let axGranted = store.hotkeyStatus == .listening || SystemPermissionHelper.isAccessibilityGranted
+        return settingsCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("辅助功能权限")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("用于全局组合键、Fn 快捷键及点击剪贴板卡片直接粘贴")
+                            .font(.system(size: 11))
+                            .foregroundStyle(NotchTheme.textSecondary)
+                    }
+                    Spacer()
+                    if axGranted {
+                        permissionStatusBadge(granted: true, label: "已开启")
+                    } else {
+                        Button("打开系统设置") {
+                            openAccessibilityPermissionSettings()
+                        }
+                        .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    }
+                }
+            }
+        }
+    }
+
+    private var audioPermissionsCard: some View {
+        let micState = SystemPermissionHelper.microphoneState
+        return settingsCard {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("麦克风权限")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("用于本地收音与双音源人声录制")
+                            .font(.system(size: 11))
+                            .foregroundStyle(NotchTheme.textSecondary)
+                    }
+                    Spacer()
+                    if micState == .granted {
+                        permissionStatusBadge(granted: true, label: "已开启")
+                    } else {
+                        Button(micState == .notDetermined ? "请求授权" : "打开系统设置") {
+                            Task {
+                                let granted = await SystemPermissionHelper.requestOrOpenMicrophonePermission()
+                                if !granted {
+                                    store.collapseWorkspace()
+                                }
+                            }
+                        }
+                        .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    }
+                }
+
+                Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("系统音频录制权限")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("仅采集电脑播放声音以实现双音源防降音，可在「仅系统音频录制」中勾选 NotchPanel")
+                            .font(.system(size: 11))
+                            .foregroundStyle(NotchTheme.textSecondary)
+                    }
+                    Spacer()
+                    Button("打开系统设置") {
+                        SystemPermissionHelper.openSystemAudioSettings()
+                        store.collapseWorkspace()
+                    }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                }
+            }
+        }
+    }
+
+    private func permissionStatusBadge(granted: Bool, label: String) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(granted ? NotchTheme.contextNormal : NotchTheme.warningAmber)
+                .frame(width: 6, height: 6)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(granted ? NotchTheme.contextNormal : NotchTheme.textSecondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            (granted ? NotchTheme.contextNormal.opacity(0.12) : Color.white.opacity(0.05)),
+            in: Capsule()
+        )
+    }
+
+    private func openAccessibilityPermissionSettings() {
+        Task { _ = await store.services.hotkeyService.requestAccessibilityPermission() }
+        SystemPermissionHelper.openAccessibilitySettings()
+        store.collapseWorkspace()
     }
 
     private func sectionTitle(_ title: String, subtitle: String) -> some View {

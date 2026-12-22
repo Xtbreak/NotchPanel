@@ -12,7 +12,6 @@ public struct WorkspaceRootView: View {
 
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var showingAPISheet = false
 
     init(
         store: AppStore,
@@ -84,6 +83,24 @@ public struct WorkspaceRootView: View {
                 NotchTheme.graphitePanelTint(notchHeight: headerHeight, totalHeight: panelFrame.height)
             }
         }
+        .overlay {
+            if store.isAPIConfigSheetPresented {
+                ZStack {
+                    Color.black.opacity(0.64)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.isAPIConfigSheetPresented = false
+                        }
+
+                    APIConfigSheetView(store: store) {
+                        store.isAPIConfigSheetPresented = false
+                    }
+                    .padding(.top, headerHeight + 4)
+                    .padding(.bottom, 10)
+                }
+                .transition(.opacity)
+            }
+        }
         .clipShape(clipShape)
         .overlay {
             // 仅描左、底、右三边，顶部 y=0 处零描边，从几何根源杜绝顶部白边
@@ -93,9 +110,6 @@ public struct WorkspaceRootView: View {
         .shadow(color: Color.black.opacity(0.44), radius: 14, x: 0, y: 9)
         .padding(.horizontal, shadowHorizontalPadding)
         .padding(.bottom, shadowBottomPadding)
-        .sheet(isPresented: $showingAPISheet) {
-            APIConfigSheetView(store: store)
-        }
         .sheet(isPresented: $store.isPreviewDrawerOpen) {
             FrontendPreviewDrawer(store: store)
         }
@@ -264,14 +278,14 @@ public struct WorkspaceRootView: View {
         case .recordings:
             RecordingsWorkspaceView(
                 store: store,
-                onOpenAPIConfig: { showingAPISheet = true }
+                onOpenAPIConfig: { store.isAPIConfigSheetPresented = true }
             )
         case .notes:
             NotesWorkspaceView(store: store)
         case .clipboard:
             ClipboardWorkspaceView(store: store)
         case .settings:
-            SettingsWorkspaceView(store: store, onOpenAPIConfig: { showingAPISheet = true })
+            SettingsWorkspaceView(store: store, onOpenAPIConfig: { store.isAPIConfigSheetPresented = true })
         }
     }
 }

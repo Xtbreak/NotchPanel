@@ -107,7 +107,7 @@ public struct HotkeyRecorderControl: View {
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(NotchTheme.textSecondary)
                             if status == .missingPermission, let onRequestPermission {
-                                Button("授权") { onRequestPermission() }
+                                Button("打开设置") { onRequestPermission() }
                                     .buttonStyle(.plain)
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundStyle(NotchTheme.quotaNormal)

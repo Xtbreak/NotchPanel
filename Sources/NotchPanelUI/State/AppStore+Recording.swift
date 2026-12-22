@@ -15,6 +15,21 @@ extension AppStore {
     public func startRecording() async {
         guard !isRecording else { return }
         let mode = recordingSourceMode
+        if !services.isMockMode && (mode == .microphone || mode == .dual) {
+            let micState = SystemPermissionHelper.microphoneState
+            if micState == .notDetermined {
+                let granted = await SystemPermissionHelper.requestOrOpenMicrophonePermission()
+                guard granted else {
+                    showNotice("请先授予麦克风权限后再开始录音")
+                    return
+                }
+            } else if micState == .denied {
+                showNotice("缺少麦克风权限，已为你打开系统设置")
+                SystemPermissionHelper.openMicrophoneSettings()
+                collapseWorkspace()
+                return
+            }
+        }
         let enableASR = settings.asr.enabled && hasASRKey
         do {
             let sessionID = try await services.audioService.startRecording(
@@ -248,6 +263,7 @@ extension AppStore {
 
     private func defaultRecordingTitle(at date: Date) -> String {
         let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "MM-dd HH:mm"
         return "录音 \(fmt.string(from: date))"
     }

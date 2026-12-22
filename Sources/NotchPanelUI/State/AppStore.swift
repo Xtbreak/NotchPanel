@@ -56,6 +56,7 @@ public final class AppStore {
 
     // 记录展开前的前台应用，供剪贴板点击直接粘贴使用
     public var previousFrontmostPID: pid_t?
+    public var isAPIConfigSheetPresented: Bool = false
 
     // 内部异步任务管理
     var streamTasks: [Task<Void, Never>] = []

@@ -14,6 +14,7 @@ final class NotchPanelAppDelegate: NSObject, NSApplicationDelegate {
         let args = ProcessInfo.processInfo.arguments
         let openOnLaunch = args.contains("--open")
         let useMock = args.contains("--mock")
+        let openAPIConfig = args.contains("--open-api-config")
         let initialTab: WorkspaceTab? = args
             .first(where: { $0.hasPrefix("--tab=") })
             .flatMap { WorkspaceTab(rawValue: String($0.dropFirst("--tab=".count))) }
@@ -40,7 +41,11 @@ final class NotchPanelAppDelegate: NSObject, NSApplicationDelegate {
 
         let coordinator = NotchPanelCoordinator(services: services)
         self.coordinator = coordinator
-        coordinator.start(openWorkspaceOnLaunch: openOnLaunch, initialTab: initialTab)
+        coordinator.start(
+            openWorkspaceOnLaunch: openOnLaunch,
+            initialTab: initialTab,
+            openAPIConfigOnLaunch: openAPIConfig
+        )
     }
 
     func applicationWillTerminate(_ notification: Notification) {
