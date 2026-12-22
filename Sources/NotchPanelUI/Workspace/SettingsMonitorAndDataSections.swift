@@ -19,25 +19,50 @@ struct SettingsMonitorAndDataSections: View {
             sectionHeader("AI 状态监控与刘海竖条", subtitle: "内核事件驱动监听，关闭开关后立即释放文件监听资源")
 
             card {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("启用 AI 监控与脉冲完成提醒")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("在刘海左侧固定区展示额度 / 上下文两根竖条，回复完成时脉冲闪烁")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { store.settings.agentMonitor.enabled },
-                        set: { enabled in
-                            var next = store.settings
-                            next.agentMonitor.enabled = enabled
-                            store.saveSettings(next)
+                VStack(spacing: 10) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("启用 AI 监控与脉冲完成提醒")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("在刘海左侧固定区展示额度 / 上下文两根竖条，回复完成时脉冲闪烁")
+                                .font(.system(size: 11))
+                                .foregroundStyle(NotchTheme.textSecondary)
                         }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { store.settings.agentMonitor.enabled },
+                            set: { enabled in
+                                var next = store.settings
+                                next.agentMonitor.enabled = enabled
+                                store.saveSettings(next)
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                    }
+
+                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("悬停刘海显示 AI 详情气泡")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("鼠标移到刘海条上时弹出活跃会话、额度与上下文详情，关闭后仅点击展开查看")
+                                .font(.system(size: 11))
+                                .foregroundStyle(NotchTheme.textSecondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { store.settings.agentMonitor.hoverPopoverEnabled },
+                            set: { enabled in
+                                var next = store.settings
+                                next.agentMonitor.hoverPopoverEnabled = enabled
+                                store.saveSettings(next)
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                    }
                 }
             }
 

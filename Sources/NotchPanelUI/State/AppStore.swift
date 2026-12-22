@@ -152,13 +152,17 @@ public final class AppStore {
 
     public func handleNotchHover(_ hovering: Bool) {
         hoverDelayTask?.cancel()
-        if !hovering || isWorkspaceExpanded || activeReminder != nil {
+        if !hovering || !settings.agentMonitor.hoverPopoverEnabled || isWorkspaceExpanded || activeReminder != nil {
             isHoverPopoverVisible = false
             return
         }
         hoverDelayTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled, let self, !self.isWorkspaceExpanded, self.activeReminder == nil else { return }
+            guard !Task.isCancelled,
+                  let self,
+                  self.settings.agentMonitor.hoverPopoverEnabled,
+                  !self.isWorkspaceExpanded,
+                  self.activeReminder == nil else { return }
             self.isHoverPopoverVisible = true
         }
     }

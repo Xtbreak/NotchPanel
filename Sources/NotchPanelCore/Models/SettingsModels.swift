@@ -150,6 +150,7 @@ public enum AgentBarDisplayPreference: String, CaseIterable, Identifiable, Codab
 
 public struct AgentMonitorSettings: Codable, Sendable, Equatable {
     public var enabled: Bool
+    public var hoverPopoverEnabled: Bool
     public var codexEnabled: Bool
     public var claudeEnabled: Bool
     public var antigravityEnabled: Bool
@@ -157,16 +158,28 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
 
     public init(
         enabled: Bool = true,
+        hoverPopoverEnabled: Bool = true,
         codexEnabled: Bool = true,
         claudeEnabled: Bool = true,
         antigravityEnabled: Bool = true,
         barDisplayPreference: AgentBarDisplayPreference = .autoLatest
     ) {
         self.enabled = enabled
+        self.hoverPopoverEnabled = hoverPopoverEnabled
         self.codexEnabled = codexEnabled
         self.claudeEnabled = claudeEnabled
         self.antigravityEnabled = antigravityEnabled
         self.barDisplayPreference = barDisplayPreference
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        self.hoverPopoverEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverPopoverEnabled) ?? true
+        self.codexEnabled = try c.decodeIfPresent(Bool.self, forKey: .codexEnabled) ?? true
+        self.claudeEnabled = try c.decodeIfPresent(Bool.self, forKey: .claudeEnabled) ?? true
+        self.antigravityEnabled = try c.decodeIfPresent(Bool.self, forKey: .antigravityEnabled) ?? true
+        self.barDisplayPreference = try c.decodeIfPresent(AgentBarDisplayPreference.self, forKey: .barDisplayPreference) ?? .autoLatest
     }
 
     public func isSourceEnabled(_ source: AgentSource) -> Bool {

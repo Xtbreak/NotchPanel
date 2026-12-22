@@ -190,6 +190,10 @@ extension AppStore {
         let oldClip = settings.clipboard
         settings = updated
         recordingSourceMode = updated.audio.defaultSourceMode
+        if !updated.agentMonitor.hoverPopoverEnabled {
+            hoverDelayTask?.cancel()
+            isHoverPopoverVisible = false
+        }
 
         Task { [weak self] in
             guard let self else { return }

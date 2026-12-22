@@ -79,6 +79,12 @@ struct AppStoreTests {
         #expect(store.lastCompletedAgent?.source == .codex)
 
         var updated = store.settings
+        updated.agentMonitor.hoverPopoverEnabled = false
+        store.saveSettings(updated)
+        store.handleNotchHover(true)
+        try? await Task.sleep(for: .milliseconds(220))
+        #expect(!store.isHoverPopoverVisible)
+
         updated.agentMonitor.enabled = false
         store.saveSettings(updated)
         try? await Task.sleep(for: .milliseconds(80))
