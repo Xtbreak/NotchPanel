@@ -1,0 +1,125 @@
+import Foundation
+
+public protocol TodoStoreProtocol: Sendable {
+    func loadAll() async throws -> TodoBoardSnapshot
+    func save(_ snapshot: TodoBoardSnapshot) async throws
+}
+
+public protocol NoteStoreProtocol: Sendable {
+    func loadAll() async throws -> [NoteItem]
+    func upsert(_ note: NoteItem) async throws
+    func delete(id: UUID) async throws
+}
+
+public protocol RecordingStoreProtocol: Sendable {
+    func loadAll() async throws -> [RecordingItem]
+    func upsert(_ item: RecordingItem) async throws
+    func delete(id: UUID) async throws
+    func audioFileURL(for relativePath: String) -> URL
+}
+
+public protocol ClipboardStoreProtocol: Sendable {
+    func loadRecent(limit: Int) async throws -> [ClipboardItem]
+    func save(_ item: ClipboardItem, maxItems: Int) async throws
+    func delete(id: UUID) async throws
+    func clearAll() async throws
+    func imageFileURL(for relativePath: String) -> URL
+}
+
+public protocol SettingsStoreProtocol: Sendable {
+    func load() async -> AppSettings
+    func save(_ settings: AppSettings) async throws
+    func saveSecret(_ value: String, for account: SecretAccount) async throws
+    func hasSecret(for account: SecretAccount) async -> Bool
+    func deleteSecret(for account: SecretAccount) async throws
+    func setLaunchAtLogin(_ enabled: Bool) async throws
+    func isLaunchAtLoginEnabled() -> Bool
+}
+
+public protocol HotkeyServiceProtocol: Sendable {
+    var statusStream: AsyncStream<HotkeyListenerStatus> { get }
+    var triggerStream: AsyncStream<HotkeyAction> { get }
+    func apply(summon: HotkeyBinding?, recording: HotkeyBinding?) async
+    func beginCapture(target: HotkeyAction) async -> AsyncStream<HotkeyCaptureEvent>
+    func endCapture() async
+    func requestAccessibilityPermission() async -> Bool
+}
+
+public protocol AudioRecordingServiceProtocol: Sendable {
+    var stateStream: AsyncStream<AudioRecorderEvent> { get }
+    func availableInputDevices() async -> [AudioInputDevice]
+    func startRecording(mode: AudioSourceMode, inputDeviceUID: String?, enablePCMStream: Bool) async throws -> UUID
+    func stopRecording() async throws -> CompletedRecordingFile
+    func pcmStream(for sessionID: UUID) -> AsyncStream<Data>
+}
+
+public protocol CloudAIServiceProtocol: Sendable {
+    func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>, config: ASRConfig) -> AsyncStream<ASREvent>
+    func generateSmartMetadata(text: String, kind: SmartMetadataKind, config: NamingAPIConfig) async throws -> SmartMetadataResult
+    func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult
+    func testNamingConnection(overrideKey: String?, config: NamingAPIConfig) async -> APIConnectionTestResult
+}
+
+public protocol ClipboardMonitorServiceProtocol: Sendable {
+    var newItemStream: AsyncStream<ClipboardItem> { get }
+    func start(maxItems: Int) async
+    func stop() async
+    func pasteItem(_ item: ClipboardItem, targetAppPID: pid_t?) async throws
+}
+
+public protocol AgentMonitorServiceProtocol: Sendable {
+    var snapshotStream: AsyncStream<AgentMonitorSnapshot> { get }
+    var completionFlashStream: AsyncStream<AgentCompletionEvent> { get }
+    func updateSettings(_ settings: AgentMonitorSettings) async
+    func start() async
+    func stop() async
+}
+
+public protocol FrontendSimulationDriver: Sendable {
+    func setSimulatedQuota(_ percent: Double, contextPercent: Double) async
+    func triggerSimulatedCompletion(source: AgentSource) async
+    func simulateNewClipboardText(_ text: String) async
+}
+
+public struct ServiceContainer: Sendable {
+    public let todoStore: any TodoStoreProtocol
+    public let noteStore: any NoteStoreProtocol
+    public let recordingStore: any RecordingStoreProtocol
+    public let clipboardStore: any ClipboardStoreProtocol
+    public let settingsStore: any SettingsStoreProtocol
+    public let hotkeyService: any HotkeyServiceProtocol
+    public let audioService: any AudioRecordingServiceProtocol
+    public let cloudAIService: any CloudAIServiceProtocol
+    public let clipboardMonitor: any ClipboardMonitorServiceProtocol
+    public let agentMonitor: any AgentMonitorServiceProtocol
+    public let simulationDriver: (any FrontendSimulationDriver)?
+    public let isMockMode: Bool
+
+    public init(
+        todoStore: any TodoStoreProtocol,
+        noteStore: any NoteStoreProtocol,
+        recordingStore: any RecordingStoreProtocol,
+        clipboardStore: any ClipboardStoreProtocol,
+        settingsStore: any SettingsStoreProtocol,
+        hotkeyService: any HotkeyServiceProtocol,
+        audioService: any AudioRecordingServiceProtocol,
+        cloudAIService: any CloudAIServiceProtocol,
+        clipboardMonitor: any ClipboardMonitorServiceProtocol,
+        agentMonitor: any AgentMonitorServiceProtocol,
+        simulationDriver: (any FrontendSimulationDriver)? = nil,
+        isMockMode: Bool = false
+    ) {
+        self.todoStore = todoStore
+        self.noteStore = noteStore
+        self.recordingStore = recordingStore
+        self.clipboardStore = clipboardStore
+        self.settingsStore = settingsStore
+        self.hotkeyService = hotkeyService
+        self.audioService = audioService
+        self.cloudAIService = cloudAIService
+        self.clipboardMonitor = clipboardMonitor
+        self.agentMonitor = agentMonitor
+        self.simulationDriver = simulationDriver
+        self.isMockMode = isMockMode
+    }
+}
