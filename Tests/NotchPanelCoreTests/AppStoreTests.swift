@@ -1,0 +1,90 @@
+import NotchPanelCore
+import NotchPanelUI
+import Testing
+
+@Suite("AppStoreTests")
+@MainActor
+struct AppStoreTests {
+    @Test("初始化与待办增删改清理闭环")
+    func bootstrapAndTodoLifecycle() async {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        await store.bootstrap()
+
+        #expect(store.selectedTab == .todo)
+        #expect(!store.todoBoard.items.isEmpty)
+
+        let beforeCount = store.todoBoard.items.count
+        store.addTodo(priority: .p1, text: "验收纯原生界面")
+        #expect(store.todoBoard.items.count == beforeCount + 1)
+
+        let addedID = store.todoBoard.items[0].id
+        store.toggleTodoDone(id: addedID)
+        #expect(store.todoBoard.items[0].isDone)
+
+        store.clearDoneTodos(in: .p1)
+        #expect(!store.todoBoard.items.contains(where: { $0.id == addedID }))
+
+        store.shutdown()
+    }
+
+    @Test("连续录音停止后立即可开启下一条，不被后台收尾阻塞")
+    func consecutiveRecordingDoesNotBlockStop() async {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        await store.bootstrap()
+
+        let initialCount = store.recordings.count
+        await store.startRecording()
+        #expect(store.isRecording)
+
+        await store.stopRecording()
+        #expect(!store.isRecording)
+        #expect(store.recordings.count == initialCount + 1)
+
+        await store.startRecording()
+        #expect(store.isRecording)
+        await store.stopRecording()
+        #expect(store.recordings.count == initialCount + 2)
+
+        store.shutdown()
+    }
+
+    @Test("AI 监控总开关关闭即清空会话，完成事件触发脉冲令牌")
+    func agentMonitorToggleAndCompletionFlash() async {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        await store.bootstrap()
+        try? await Task.sleep(for: .milliseconds(80))
+
+        #expect(!store.agentSnapshot.sessions.isEmpty)
+
+        await store.services.simulationDriver?.triggerSimulatedCompletion(source: .codex)
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(store.completionFlashToken != nil)
+        #expect(store.lastCompletedAgent?.source == .codex)
+
+        var updated = store.settings
+        updated.agentMonitor.enabled = false
+        store.saveSettings(updated)
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(store.agentSnapshot.sessions.isEmpty)
+
+        store.shutdown()
+    }
+
+    @Test("清空剪贴板保留置顶条目")
+    func clipboardClearPreservesPinnedItems() async {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        await store.bootstrap()
+
+        let hasPinned = store.clipboardItems.contains(where: { $0.isPinned })
+        let hasUnpinned = store.clipboardItems.contains(where: { !$0.isPinned })
+        #expect(hasPinned)
+        #expect(hasUnpinned)
+
+        store.clearUnpinnedClipboard()
+        #expect(!store.clipboardItems.isEmpty)
+        let allPinned = store.clipboardItems.allSatisfy { $0.isPinned }
+        #expect(allPinned)
+
+        store.shutdown()
+    }
+}

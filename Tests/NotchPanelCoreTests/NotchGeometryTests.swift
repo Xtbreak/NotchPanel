@@ -1,0 +1,79 @@
+import CoreGraphics
+import NotchPanelUI
+import Testing
+
+@Suite("NotchGeometryTests")
+struct NotchGeometryTests {
+    @Test("物理刘海右侧严格 0pt 贴合、左侧固定 22pt")
+    func macBookNotchStrictRightFlushAndFixed22ptLeft() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let leftAux = CGRect(x: 0, y: 945, width: 663, height: 37)
+        let rightAux = CGRect(x: 848, y: 945, width: 664, height: 37)
+
+        let geom = NotchGeometrySnapshot.calculate(
+            screenFrame: screen,
+            auxiliaryTopLeft: leftAux,
+            auxiliaryTopRight: rightAux
+        )
+
+        #expect(geom.hasPhysicalNotch)
+        #expect(geom.physicalNotchWidth == 185)
+        #expect(geom.notchHeight == 37)
+        #expect(geom.leftStripWidth == 22)
+        #expect(geom.rightExtensionWidth == 0)
+        // 右缘严格 0pt 贴合物理刘海右边缘 (1512 - 664 = 848)
+        #expect(geom.collapsedBarFrame.maxX == 848)
+        // 总宽固定 185 + 22 = 207
+        #expect(geom.collapsedBarFrame.width == 207)
+        #expect(geom.collapsedBarFrame.minX == 641)
+        #expect(geom.collapsedBarFrame.maxY == 982)
+    }
+
+    @Test("外接无刘海屏使用固定回退宽并保留 22pt 左侧条")
+    func externalDisplayWithoutNotchUsesFallbackWidth() {
+        let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+        let geom = NotchGeometrySnapshot.calculate(
+            screenFrame: screen,
+            auxiliaryTopLeft: nil,
+            auxiliaryTopRight: nil
+        )
+
+        #expect(!geom.hasPhysicalNotch)
+        #expect(geom.physicalNotchWidth == NotchGeometrySnapshot.fallbackNotchWidth)
+        #expect(geom.collapsedBarFrame.width == NotchGeometrySnapshot.fallbackNotchWidth + 22)
+        #expect(geom.collapsedBarFrame.maxY == 1440)
+    }
+
+    @Test("刘海下方提醒浮窗永不遮挡刘海点击热区")
+    func belowNotchFloatingFrameNeverOverlapsNotchBar() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let leftAux = CGRect(x: 0, y: 945, width: 663, height: 37)
+        let rightAux = CGRect(x: 848, y: 945, width: 664, height: 37)
+        let geom = NotchGeometrySnapshot.calculate(
+            screenFrame: screen,
+            auxiliaryTopLeft: leftAux,
+            auxiliaryTopRight: rightAux
+        )
+
+        let toast = geom.belowNotchFloatingFrame(width: 360, height: 74)
+        #expect(!toast.intersects(geom.collapsedBarFrame))
+        #expect(geom.collapsedBarFrame.minY - toast.maxY == NotchGeometrySnapshot.belowNotchGap)
+    }
+
+    @Test("展开工作台不超出屏幕边界")
+    func workspacePanelClampedWithinScreenBounds() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let leftAux = CGRect(x: 0, y: 945, width: 663, height: 37)
+        let rightAux = CGRect(x: 848, y: 945, width: 664, height: 37)
+        let geom = NotchGeometrySnapshot.calculate(
+            screenFrame: screen,
+            auxiliaryTopLeft: leftAux,
+            auxiliaryTopRight: rightAux
+        )
+
+        let panel = geom.workspacePanelFrame(width: 780, height: 496)
+        #expect(panel.maxY == 982)
+        #expect(panel.minX >= 12)
+        #expect(panel.maxX <= 1500)
+    }
+}
