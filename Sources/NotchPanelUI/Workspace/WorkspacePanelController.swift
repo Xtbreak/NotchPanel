@@ -185,6 +185,7 @@ public final class WorkspacePanelController {
             animContainer.layer?.transform = CATransform3DIdentity
             CATransaction.commit()
             panel.alphaValue = 1
+            panel.allowsKeyWindow = true
             panel.makeKeyAndOrderFront(nil)
             installDismissMonitors()
             return
@@ -197,6 +198,7 @@ public final class WorkspacePanelController {
         CATransaction.commit()
 
         panel.alphaValue = 0
+        panel.allowsKeyWindow = true
         panel.makeKeyAndOrderFront(nil)
 
         let spring = CASpringAnimation(keyPath: "transform")
@@ -221,12 +223,23 @@ public final class WorkspacePanelController {
         removeDismissMonitors()
         guard let panel, let animContainer = animationContainer else { return }
 
+        // 收起瞬间立刻释放键盘焦点，确保快捷键/直接粘贴不会误落回悬浮面板
+        panel.makeFirstResponder(nil)
+        panel.allowsKeyWindow = false
+        panel.resignKey()
+
         animationGeneration &+= 1
         let currentGen = animationGeneration
+        let suppressAnimation = store.suppressNextCollapseAnimation
+        store.suppressNextCollapseAnimation = false
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion {
+        if reduceMotion || suppressAnimation {
             animContainer.layer?.removeAllAnimations()
             panel.orderOut(nil)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            animContainer.layer?.transform = CATransform3DIdentity
+            CATransaction.commit()
             return
         }
 

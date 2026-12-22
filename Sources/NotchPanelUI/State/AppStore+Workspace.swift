@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import NotchPanelCore
 
@@ -150,15 +151,27 @@ extension AppStore {
     // MARK: - Clipboard
 
     public func pasteClipboardItem(_ item: ClipboardItem) {
-        let targetPID = previousFrontmostPID
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let fallbackPID = NSWorkspace.shared.frontmostApplication.flatMap {
+            $0.processIdentifier != ownPID ? $0.processIdentifier : nil
+        }
+        let targetPID = previousFrontmostPID ?? fallbackPID
+        suppressNextCollapseAnimation = true
         collapseWorkspace()
-        Task { [weak self] in
+        Task { @MainActor [weak self] in
             guard let self else { return }
+            // 等待面板立即 orderOut 并交还键盘焦点，避免 Cmd+V 落回未收完的悬浮窗触发系统提示音
+            try? await Task.sleep(for: .milliseconds(80))
+            if let targetPID, let app = NSRunningApplication(processIdentifier: targetPID) {
+                NSApp.yieldActivation(to: app)
+                app.activate(options: [])
+                try? await Task.sleep(for: .milliseconds(40))
+            }
             do {
                 try await self.services.clipboardMonitor.pasteItem(item, targetAppPID: targetPID)
                 self.showNotice("已粘贴到原应用")
             } catch {
-                self.showNotice("粘贴失败：\(error.localizedDescription)")
+                self.showNotice("已写入剪贴板（\(error.localizedDescription)）")
             }
         }
     }
