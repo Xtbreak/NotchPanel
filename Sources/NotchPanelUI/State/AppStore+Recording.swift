@@ -1,0 +1,219 @@
+import Foundation
+import NotchPanelCore
+
+extension AppStore {
+    // MARK: - Recording & Decoupled Async Finalization
+
+    public func toggleRecording() async {
+        if isRecording {
+            await stopRecording()
+        } else {
+            await startRecording()
+        }
+    }
+
+    public func startRecording() async {
+        guard !isRecording else { return }
+        let mode = recordingSourceMode
+        let enableASR = settings.asr.enabled && hasASRKey
+        do {
+            let sessionID = try await services.audioService.startRecording(
+                mode: mode,
+                inputDeviceUID: settings.audio.preferredInputDeviceUID,
+                enablePCMStream: enableASR
+            )
+            activeRecordingSessionID = sessionID
+            isRecording = true
+            recordingElapsed = 0
+            liveTranscriptFinal = ""
+            liveTranscriptInterim = ""
+            hadAudioGap = false
+            asrConnectionState = enableASR ? .connecting : .idle
+            activeTranscripts[sessionID] = ""
+
+            recordingTimerTask?.cancel()
+            recordingTimerTask = Task { [weak self] in
+                let started = Date()
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled, let self, self.isRecording else { break }
+                    self.recordingElapsed = Date().timeIntervalSince(started)
+                }
+            }
+
+            if enableASR {
+                let pcm = services.audioService.pcmStream(for: sessionID)
+                let asrConfig = settings.asr
+                let asrTask = Task { [weak self] in
+                    guard let self else { return }
+                    for await event in self.services.cloudAIService.startRealtimeASR(
+                        sessionID: sessionID,
+                        pcmStream: pcm,
+                        config: asrConfig
+                    ) {
+                        self.handleASREvent(event, for: sessionID)
+                    }
+                }
+                activeASRTasks[sessionID] = asrTask
+            }
+        } catch {
+            isRecording = false
+            showNotice("无法启动录音：\(error.localizedDescription)")
+        }
+    }
+
+    /// 停止后立即释放前台录音态以支持无缝连续录音，落盘、转写收尾与智能命名在后台独立完成
+    public func stopRecording() async {
+        guard isRecording else { return }
+        let finishingSessionID = activeRecordingSessionID
+        if let finishingSessionID {
+            stoppedSessionIDs.insert(finishingSessionID)
+        }
+        isRecording = false
+        activeRecordingSessionID = nil
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
+
+        let capturedTranscript = finishingSessionID.flatMap { activeTranscripts[$0] }
+            ?? liveTranscriptFinal
+        let fallbackInterim = liveTranscriptInterim
+        let initialTranscript = [capturedTranscript, fallbackInterim]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+
+        do {
+            let completed = try await services.audioService.stopRecording()
+            let placeholderTitle = defaultRecordingTitle(at: completed.createdAt)
+            let newItem = RecordingItem(
+                id: completed.sessionID,
+                title: placeholderTitle,
+                groupName: "录音",
+                relativeAudioPath: completed.relativeAudioPath,
+                durationSeconds: completed.durationSeconds,
+                sourceMode: completed.sourceMode,
+                transcript: initialTranscript,
+                createdAt: completed.createdAt,
+                processingStatus: settings.naming.enabled && hasNamingKey ? .naming : .ready
+            )
+            recordings.insert(newItem, at: 0)
+            selectedRecordingID = newItem.id
+            try? await services.recordingStore.upsert(newItem)
+
+            let asrTask = finishingSessionID.flatMap { activeASRTasks[$0] }
+            let namingConfig = settings.naming
+            let shouldName = namingConfig.enabled && hasNamingKey
+
+            Task { [weak self] in
+                guard let self else { return }
+                await asrTask?.value
+                let finalTranscript = self.activeTranscripts.removeValue(forKey: completed.sessionID)
+                    ?? initialTranscript
+                self.activeASRTasks.removeValue(forKey: completed.sessionID)
+
+                var updated = newItem
+                if !finalTranscript.isEmpty {
+                    updated.transcript = finalTranscript
+                }
+
+                if shouldName && !updated.transcript.isEmpty {
+                    updated.processingStatus = .naming
+                    self.updateRecordingInMemory(updated)
+                    if let meta = try? await self.services.cloudAIService.generateSmartMetadata(
+                        text: updated.transcript,
+                        kind: .recording,
+                        config: namingConfig
+                    ) {
+                        updated.title = meta.title
+                        if let grp = meta.groupName, !grp.isEmpty {
+                            updated.groupName = grp
+                        }
+                    }
+                }
+                updated.processingStatus = .ready
+                self.updateRecordingInMemory(updated)
+                try? await self.services.recordingStore.upsert(updated)
+            }
+        } catch {
+            showNotice("录音保存失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func handleASREvent(_ event: ASREvent, for sessionID: UUID) {
+        let isCurrent = activeRecordingSessionID == sessionID
+        switch event {
+        case .status(let state):
+            if isCurrent { asrConnectionState = state }
+        case .transcript(let finalText, let interimText):
+            activeTranscripts[sessionID] = finalText
+            if isCurrent {
+                liveTranscriptFinal = finalText
+                liveTranscriptInterim = interimText
+            }
+        case .audioGap:
+            if isCurrent { hadAudioGap = true }
+        case .finished(let finalText):
+            if !finalText.isEmpty { activeTranscripts[sessionID] = finalText }
+            if isCurrent {
+                liveTranscriptFinal = finalText
+                liveTranscriptInterim = ""
+                asrConnectionState = .idle
+            }
+        case .failed(let msg):
+            if isCurrent { asrConnectionState = .failed(msg) }
+        }
+    }
+
+    private func updateRecordingInMemory(_ item: RecordingItem) {
+        if let idx = recordings.firstIndex(where: { $0.id == item.id }) {
+            recordings[idx] = item
+        }
+    }
+
+    public func deleteRecording(id: UUID) {
+        recordings.removeAll { $0.id == id }
+        if selectedRecordingID == id { selectedRecordingID = recordings.first?.id }
+        Task { try? await services.recordingStore.delete(id: id) }
+    }
+
+    public func renameRecordingSmartly(id: UUID) {
+        guard settings.naming.enabled, hasNamingKey else {
+            showNotice("请先在 API 配置中开启智能命名并配置密钥")
+            return
+        }
+        guard let idx = recordings.firstIndex(where: { $0.id == id }) else { return }
+        let source = recordings[idx]
+        guard !source.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showNotice("暂无转写文本可供智能命名")
+            return
+        }
+        recordings[idx].processingStatus = .naming
+        let namingConfig = settings.naming
+        Task { [weak self] in
+            guard let self else { return }
+            var updated = source
+            if let meta = try? await self.services.cloudAIService.generateSmartMetadata(
+                text: source.transcript,
+                kind: .recording,
+                config: namingConfig
+            ) {
+                updated.title = meta.title
+                if let grp = meta.groupName, !grp.isEmpty { updated.groupName = grp }
+                updated.processingStatus = .ready
+                self.updateRecordingInMemory(updated)
+                try? await self.services.recordingStore.upsert(updated)
+                self.showNotice("已更新智能标题")
+            } else {
+                updated.processingStatus = .ready
+                self.updateRecordingInMemory(updated)
+                self.showNotice("智能命名请求失败")
+            }
+        }
+    }
+
+    private func defaultRecordingTitle(at date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MM-dd HH:mm"
+        return "录音 \(fmt.string(from: date))"
+    }
+}

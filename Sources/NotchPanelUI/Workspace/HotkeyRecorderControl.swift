@@ -1,0 +1,184 @@
+import AppKit
+import NotchPanelCore
+import SwiftUI
+
+/// 原生快捷键录制控件：支持组合键录制、可选 Fn 单击 / 双击、以及在录入面板内直接清除
+public struct HotkeyRecorderControl: View {
+    public let title: String
+    public let subtitle: String
+    public let binding: HotkeyBinding?
+    public let allowFnModes: Bool
+    public let status: HotkeyListenerStatus?
+    public let onUpdate: (HotkeyBinding?) -> Void
+    public let onRequestPermission: (() -> Void)?
+
+    @ViewState private var isRecordingCombo = false
+    @ViewState private var keyMonitor: Any?
+
+    public init(
+        title: String,
+        subtitle: String,
+        binding: HotkeyBinding?,
+        allowFnModes: Bool,
+        status: HotkeyListenerStatus? = nil,
+        onUpdate: @escaping (HotkeyBinding?) -> Void,
+        onRequestPermission: (() -> Void)? = nil
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.binding = binding
+        self.allowFnModes = allowFnModes
+        self.status = status
+        self.onUpdate = onUpdate
+        self.onRequestPermission = onRequestPermission
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(NotchTheme.textPrimary)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchTheme.textSecondary)
+                }
+
+                Spacer()
+
+                if isRecordingCombo {
+                    HStack(spacing: 6) {
+                        Text("请按下组合键...")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(NotchTheme.recordingAmber)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(NotchTheme.recordingAmber.opacity(0.16), in: Capsule())
+
+                        if binding != nil {
+                            Button("清除") {
+                                stopCapturing()
+                                onUpdate(nil)
+                            }
+                            .buttonStyle(NotchPillButtonStyle(prominent: false))
+                        }
+
+                        Button("取消") {
+                            stopCapturing()
+                        }
+                        .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Text(binding?.displayLabel ?? "未设置")
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(binding == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+
+                        Button(binding == nil ? "录制" : "重新录制") {
+                            startCapturing()
+                        }
+                        .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    }
+                }
+            }
+
+            if allowFnModes {
+                HStack(spacing: 6) {
+                    fnChip("Fn 单击", target: .fnSingle)
+                    fnChip("Fn 双击", target: .fnDouble)
+
+                    Spacer()
+
+                    if let status {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(statusColor(status))
+                                .frame(width: 6, height: 6)
+                            Text(status.displayLabel)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(NotchTheme.textSecondary)
+                            if status == .missingPermission, let onRequestPermission {
+                                Button("授权") { onRequestPermission() }
+                                    .buttonStyle(.plain)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundStyle(NotchTheme.quotaNormal)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .onDisappear { stopCapturing() }
+    }
+
+    private func fnChip(_ label: String, target: HotkeyBinding) -> some View {
+        let selected = binding == target
+        return Button(label) {
+            stopCapturing()
+            onUpdate(target)
+        }
+        .buttonStyle(.plain)
+        .font(.system(size: 11, weight: selected ? .semibold : .regular))
+        .foregroundStyle(selected ? Color.black : NotchTheme.textSecondary)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 3.5)
+        .background(
+            selected ? NotchTheme.quotaNormal : Color.white.opacity(0.07),
+            in: Capsule()
+        )
+    }
+
+    private func statusColor(_ status: HotkeyListenerStatus) -> Color {
+        switch status {
+        case .listening: return NotchTheme.contextNormal
+        case .missingPermission: return NotchTheme.warningAmber
+        case .disabled: return NotchTheme.textTertiary
+        case .error: return NotchTheme.criticalCoral
+        }
+    }
+
+    private func startCapturing() {
+        stopCapturing()
+        isRecordingCombo = true
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Esc cancels
+                stopCapturing()
+                return nil
+            }
+            let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard !flags.isEmpty else { return nil }
+            let label = Self.formatCombo(flags: flags, key: event.charactersIgnoringModifiers?.uppercased() ?? "")
+            let captured = HotkeyBinding.combo(
+                keyCode: event.keyCode,
+                modifiers: UInt64(flags.rawValue),
+                displayLabel: label
+            )
+            stopCapturing()
+            onUpdate(captured)
+            return nil
+        }
+    }
+
+    private func stopCapturing() {
+        isRecordingCombo = false
+        if let monitor = keyMonitor {
+            NSEvent.removeMonitor(monitor)
+            keyMonitor = nil
+        }
+    }
+
+    private static func formatCombo(flags: NSEvent.ModifierFlags, key: String) -> String {
+        var prefix = ""
+        if flags.contains(.control) { prefix += "⌃" }
+        if flags.contains(.option) { prefix += "⌥" }
+        if flags.contains(.shift) { prefix += "⇧" }
+        if flags.contains(.command) { prefix += "⌘" }
+        return prefix + (key.isEmpty ? "Key" : key)
+    }
+}
