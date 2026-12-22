@@ -132,19 +132,20 @@ public struct NotesWorkspaceView: View {
                         .textFieldStyle(.plain)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(NotchTheme.textSecondary)
-                        .frame(width: 60)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
+                        .frame(width: 58, height: 24)
+                        .padding(.horizontal, 8)
                         .background(NotchTheme.surfaceGraphite, in: Capsule())
+                        .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
 
                     Button {
                         store.smartNameNote(id: binding.wrappedValue.id)
                     } label: {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 11))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(NotchTheme.warningAmber)
                             .frame(width: 24, height: 24)
                             .background(NotchTheme.surfaceGraphite, in: Circle())
+                            .overlay(Circle().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
                     }
                     .buttonStyle(.plain)
                     .help("AI 智能命名与分组")
@@ -154,7 +155,9 @@ public struct NotesWorkspaceView: View {
                         modeChip("预览", active: isPreviewMode) { isPreviewMode = true }
                     }
                     .padding(2)
+                    .frame(height: 24)
                     .background(NotchTheme.surfaceGraphite, in: Capsule())
+                    .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)

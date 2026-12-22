@@ -21,13 +21,13 @@ public final class NotchPanelCoordinator {
         }
     }
 
-    public func start(openWorkspaceOnLaunch: Bool = false) {
+    public func start(openWorkspaceOnLaunch: Bool = false, initialTab: WorkspaceTab? = nil) {
         notchWindowController.start()
         workspacePanelController.start()
         Task { @MainActor in
             await store.bootstrap()
             if openWorkspaceOnLaunch {
-                store.expandWorkspace()
+                store.expandWorkspace(tab: initialTab)
             }
         }
     }

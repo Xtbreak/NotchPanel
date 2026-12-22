@@ -1,4 +1,7 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 public actor MockTodoStore: TodoStoreProtocol {
     private var snapshot: TodoBoardSnapshot
@@ -186,6 +189,83 @@ public actor MockClipboardStore: ClipboardStoreProtocol {
     ) {
         self.items = initial
         self.baseDirectory = baseDirectory
+        Self.ensureSamplePNGs(in: baseDirectory)
+    }
+
+    private static func ensureSamplePNGs(in dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        writeGradientSamplePNG(
+            to: dir.appendingPathComponent("mock-preview-1.png"),
+            topRGB: (0.14, 0.26, 0.42),
+            bottomRGB: (0.06, 0.08, 0.14),
+            accentRGB: (0.36, 0.74, 0.92),
+            accentCenter: (0.72, 0.65)
+        )
+        writeGradientSamplePNG(
+            to: dir.appendingPathComponent("mock-preview-2.png"),
+            topRGB: (0.10, 0.28, 0.25),
+            bottomRGB: (0.05, 0.09, 0.11),
+            accentRGB: (0.32, 0.78, 0.63),
+            accentCenter: (0.30, 0.58)
+        )
+    }
+
+    private static func writeGradientSamplePNG(
+        to url: URL,
+        topRGB: (CGFloat, CGFloat, CGFloat),
+        bottomRGB: (CGFloat, CGFloat, CGFloat),
+        accentRGB: (CGFloat, CGFloat, CGFloat),
+        accentCenter: (CGFloat, CGFloat)
+    ) {
+        guard !FileManager.default.fileExists(atPath: url.path) else { return }
+        let width = 480
+        let height = 300
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return }
+
+        let bgColors = [
+            CGColor(red: topRGB.0, green: topRGB.1, blue: topRGB.2, alpha: 1),
+            CGColor(red: bottomRGB.0, green: bottomRGB.1, blue: bottomRGB.2, alpha: 1),
+        ] as CFArray
+        if let grad = CGGradient(colorsSpace: cs, colors: bgColors, locations: [0, 1]) {
+            ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: height), end: CGPoint(x: width, y: 0), options: [])
+        }
+
+        let glowColors = [
+            CGColor(red: accentRGB.0, green: accentRGB.1, blue: accentRGB.2, alpha: 0.65),
+            CGColor(red: accentRGB.0, green: accentRGB.1, blue: accentRGB.2, alpha: 0.0),
+        ] as CFArray
+        if let radial = CGGradient(colorsSpace: cs, colors: glowColors, locations: [0, 1]) {
+            let center = CGPoint(x: CGFloat(width) * accentCenter.0, y: CGFloat(height) * accentCenter.1)
+            ctx.drawRadialGradient(radial, startCenter: center, startRadius: 8, endCenter: center, endRadius: 170, options: [])
+        }
+
+        // 模拟深色 UI 窗口截图几何层次，让网格图片预览更真实饱满
+        ctx.setFillColor(CGColor(red: 0.09, green: 0.10, blue: 0.12, alpha: 0.78))
+        let cardPath = CGPath(roundedRect: CGRect(x: 42, y: 44, width: 396, height: 212), cornerWidth: 16, cornerHeight: 16, transform: nil)
+        ctx.addPath(cardPath)
+        ctx.fillPath()
+        ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.16))
+        ctx.setLineWidth(1.5)
+        ctx.addPath(cardPath)
+        ctx.strokePath()
+
+        ctx.setFillColor(CGColor(red: accentRGB.0, green: accentRGB.1, blue: accentRGB.2, alpha: 0.75))
+        ctx.fill(CGRect(x: 70, y: 196, width: 120, height: 10))
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.22))
+        ctx.fill(CGRect(x: 70, y: 166, width: 280, height: 8))
+        ctx.fill(CGRect(x: 70, y: 146, width: 220, height: 8))
+        ctx.fill(CGRect(x: 70, y: 92, width: 155, height: 34))
+        ctx.fill(CGRect(x: 242, y: 92, width: 155, height: 34))
+
+        guard let cgImage = ctx.makeImage(),
+              let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, cgImage, nil)
+        CGImageDestinationFinalize(dest)
     }
 
     public func loadRecent(limit: Int) async throws -> [ClipboardItem] {

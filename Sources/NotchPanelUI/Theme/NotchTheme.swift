@@ -89,9 +89,9 @@ public enum NotchTheme {
     public static func cardSpecularStroke(highlighted: Bool = false) -> LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(highlighted ? 0.13 : 0.075), location: 0.0),
-                .init(color: Color.white.opacity(highlighted ? 0.07 : 0.040), location: 0.55),
-                .init(color: Color.white.opacity(highlighted ? 0.05 : 0.028), location: 1.0),
+                .init(color: Color.white.opacity(highlighted ? 0.13 : 0.058), location: 0.0),
+                .init(color: Color.white.opacity(highlighted ? 0.07 : 0.032), location: 0.55),
+                .init(color: Color.white.opacity(highlighted ? 0.045 : 0.020), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom

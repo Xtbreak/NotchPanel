@@ -9,7 +9,6 @@ import SwiftUI
 public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
     public let onOpenAPIConfig: () -> Void
-    public let onOpenAudioSettings: () -> Void
 
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var playingRecordingID: UUID?
@@ -18,12 +17,10 @@ public struct RecordingsWorkspaceView: View {
 
     public init(
         store: AppStore,
-        onOpenAPIConfig: @escaping () -> Void,
-        onOpenAudioSettings: @escaping () -> Void
+        onOpenAPIConfig: @escaping () -> Void
     ) {
         self.store = store
         self.onOpenAPIConfig = onOpenAPIConfig
-        self.onOpenAudioSettings = onOpenAudioSettings
     }
 
     public var body: some View {
@@ -50,8 +47,8 @@ public struct RecordingsWorkspaceView: View {
         VStack(spacing: 0) {
             recorderFocalControl
                 .padding(.horizontal, 14)
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                .padding(.top, 11)
+                .padding(.bottom, 10)
 
             Rectangle()
                 .fill(NotchTheme.subtleBorder)
@@ -62,8 +59,8 @@ public struct RecordingsWorkspaceView: View {
     }
 
     private var recorderFocalControl: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            // 状态行 + 当前音源低权提示（点击跳转设置）
+        VStack(alignment: .leading, spacing: 8) {
+            // 仅保留纯净录音状态指示（音源切换完全归口到设置页）
             HStack(spacing: 6) {
                 Circle()
                     .fill(statusDotColor)
@@ -71,22 +68,7 @@ public struct RecordingsWorkspaceView: View {
                 Text(statusTitle)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(statusTextColor)
-
                 Spacer()
-
-                Button {
-                    onOpenAudioSettings()
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(store.recordingSourceMode.shortBadge)
-                            .font(.system(size: 10.5))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8.5, weight: .semibold))
-                    }
-                    .foregroundStyle(NotchTheme.textTertiary)
-                }
-                .buttonStyle(.plain)
-                .help("在设置中切换单音源 / 双音源")
             }
 
             // 计时 + 主录音按钮焦点区

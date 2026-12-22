@@ -247,28 +247,45 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
         guard let storage = textView.textStorage else { return }
         let baseFont = NSFont.systemFont(ofSize: 13)
         let baseColor = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
-        textView.typingAttributes = [.font: baseFont, .foregroundColor: baseColor]
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4.5
+        let baseAttrs: [NSAttributedString.Key: Any] = [
+            .font: baseFont,
+            .foregroundColor: baseColor,
+            .paragraphStyle: paragraph,
+        ]
+        textView.typingAttributes = baseAttrs
         guard storage.length > 0 else { return }
 
         let fullRange = NSRange(location: 0, length: storage.length)
         storage.beginEditing()
-        storage.setAttributes([.font: baseFont, .foregroundColor: baseColor], range: fullRange)
+        storage.setAttributes(baseAttrs, range: fullRange)
 
         let source = storage.string as NSString
+        var inCodeFence = false
         source.enumerateSubstrings(in: fullRange, options: .byLines) { line, lineRange, _, _ in
             guard let line else { return }
-            if line.hasPrefix("#") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                inCodeFence.toggle()
+                storage.addAttributes([
+                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+                    .foregroundColor: NSColor(calibratedRed: 0.34, green: 0.80, blue: 0.65, alpha: 0.95),
+                    .backgroundColor: NSColor.white.withAlphaComponent(0.045),
+                ], range: lineRange)
+            } else if inCodeFence {
+                storage.addAttributes([
+                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                    .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.84, blue: 0.70, alpha: 0.95),
+                    .backgroundColor: NSColor.white.withAlphaComponent(0.045),
+                ], range: lineRange)
+            } else if trimmed.hasPrefix("#") {
                 storage.addAttributes([
                     .font: NSFont.boldSystemFont(ofSize: 14),
                     .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.96, alpha: 1.0),
                 ], range: lineRange)
-            } else if line.hasPrefix(">") {
+            } else if trimmed.hasPrefix(">") {
                 storage.addAttribute(.foregroundColor, value: NSColor.white.withAlphaComponent(0.56), range: lineRange)
-            } else if line.hasPrefix("```") {
-                storage.addAttributes([
-                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-                    .foregroundColor: NSColor(calibratedRed: 0.34, green: 0.80, blue: 0.65, alpha: 1.0),
-                ], range: lineRange)
             }
         }
         storage.endEditing()

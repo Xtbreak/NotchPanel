@@ -230,7 +230,7 @@ private struct TodoQuadrantCard: View {
         VStack(spacing: 0) {
             if !showElevatedInputChrome {
                 Rectangle()
-                    .fill(Color.white.opacity(0.045))
+                    .fill(Color.white.opacity(0.032))
                     .frame(height: 0.5)
                     .padding(.bottom, 4)
             }
@@ -238,13 +238,13 @@ private struct TodoQuadrantCard: View {
             HStack(spacing: 6) {
                 Image(systemName: "plus")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(showElevatedInputChrome ? NotchTheme.textSecondary : NotchTheme.textTertiary.opacity(0.65))
+                    .foregroundStyle(showElevatedInputChrome ? NotchTheme.textPrimary.opacity(0.78) : NotchTheme.textSecondary.opacity(0.75))
 
                 TextField(
                     "",
                     text: $newItemText,
                     prompt: Text("添加待办")
-                        .foregroundStyle(showElevatedInputChrome ? NotchTheme.textTertiary : NotchTheme.textTertiary.opacity(0.58))
+                        .foregroundStyle(showElevatedInputChrome ? NotchTheme.textSecondary : NotchTheme.textSecondary.opacity(0.68))
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))

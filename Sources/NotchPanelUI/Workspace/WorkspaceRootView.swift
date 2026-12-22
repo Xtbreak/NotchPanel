@@ -264,8 +264,7 @@ public struct WorkspaceRootView: View {
         case .recordings:
             RecordingsWorkspaceView(
                 store: store,
-                onOpenAPIConfig: { showingAPISheet = true },
-                onOpenAudioSettings: { store.selectedTab = .settings }
+                onOpenAPIConfig: { showingAPISheet = true }
             )
         case .notes:
             NotesWorkspaceView(store: store)

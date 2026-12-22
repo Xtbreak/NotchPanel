@@ -121,13 +121,13 @@ public struct NotchBarView: View {
 
     @ViewBuilder
     private func verticalMicroBar(percent: Double?, fillColor: Color) -> some View {
-        let barHeight: CGFloat = 14
+        let barHeight: CGFloat = 16
         let clamped = max(0, min(100, percent ?? 0))
-        let fillHeight = percent == nil ? 0 : max(2, barHeight * CGFloat(clamped / 100.0))
+        let fillHeight = percent == nil ? 0 : max(3, barHeight * CGFloat(clamped / 100.0))
 
         ZStack(alignment: .bottom) {
             Capsule(style: .continuous)
-                .fill(Color.white.opacity(percent == nil ? 0.0 : 0.16))
+                .fill(Color.white.opacity(percent == nil ? 0.0 : 0.24))
                 .frame(width: 2.5, height: barHeight)
 
             if percent != nil {

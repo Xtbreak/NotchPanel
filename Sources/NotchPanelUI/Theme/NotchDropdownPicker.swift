@@ -59,7 +59,7 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(isOpen ? NotchTheme.textPrimary : NotchTheme.textTertiary)
+                    .foregroundStyle(isOpen ? NotchTheme.textPrimary : NotchTheme.textSecondary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5.5)

@@ -83,18 +83,15 @@ struct RecordingDetailStageView: View {
     }
 
     private func selectedRecordingStage(_ item: RecordingItem) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(item.title)
                         .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
                     HStack(spacing: 8) {
                         Text(item.groupName)
-                            .foregroundStyle(NotchTheme.textSecondary)
-                        Text("·").foregroundStyle(NotchTheme.textTertiary)
-                        Text(item.sourceMode.shortBadge)
                             .foregroundStyle(NotchTheme.textSecondary)
                         Text("·").foregroundStyle(NotchTheme.textTertiary)
                         Text(NotchFormatters.shortRelativeDate(item.createdAt))
@@ -153,7 +150,7 @@ struct RecordingDetailStageView: View {
                     .foregroundStyle(NotchTheme.textSecondary)
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 8)
+            .padding(.vertical, 7.5)
             .obsidianCard(cornerRadius: 9)
 
             ScrollView {
@@ -162,11 +159,13 @@ struct RecordingDetailStageView: View {
                     .lineSpacing(6)
                     .foregroundStyle(item.transcript.isEmpty ? NotchTheme.textTertiary : NotchTheme.textPrimary.opacity(0.90))
                     .textSelection(.enabled)
+                    .frame(maxWidth: 480, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 2)
+                    .padding(.top, 4)
             }
         }
-        .padding(18)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 
     private func quietIconAction(_ symbol: String, title: String, action: @escaping () -> Void) -> some View {
