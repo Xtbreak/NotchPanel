@@ -41,6 +41,7 @@ struct RecordingDetailStageView: View {
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
                 Spacer()
+                liveLevelStrip
                 Button("API 配置") { onOpenAPIConfig() }
                     .buttonStyle(NotchPillButtonStyle(prominent: false))
             }
@@ -80,6 +81,37 @@ struct RecordingDetailStageView: View {
             }
         }
         .padding(18)
+    }
+
+    private var liveLevelStrip: some View {
+        HStack(spacing: 12) {
+            if store.recordingSourceMode != .systemAudio {
+                stageLevelBar(label: "麦克风", level: store.micLevel, color: NotchTheme.recordingAmber)
+            }
+            if store.recordingSourceMode != .microphone {
+                stageLevelBar(label: "系统声", level: store.systemLevel, color: NotchTheme.quotaNormal)
+            }
+        }
+        .padding(.trailing, 4)
+    }
+
+    private func stageLevelBar(label: String, level: Float, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(NotchTheme.textTertiary)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.08))
+                    Capsule()
+                        .fill(color.opacity(store.isRecordingPaused ? 0.35 : 0.92))
+                        .frame(width: max(3, geo.size.width * CGFloat(min(max(level, 0), 1))))
+                        .animation(.linear(duration: 0.08), value: level)
+                }
+            }
+            .frame(width: 56, height: 3.5)
+        }
     }
 
     private var liveTranscriptSubtitle: String {

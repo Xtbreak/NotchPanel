@@ -141,18 +141,6 @@ public struct RecordingsWorkspaceView: View {
                     .disabled(store.isSavingRecording)
                 }
             }
-
-            // 仅在录音中展示极细双轨电平指示
-            if store.isRecording {
-                HStack(spacing: 10) {
-                    if store.recordingSourceMode != .systemAudio {
-                        thinLevelBar(label: "麦克风", level: store.micLevel, color: NotchTheme.recordingAmber)
-                    }
-                    if store.recordingSourceMode != .microphone {
-                        thinLevelBar(label: "系统声", level: store.systemLevel, color: NotchTheme.quotaNormal)
-                    }
-                }
-            }
         }
     }
 
@@ -178,23 +166,6 @@ public struct RecordingsWorkspaceView: View {
             return store.isRecordingPaused ? "已暂停" : "录音中"
         }
         return "准备就绪"
-    }
-
-    private func thinLevelBar(label: String, level: Float, color: Color) -> some View {
-        HStack(spacing: 5) {
-            Text(label)
-                .font(.system(size: 9.5))
-                .foregroundStyle(NotchTheme.textTertiary)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.08))
-                    Capsule()
-                        .fill(color.opacity(store.isRecordingPaused ? 0.35 : 0.92))
-                        .frame(width: max(2, geo.size.width * CGFloat(min(max(level, 0), 1))))
-                }
-            }
-            .frame(height: 3)
-        }
     }
 
     private var recordingsList: some View {
