@@ -13,11 +13,30 @@ final class NotchPanelAppDelegate: NSObject, NSApplicationDelegate {
 
         let args = ProcessInfo.processInfo.arguments
         let openOnLaunch = args.contains("--open")
+        let useMock = args.contains("--mock")
         let initialTab: WorkspaceTab? = args
             .first(where: { $0.hasPrefix("--tab=") })
             .flatMap { WorkspaceTab(rawValue: String($0.dropFirst("--tab=".count))) }
-        // Phase 1 默认注入 MockServiceContainer；Phase 2 接入 Task B6 后默认切至 LiveServiceContainer
-        let services = MockServiceContainer.makeDefault()
+        let customDataDir: URL? = args
+            .first(where: { $0.hasPrefix("--data-dir=") })
+            .map { URL(fileURLWithPath: String($0.dropFirst("--data-dir=".count)), isDirectory: true) }
+
+        let services: ServiceContainer
+        if useMock {
+            services = MockServiceContainer.makeDefault()
+        } else {
+            do {
+                services = try LiveServiceContainer.makeDefault(baseDirectory: customDataDir)
+            } catch {
+                let alert = NSAlert()
+                alert.alertStyle = .critical
+                alert.messageText = "NotchPanel 初始化存储失败"
+                alert.informativeText = "无法初始化本地数据库与数据目录，请检查磁盘空间或目录权限后重试。\n\n\(error.localizedDescription)"
+                alert.runModal()
+                NSApp.terminate(nil)
+                return
+            }
+        }
 
         let coordinator = NotchPanelCoordinator(services: services)
         self.coordinator = coordinator
