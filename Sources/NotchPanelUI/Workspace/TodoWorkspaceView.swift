@@ -18,7 +18,7 @@ public struct TodoWorkspaceView: View {
                 TodoQuadrantCard(
                     priority: priority,
                     categoryName: store.todoBoard.categoryName(for: priority),
-                    items: store.todoBoard.items.filter { $0.priority == priority },
+                    items: sortedItems(for: priority),
                     onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
                     onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
                     onToggleDone: { store.toggleTodoDone(id: $0) },
@@ -29,7 +29,17 @@ public struct TodoWorkspaceView: View {
                 )
             }
         }
-        .padding(12)
+        .padding(NotchTheme.outerPadding)
+    }
+
+    /// 未完成待办置前为主角，已完成项柔和沉底
+    private func sortedItems(for priority: TodoPriority) -> [TodoItem] {
+        store.todoBoard.items
+            .filter { $0.priority == priority }
+            .sorted { lhs, rhs in
+                if lhs.isDone != rhs.isDone { return !lhs.isDone }
+                return lhs.createdAt > rhs.createdAt
+            }
     }
 }
 
@@ -50,24 +60,33 @@ private struct TodoQuadrantCard: View {
     @ViewState private var newItemText = ""
     @ViewState private var newItemDeadline: Date?
     @ViewState private var showingDeadlinePicker = false
+    @ViewState private var isCardHovered = false
+    @ViewState private var isInputHovered = false
     @ViewState private var isTargeted = false
     @ViewState private var editingItem: TodoItem?
+    @FocusState private var isInputFocused: Bool
 
     private var activeCount: Int { items.filter { !$0.isDone }.count }
     private var doneCount: Int { items.filter(\.isDone).count }
+    private var accentColor: Color { NotchTheme.priorityColor(priority.rawValue) }
+
+    private var showElevatedInputChrome: Bool {
+        isInputFocused || isInputHovered || !newItemText.isEmpty || newItemDeadline != nil || showingDeadlinePicker
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             header
 
             ScrollView {
-                LazyVStack(spacing: 4) {
+                LazyVStack(spacing: 2) {
                     if items.isEmpty {
                         Text("暂无待办")
                             .font(.system(size: 11.5))
-                            .foregroundStyle(NotchTheme.textTertiary)
+                            .foregroundStyle(NotchTheme.textTertiary.opacity(0.75))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 10)
                     } else {
                         ForEach(items) { item in
                             TodoRowView(
@@ -83,21 +102,23 @@ private struct TodoQuadrantCard: View {
             }
             .frame(maxHeight: .infinity)
 
-            quickAddBar
+            quietAddBar
         }
-        .padding(10)
-        .frame(height: 192)
-        .background(
-            isTargeted ? NotchTheme.cardSurfaceSelected : NotchTheme.cardSurface,
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .padding(NotchTheme.cardPadding)
+        .frame(height: 199)
+        .obsidianCard(
+            cornerRadius: NotchTheme.cardCornerRadius,
+            isHovered: isCardHovered || isTargeted,
+            isSelected: isTargeted,
+            accentGlow: accentColor
         )
         .overlay {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(
-                    isTargeted ? NotchTheme.priorityColor(priority.rawValue).opacity(0.65) : NotchTheme.subtleBorder,
-                    lineWidth: 1
-                )
+            if isTargeted {
+                RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous)
+                    .strokeBorder(accentColor.opacity(0.55), lineWidth: 1)
+            }
         }
+        .onHover { isCardHovered = $0 }
         .dropDestination(for: String.self) { dropped, _ in
             guard let first = dropped.first, let uuid = UUID(uuidString: first) else { return false }
             onDropTodo(uuid)
@@ -114,10 +135,10 @@ private struct TodoQuadrantCard: View {
     }
 
     private var header: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Circle()
-                .fill(NotchTheme.priorityColor(priority.rawValue))
-                .frame(width: 7, height: 7)
+                .fill(accentColor.opacity(0.92))
+                .frame(width: 6.5, height: 6.5)
 
             if isEditingCategory {
                 TextField("分类名称", text: $draftCategory)
@@ -141,59 +162,109 @@ private struct TodoQuadrantCard: View {
 
             Spacer()
 
-            if doneCount > 0 {
-                Button("清理(\(doneCount))") {
-                    onClearDone()
+            if doneCount > 0 && isCardHovered {
+                Button {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        onClearDone()
+                    }
+                } label: {
+                    Text("清理 \(doneCount)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(NotchTheme.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.06), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 10.5))
-                .foregroundStyle(NotchTheme.textTertiary)
+                .transition(.opacity)
             }
 
+            // 克制无底色等宽数字计数
             Text("\(activeCount)")
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(NotchTheme.textSecondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1.5)
-                .background(Color.white.opacity(0.08), in: Capsule())
+                .font(.system(size: 11.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(activeCount > 0 ? NotchTheme.textSecondary : NotchTheme.textTertiary)
         }
+        .padding(.horizontal, 3)
+        .padding(.bottom, 2)
+        .animation(.easeOut(duration: 0.15), value: isCardHovered)
     }
 
-    private var quickAddBar: some View {
-        HStack(spacing: 6) {
-            TextField("添加待办，回车保存...", text: $newItemText)
+    /// 降噪隐形底部输入条：默认透明极轻，悬停或聚焦时浮现玻璃框与截止时间按钮
+    private var quietAddBar: some View {
+        VStack(spacing: 0) {
+            if !showElevatedInputChrome {
+                Rectangle()
+                    .fill(Color.white.opacity(0.045))
+                    .frame(height: 0.5)
+                    .padding(.bottom, 4)
+            }
+
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(showElevatedInputChrome ? NotchTheme.textSecondary : NotchTheme.textTertiary.opacity(0.6))
+
+                TextField(
+                    "",
+                    text: $newItemText,
+                    prompt: Text("添加待办")
+                        .foregroundStyle(showElevatedInputChrome ? NotchTheme.textTertiary : NotchTheme.textTertiary.opacity(0.55))
+                )
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
                 .foregroundStyle(NotchTheme.textPrimary)
+                .focused($isInputFocused)
                 .onSubmit { submitNewItem() }
 
-            Button {
-                showingDeadlinePicker.toggle()
-            } label: {
-                Image(systemName: newItemDeadline == nil ? "calendar.badge.plus" : "calendar.badge.clock")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(newItemDeadline == nil ? NotchTheme.textTertiary : NotchTheme.warningAmber)
+                if showElevatedInputChrome {
+                    Button {
+                        showingDeadlinePicker.toggle()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: newItemDeadline == nil ? "calendar" : "calendar.badge.clock")
+                                .font(.system(size: 11))
+                            if let d = newItemDeadline {
+                                Text(NotchFormatters.shortRelativeDate(d))
+                                    .font(.system(size: 10))
+                                    .monospacedDigit()
+                            }
+                        }
+                        .foregroundStyle(newItemDeadline == nil ? NotchTheme.textSecondary : NotchTheme.warningAmber)
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showingDeadlinePicker) {
+                        DeadlinePickerPopover(deadline: $newItemDeadline) {
+                            showingDeadlinePicker = false
+                        }
+                    }
+                    .transition(.opacity)
+                }
             }
-            .buttonStyle(.plain)
-            .popover(isPresented: $showingDeadlinePicker) {
-                DeadlinePickerPopover(deadline: $newItemDeadline) {
-                    showingDeadlinePicker = false
+            .padding(.horizontal, showElevatedInputChrome ? 8 : 4)
+            .padding(.vertical, 5)
+            .background {
+                if showElevatedInputChrome {
+                    RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                        .fill(Color.white.opacity(0.055))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                                .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isInputFocused), lineWidth: 0.7)
+                        )
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(NotchTheme.subtleBorder, lineWidth: 1)
-        )
+        .onHover { isInputHovered = $0 }
+        .animation(.easeOut(duration: 0.16), value: showElevatedInputChrome)
     }
 
     private func submitNewItem() {
         let trimmed = newItemText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        onAdd(trimmed, newItemDeadline)
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+            onAdd(trimmed, newItemDeadline)
+        }
         newItemText = ""
         newItemDeadline = nil
     }
@@ -206,36 +277,53 @@ private struct TodoRowView: View {
     let onDelete: () -> Void
 
     @ViewState private var isHovering = false
+    @ViewState private var checkScale: CGFloat = 1.0
 
     var body: some View {
-        HStack(alignment: .top, spacing: 7) {
-            Button(action: onToggle) {
+        HStack(alignment: .top, spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.24, dampingFraction: 0.52)) {
+                    checkScale = 1.22
+                }
+                onToggle()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) {
+                    withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) {
+                        checkScale = 1.0
+                    }
+                }
+            } label: {
                 Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(item.isDone ? NotchTheme.contextNormal : NotchTheme.textTertiary)
+                    .font(.system(size: 13.5, weight: .light))
+                    .foregroundStyle(item.isDone ? NotchTheme.completedCheckMuted : Color.white.opacity(0.32))
+                    .scaleEffect(checkScale)
             }
             .buttonStyle(.plain)
-            .padding(.top, 1)
+            .padding(.top, 1.5)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2.5) {
                 Text(item.text)
-                    .font(.system(size: 12))
-                    .foregroundStyle(item.isDone ? NotchTheme.textTertiary : NotchTheme.textPrimary)
-                    .strikethrough(item.isDone)
+                    .font(.system(size: 12.2, weight: item.isDone ? .regular : .regular))
+                    .foregroundStyle(item.isDone ? NotchTheme.textCompleted : NotchTheme.textPrimary)
+                    .strikethrough(item.isDone, color: NotchTheme.textCompleted)
                     .lineLimit(2)
 
                 if let deadline = item.deadline {
                     let overdue = !item.isDone && deadline < Date()
-                    Text(Self.formatDeadline(deadline))
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(overdue ? NotchTheme.criticalCoral : NotchTheme.textTertiary)
+                    Text(NotchFormatters.shortRelativeDate(deadline))
+                        .font(.system(size: 10.2, weight: .regular))
+                        .monospacedDigit()
+                        .foregroundStyle(
+                            item.isDone
+                                ? NotchTheme.textCompleted
+                                : (overdue ? NotchTheme.criticalCoral : NotchTheme.textTertiary)
+                        )
                 }
             }
 
             Spacer(minLength: 4)
 
             if isHovering {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Button(action: onEdit) {
                         Image(systemName: "pencil")
                             .font(.system(size: 10))
@@ -246,22 +334,21 @@ private struct TodoRowView: View {
                     Button(action: onDelete) {
                         Image(systemName: "trash")
                             .font(.system(size: 10))
-                            .foregroundStyle(NotchTheme.criticalCoral.opacity(0.85))
+                            .foregroundStyle(NotchTheme.criticalCoral.opacity(0.82))
                     }
                     .buttonStyle(.plain)
                 }
+                .transition(.opacity)
             }
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(isHovering ? NotchTheme.cardSurfaceHover : Color.clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .padding(.vertical, 4.5)
+        .background(
+            isHovering ? Color.white.opacity(0.05) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+        )
         .onHover { isHovering = $0 }
-    }
-
-    private static func formatDeadline(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "MM-dd HH:mm"
-        return fmt.string(from: date)
+        .animation(.easeOut(duration: 0.12), value: isHovering)
     }
 }
 

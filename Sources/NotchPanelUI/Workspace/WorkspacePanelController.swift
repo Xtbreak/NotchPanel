@@ -1,15 +1,24 @@
 import AppKit
 import NotchPanelCore
+import Observation
 import SwiftUI
 
-/// 展开态暗色毛玻璃工作台面板控制器。
-/// 位于常驻刘海窗口正下方一层（statusBar + 2），保证左侧 22pt 固定指示区始终零位移可见。
+@MainActor
+@Observable
+final class WorkspaceRevealState {
+    var isPresented: Bool = false
+}
+
+/// 展开态黑曜石毛玻璃工作台面板控制器。
+/// 惰性创建 NSPanel，配合 SwiftUI 顶部物理弹簧从物理刘海自然延展展开，且绝不移动常驻刘海窗口。
 @MainActor
 public final class WorkspacePanelController {
     private let store: AppStore
     private let notchController: NotchWindowController
+    private let revealState = WorkspaceRevealState()
     private var panel: NonActivatingPanel?
     private var observationTask: Task<Void, Never>?
+    private var hideOrderOutTask: Task<Void, Never>?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
 
@@ -24,6 +33,7 @@ public final class WorkspacePanelController {
 
     public func stop() {
         observationTask?.cancel()
+        hideOrderOutTask?.cancel()
         removeDismissMonitors()
         panel?.orderOut(nil)
     }
@@ -48,7 +58,12 @@ public final class WorkspacePanelController {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.hidesOnDeactivate = false
 
-        let root = WorkspaceRootView(store: store, notchHeight: geometry.notchHeight)
+        let root = WorkspaceRootView(
+            store: store,
+            geometry: geometry,
+            panelFrame: frame,
+            revealState: revealState
+        )
         let host = NSHostingView(rootView: root)
         host.frame = CGRect(origin: .zero, size: frame.size)
         host.autoresizingMask = [.width, .height]
@@ -83,6 +98,7 @@ public final class WorkspacePanelController {
     }
 
     private func showPanel() {
+        hideOrderOutTask?.cancel()
         if panel == nil {
             setupPanel()
         }
@@ -93,23 +109,23 @@ public final class WorkspacePanelController {
             height: NotchTheme.panelHeight
         )
         if let host = panel.contentView as? NSHostingView<WorkspaceRootView> {
-            host.rootView = WorkspaceRootView(store: store, notchHeight: geometry.notchHeight)
+            host.rootView = WorkspaceRootView(
+                store: store,
+                geometry: geometry,
+                panelFrame: targetFrame,
+                revealState: revealState
+            )
         }
-        panel.alphaValue = 0
-        let startFrame = CGRect(
-            x: targetFrame.minX,
-            y: targetFrame.minY + 12,
-            width: targetFrame.width,
-            height: targetFrame.height
-        )
-        panel.setFrame(startFrame, display: true)
+        revealState.isPresented = false
+        panel.setFrame(targetFrame, display: true)
+        panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
 
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.22
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
-            panel.animator().setFrame(targetFrame, display: true)
+        // 下一帧触发物理弹簧，从物理刘海向下自然延展
+        DispatchQueue.main.async { [weak self] in
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.84, blendDuration: 0)) {
+                self?.revealState.isPresented = true
+            }
         }
         installDismissMonitors()
     }
@@ -117,14 +133,14 @@ public final class WorkspacePanelController {
     private func hidePanel() {
         removeDismissMonitors()
         guard let panel else { return }
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0
-        } completionHandler: { [weak panel] in
-            Task { @MainActor in
-                panel?.orderOut(nil)
-            }
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.92, blendDuration: 0)) {
+            revealState.isPresented = false
+        }
+        hideOrderOutTask?.cancel()
+        hideOrderOutTask = Task { [weak self, weak panel] in
+            try? await Task.sleep(for: .milliseconds(210))
+            guard !Task.isCancelled, let self, !self.store.isWorkspaceExpanded else { return }
+            panel?.orderOut(nil)
         }
     }
 

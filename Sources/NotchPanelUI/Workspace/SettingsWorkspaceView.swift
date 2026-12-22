@@ -31,12 +31,14 @@ public struct SettingsWorkspaceView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 10) {
             VStack(spacing: 4) {
                 ForEach(SettingsSection.allCases) { section in
                     let selected = selectedSection == section
                     Button {
-                        selectedSection = section
+                        withAnimation(.easeOut(duration: 0.14)) {
+                            selectedSection = section
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: section.symbol)
@@ -51,20 +53,19 @@ public struct SettingsWorkspaceView: View {
                         .padding(.vertical, 7)
                         .background(
                             selected ? NotchTheme.cardSurfaceSelected : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
                         )
                     }
                     .buttonStyle(.plain)
                 }
                 Spacer()
             }
-            .padding(10)
+            .padding(8)
             .frame(width: 168)
-
-            Divider().overlay(NotchTheme.subtleBorder)
+            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 10) {
                     switch selectedSection {
                     case .general: generalSection
                     case .audio: audioSection
@@ -72,14 +73,16 @@ public struct SettingsWorkspaceView: View {
                     case .clipboardData: clipboardDataSection
                     }
                 }
-                .padding(16)
+                .padding(14)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
         }
+        .padding(NotchTheme.outerPadding)
     }
 
     private var generalSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("本机与唤出", subtitle: "配置全局快捷键、默认展开页与登录自启")
 
             HotkeyRecorderControl(
@@ -159,7 +162,7 @@ public struct SettingsWorkspaceView: View {
     }
 
     private var audioSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("录音与防降音音频管线", subtitle: "原生双轨采集并禁用系统自动闪避，确保电脑播放与麦克风音轨互不压低")
 
             settingsCard {
@@ -231,7 +234,7 @@ public struct SettingsWorkspaceView: View {
     }
 
     private var agentMonitorSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("AI 状态监控与刘海竖条", subtitle: "内核事件驱动监听，关闭开关后立即释放文件监听资源")
 
             settingsCard {
@@ -258,7 +261,7 @@ public struct SettingsWorkspaceView: View {
             }
 
             settingsCard {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 9) {
                     Text("监控来源开关")
                         .font(.system(size: 12.5, weight: .semibold))
 
@@ -271,7 +274,7 @@ public struct SettingsWorkspaceView: View {
                         }
                     ))
 
-                    Divider().overlay(NotchTheme.subtleBorder)
+                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                     sourceToggleRow("Claude Code", subtitle: "监听本地会话日志与状态栏额度上报", isOn: Binding(
                         get: { store.settings.agentMonitor.claudeEnabled },
@@ -282,7 +285,7 @@ public struct SettingsWorkspaceView: View {
                         }
                     ))
 
-                    Divider().overlay(NotchTheme.subtleBorder)
+                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                     sourceToggleRow("Antigravity（反重力）", subtitle: "只读监听本地对话日志估算上下文并检测回复完成闪烁", isOn: Binding(
                         get: { store.settings.agentMonitor.antigravityEnabled },
@@ -328,11 +331,11 @@ public struct SettingsWorkspaceView: View {
     }
 
     private var clipboardDataSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             sectionTitle("剪贴板与数据目录", subtitle: "业务数据存入系统 SQLite，API 密钥存入系统 Keychain")
 
             settingsCard {
-                VStack(spacing: 10) {
+                VStack(spacing: 9) {
                     HStack {
                         Text("剪贴板历史保留上限")
                             .font(.system(size: 12.5, weight: .semibold))
@@ -353,7 +356,7 @@ public struct SettingsWorkspaceView: View {
                         .frame(width: 100)
                     }
 
-                    Divider().overlay(NotchTheme.subtleBorder)
+                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -384,7 +387,8 @@ public struct SettingsWorkspaceView: View {
                         Text("本地数据目录")
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(store.settings.dataDirectoryPath)
-                            .font(.system(size: 10.5, design: .monospaced))
+                            .font(.system(size: 10.5))
+                            .monospacedDigit()
                             .foregroundStyle(NotchTheme.textTertiary)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -404,12 +408,13 @@ public struct SettingsWorkspaceView: View {
     private func sectionTitle(_ title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(NotchTheme.textPrimary)
             Text(subtitle)
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
                 .foregroundStyle(NotchTheme.textSecondary)
         }
+        .padding(.bottom, 2)
     }
 
     private func sourceToggleRow(_ title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
@@ -432,6 +437,6 @@ public struct SettingsWorkspaceView: View {
         content()
             .padding(11)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
     }
 }

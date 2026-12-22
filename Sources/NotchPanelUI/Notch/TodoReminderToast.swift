@@ -22,14 +22,14 @@ public struct TodoReminderToastView: View {
 
     public var body: some View {
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2, style: .continuous)
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(NotchTheme.priorityColor(event.item.priority.rawValue))
-                .frame(width: 3, height: 34)
+                .frame(width: 2.5, height: 32)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text("待办到期")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.warningAmber)
                     Text(event.categoryName)
                         .font(.system(size: 10.5))
@@ -55,8 +55,8 @@ public struct TodoReminderToastView: View {
                     onDismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(NotchTheme.textTertiary)
                         .frame(width: 22, height: 22)
                 }
                 .buttonStyle(.plain)
@@ -64,17 +64,24 @@ public struct TodoReminderToastView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .frame(width: 360)
+        .frame(width: 364)
         .background {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                Color.black.opacity(0.52)
+                NotchTheme.obsidianBodyTint
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(NotchTheme.warningAmber.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [NotchTheme.warningAmber.opacity(0.36), Color.white.opacity(0.06)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 0.75
+                )
         }
     }
 }
@@ -89,14 +96,22 @@ public struct NotchPillButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(prominent ? Color.black : NotchTheme.textPrimary)
-            .padding(.horizontal, 9)
+            .foregroundStyle(prominent ? Color.black.opacity(0.88) : NotchTheme.textPrimary.opacity(0.86))
+            .padding(.horizontal, 9.5)
             .padding(.vertical, 4.5)
             .background(
                 prominent
-                    ? NotchTheme.contextNormal.opacity(configuration.isPressed ? 0.75 : 1.0)
-                    : Color.white.opacity(configuration.isPressed ? 0.18 : 0.11),
+                    ? NotchTheme.contextNormal.opacity(configuration.isPressed ? 0.72 : 0.92)
+                    : Color.white.opacity(configuration.isPressed ? 0.14 : 0.075),
                 in: Capsule()
             )
+            .overlay {
+                if !prominent {
+                    Capsule()
+                        .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: configuration.isPressed), lineWidth: 0.5)
+                }
+            }
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }

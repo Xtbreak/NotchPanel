@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import NotchPanelUI
 import Testing
 
@@ -71,9 +72,26 @@ struct NotchGeometryTests {
             auxiliaryTopRight: rightAux
         )
 
-        let panel = geom.workspacePanelFrame(width: 780, height: 496)
+        let panel = geom.workspacePanelFrame(width: NotchTheme.panelWidth, height: NotchTheme.panelHeight)
         #expect(panel.maxY == 982)
         #expect(panel.minX >= 12)
         #expect(panel.maxX <= 1500)
+        // 验证左侧 Tab 翼区宽度充足且不触碰 22pt 常驻指示条
+        let leftWingWidth = geom.collapsedBarFrame.minX - panel.minX
+        #expect(leftWingWidth >= 260)
+        // 验证同心圆角严格相等：内圆角 = 外圆角 - 外边距
+        #expect(NotchTheme.cardCornerRadius == NotchTheme.outerCornerRadius - NotchTheme.outerPadding)
+    }
+
+    @Test("短时间格式化输出今天与明天短标签")
+    func shortRelativeDateFormatting() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 15, minute: 0))!
+        let today = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 20, minute: 56))!
+        let tomorrow = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 9, minute: 0))!
+
+        #expect(NotchFormatters.shortRelativeDate(today, relativeTo: now, calendar: cal) == "今天 20:56")
+        #expect(NotchFormatters.shortRelativeDate(tomorrow, relativeTo: now, calendar: cal) == "明天 09:00")
     }
 }

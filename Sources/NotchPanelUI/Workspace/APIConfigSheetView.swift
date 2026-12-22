@@ -25,15 +25,17 @@ public struct APIConfigSheetView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("AI 转写与智能命名 API 配置")
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(NotchTheme.textPrimary)
                 Spacer()
                 Button("关闭") { dismiss() }
                     .buttonStyle(.plain)
+                    .font(.system(size: 12))
                     .foregroundStyle(NotchTheme.textSecondary)
             }
 
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 10) {
                     asrSection
                     namingSection
                 }
@@ -45,6 +47,7 @@ public struct APIConfigSheetView: View {
                     .foregroundStyle(NotchTheme.textTertiary)
                 Spacer()
                 Button("取消") { dismiss() }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
                 Button("保存配置") {
                     Task {
                         await store.saveAPIConfiguration(
@@ -56,11 +59,12 @@ public struct APIConfigSheetView: View {
                         dismiss()
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(NotchPillButtonStyle(prominent: true))
             }
         }
-        .padding(18)
-        .frame(width: 480, height: 420)
+        .padding(16)
+        .frame(width: 486, height: 428)
+        .background(Color(red: 0.055, green: 0.058, blue: 0.068))
         .preferredColorScheme(.dark)
     }
 
@@ -68,7 +72,7 @@ public struct APIConfigSheetView: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("通义百炼实时转写")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                 Spacer()
                 Toggle("", isOn: $asrConfig.enabled)
                     .labelsHidden()
@@ -90,6 +94,7 @@ public struct APIConfigSheetView: View {
                 Button(isTestingASR ? "测试中..." : "测试连接") {
                     testASR()
                 }
+                .buttonStyle(NotchPillButtonStyle(prominent: false))
                 .disabled(!asrConfig.enabled || isTestingASR)
             }
 
@@ -102,14 +107,14 @@ public struct APIConfigSheetView: View {
             }
         }
         .padding(12)
-        .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
     }
 
     private var namingSection: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
                 Text("智能命名与分组模型（OpenAI 兼容）")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                 Spacer()
                 Toggle("", isOn: $namingConfig.enabled)
                     .labelsHidden()
@@ -132,6 +137,7 @@ public struct APIConfigSheetView: View {
                 Button(isTestingNaming ? "测试中..." : "测试连接") {
                     testNaming()
                 }
+                .buttonStyle(NotchPillButtonStyle(prominent: false))
                 .disabled(!namingConfig.enabled || isTestingNaming)
             }
 
@@ -140,7 +146,7 @@ public struct APIConfigSheetView: View {
             }
         }
         .padding(12)
-        .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
     }
 
     private func testResultBanner(_ result: APIConnectionTestResult) -> some View {

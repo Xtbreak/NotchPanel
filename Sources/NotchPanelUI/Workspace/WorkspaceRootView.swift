@@ -1,31 +1,72 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 暗色毛玻璃工作台主视图：
-/// 顶部与物理刘海同高的纯黑衔接带 + 下方原生毛玻璃工作台内容区，紧凑仿浮引质感。
+/// 单层刘海一体顶栏 + 暗黑黑曜石毛玻璃工作台主视图。
+/// 顶部按物理刘海与左侧 22pt 常驻条精确留白：左侧放滑动胶囊 Tab，右侧放 AI 微胶囊、调试入口与收起按钮。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
-    public let notchHeight: CGFloat
+    public let geometry: NotchGeometrySnapshot
+    public let panelFrame: CGRect
+    let revealState: WorkspaceRevealState
 
+    @Namespace private var tabNamespace
     @ViewState private var showingAPISheet = false
 
-    public init(store: AppStore, notchHeight: CGFloat) {
+    init(
+        store: AppStore,
+        geometry: NotchGeometrySnapshot,
+        panelFrame: CGRect,
+        revealState: WorkspaceRevealState
+    ) {
         self.store = store
-        self.notchHeight = notchHeight
+        self.geometry = geometry
+        self.panelFrame = panelFrame
+        self.revealState = revealState
+    }
+
+    private var headerHeight: CGFloat {
+        max(geometry.notchHeight, 38)
+    }
+
+    /// 左侧可放置 Tab 的精确宽度（严格避开刘海左侧 22pt 常驻指示条）
+    private var leftWingWidth: CGFloat {
+        max(220, geometry.collapsedBarFrame.minX - panelFrame.minX)
+    }
+
+    /// 中间留给物理刘海 + 22pt 常驻条的精确宽度
+    private var centerNotchReserveWidth: CGFloat {
+        geometry.collapsedBarFrame.width
+    }
+
+    /// 右侧状态与操作区精确宽度
+    private var rightWingWidth: CGFloat {
+        max(220, panelFrame.maxX - geometry.collapsedBarFrame.maxX)
     }
 
     public var body: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: NotchTheme.outerCornerRadius,
+            bottomTrailingRadius: NotchTheme.outerCornerRadius,
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+
         VStack(spacing: 0) {
-            // 顶部纯黑刘海融合区（中心留空避让物理刘海，左右两侧放轻状态与快捷操作）
-            notchHeaderBand
+            unifiedNotchHeader
+                .frame(height: headerHeight)
 
-            // 紧凑标签栏
-            tabBar
+            // 极淡光丝过渡，彻底消除黑白硬切线
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [Color.clear, Color.white.opacity(0.065), Color.clear],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .frame(height: 0.5)
 
-            Divider()
-                .overlay(NotchTheme.subtleBorder)
-
-            // 主内容区
             ZStack(alignment: .bottom) {
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -34,41 +75,34 @@ public struct WorkspaceRootView: View {
                     Text(notice)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(NotchTheme.textPrimary)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 13)
                         .padding(.vertical, 6)
-                        .background(Color.black.opacity(0.78), in: Capsule())
-                        .overlay(Capsule().strokeBorder(NotchTheme.hairlineBorder, lineWidth: 1))
+                        .background(Color.black.opacity(0.84), in: Capsule())
+                        .overlay(Capsule().strokeBorder(NotchTheme.cardSpecularStroke(highlighted: true), lineWidth: 0.75))
                         .padding(.bottom, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
         }
-        .frame(width: NotchTheme.panelWidth, height: NotchTheme.panelHeight)
+        .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                Color.black.opacity(0.46)
+                NotchTheme.obsidianPanelTint(notchHeight: headerHeight, totalHeight: panelFrame.height)
             }
         }
-        .clipShape(
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: NotchTheme.cornerRadius,
-                bottomTrailingRadius: NotchTheme.cornerRadius,
-                topTrailingRadius: 0,
-                style: .continuous
-            )
-        )
+        .clipShape(shape)
         .overlay {
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: NotchTheme.cornerRadius,
-                bottomTrailingRadius: NotchTheme.cornerRadius,
-                topTrailingRadius: 0,
-                style: .continuous
-            )
-            .strokeBorder(NotchTheme.hairlineBorder, lineWidth: 1)
+            shape.strokeBorder(NotchTheme.panelSpecularStroke, lineWidth: 0.85)
         }
+        // 从物理刘海向下自然延展的物理弹簧动效
+        .scaleEffect(
+            x: revealState.isPresented ? 1.0 : 0.965,
+            y: revealState.isPresented ? 1.0 : 0.88,
+            anchor: .top
+        )
+        .offset(y: revealState.isPresented ? 0 : -10)
+        .opacity(revealState.isPresented ? 1.0 : 0.0)
         .sheet(isPresented: $showingAPISheet) {
             APIConfigSheetView(store: store)
         }
@@ -78,61 +112,100 @@ public struct WorkspaceRootView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var notchHeaderBand: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(store.isRecording ? NotchTheme.recordingAmber : NotchTheme.contextNormal.opacity(0.85))
-                    .frame(width: 6, height: 6)
-                Text("NotchPanel")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textSecondary)
-                if store.services.isMockMode {
-                    Text("MOCK")
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(NotchTheme.quotaNormal)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(NotchTheme.quotaNormal.opacity(0.15), in: Capsule())
+    // MARK: - 单层一体化刘海顶栏
+    private var unifiedNotchHeader: some View {
+        HStack(spacing: 0) {
+            // 刘海左侧：紧凑 Tab 导航 + 平滑滑动胶囊
+            HStack(spacing: 2) {
+                ForEach(WorkspaceTab.allCases) { tab in
+                    let isSelected = store.selectedTab == tab
+                    Button {
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                            store.selectedTab = tab
+                        }
+                    } label: {
+                        Text(tab.title)
+                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background {
+                                if isSelected {
+                                    Capsule(style: .continuous)
+                                        .fill(Color.white.opacity(0.115))
+                                        .overlay(
+                                            Capsule(style: .continuous)
+                                                .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: true), lineWidth: 0.6)
+                                        )
+                                        .matchedGeometryEffect(id: "activeTabPill", in: tabNamespace)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.leading, 12)
+            .frame(width: leftWingWidth, alignment: .leading)
 
-            Spacer()
+            // 物理刘海 + 22pt 常驻指示区精确留白（位于 statusBar + 3 的常驻条之下，绝不重叠）
+            Color.clear
+                .frame(width: centerNotchReserveWidth, height: headerHeight)
+                .allowsHitTesting(false)
 
-            HStack(spacing: 8) {
+            // 刘海右侧：精简录音态 / AI 额度与上下文微胶囊 / 调试入口 / 收起按钮
+            HStack(spacing: 7) {
+                Spacer(minLength: 4)
+
                 if store.isRecording {
                     Button {
                         Task { await store.stopRecording() }
                     } label: {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4.5) {
                             Circle()
                                 .fill(NotchTheme.recordingAmber)
-                                .frame(width: 6, height: 6)
-                            Text("\(store.recordingSourceMode.shortBadge) \(formatClock(store.recordingElapsed))")
-                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .frame(width: 5.5, height: 5.5)
+                            Text(NotchFormatters.clockDuration(store.recordingElapsed))
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .monospacedDigit()
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 8.5))
+                                .font(.system(size: 8))
                         }
                         .foregroundStyle(NotchTheme.recordingAmber)
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(NotchTheme.recordingAmber.opacity(0.16), in: Capsule())
+                        .padding(.vertical, 4)
+                        .background(NotchTheme.recordingAmber.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().strokeBorder(NotchTheme.recordingAmber.opacity(0.28), lineWidth: 0.6))
                     }
                     .buttonStyle(.plain)
+                    .help("点击停止录音")
+                }
+
+                if store.settings.agentMonitor.enabled,
+                   (store.agentSnapshot.displayedQuotaPercent != nil || store.agentSnapshot.displayedContextPercent != nil) {
+                    aiMicroCapsule
                 }
 
                 if store.services.isMockMode {
                     Button {
                         store.isPreviewDrawerOpen = true
                     } label: {
-                        Label("调试", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.08), in: Capsule())
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(NotchTheme.textSecondary)
+                                .frame(width: 24, height: 24)
+                                .background(Color.white.opacity(0.06), in: Circle())
+                                .overlay(Circle().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+
+                            Circle()
+                                .fill(NotchTheme.quotaNormal)
+                                .frame(width: 4.5, height: 4.5)
+                                .offset(x: -1, y: 1)
+                        }
                     }
                     .buttonStyle(.plain)
+                    .help("Mock 调试面板")
                 }
 
                 Button {
@@ -140,65 +213,52 @@ public struct WorkspaceRootView: View {
                 } label: {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textSecondary)
-                        .frame(width: 22, height: 20)
+                        .foregroundStyle(NotchTheme.textTertiary)
+                        .frame(width: 24, height: 24)
+                        .background(Color.white.opacity(0.045), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .help("收起面板 (Esc)")
             }
+            .padding(.trailing, 12)
+            .frame(width: rightWingWidth, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .frame(height: notchHeight)
-        .background(NotchTheme.notchBlack)
     }
 
-    private var tabBar: some View {
-        HStack(spacing: 4) {
-            ForEach(WorkspaceTab.allCases) { tab in
-                let isSelected = store.selectedTab == tab
-                Button {
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        store.selectedTab = tab
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: tab.symbolName)
-                            .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        Text(tab.title)
-                            .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    }
-                    .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 6)
-                    .background(
-                        isSelected ? NotchTheme.cardSurfaceSelected : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
+    private var aiMicroCapsule: some View {
+        HStack(spacing: 8) {
+            if let q = store.agentSnapshot.displayedQuotaPercent {
+                HStack(spacing: 3.5) {
+                    Circle().fill(NotchTheme.quotaColor(for: q)).frame(width: 4.5, height: 4.5)
+                    Text("\(Int(q.rounded()))%")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(NotchTheme.textSecondary)
                 }
-                .buttonStyle(.plain)
+                .help(store.agentSnapshot.displayedQuotaLabel ?? "AI 额度")
             }
 
-            Spacer()
+            if store.agentSnapshot.displayedQuotaPercent != nil && store.agentSnapshot.displayedContextPercent != nil {
+                Rectangle()
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: 0.5, height: 10)
+            }
 
-            // 右侧紧凑 AI 监控状态摘要
-            if store.settings.agentMonitor.enabled,
-               let quota = store.agentSnapshot.displayedQuotaPercent ?? store.agentSnapshot.displayedContextPercent {
-                let _ = quota
-                HStack(spacing: 8) {
-                    if let q = store.agentSnapshot.displayedQuotaPercent {
-                        miniMetric(label: store.agentSnapshot.displayedQuotaLabel ?? "额度", value: q, color: NotchTheme.quotaColor(for: q))
-                    }
-                    if let c = store.agentSnapshot.displayedContextPercent {
-                        miniMetric(label: "上下文", value: c, color: NotchTheme.contextColor(for: c))
-                    }
+            if let c = store.agentSnapshot.displayedContextPercent {
+                HStack(spacing: 3.5) {
+                    Circle().fill(NotchTheme.contextColor(for: c)).frame(width: 4.5, height: 4.5)
+                    Text("\(Int(c.rounded()))%")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(NotchTheme.textSecondary)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(NotchTheme.cardSurface, in: Capsule())
+                .help("AI 上下文使用率")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 8.5)
+        .padding(.vertical, 4)
+        .background(Color.white.opacity(0.055), in: Capsule())
+        .overlay(Capsule().strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6))
     }
 
     @ViewBuilder
@@ -215,22 +275,5 @@ public struct WorkspaceRootView: View {
         case .settings:
             SettingsWorkspaceView(store: store, onOpenAPIConfig: { showingAPISheet = true })
         }
-    }
-
-    private func miniMetric(label: String, value: Double, color: Color) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 5, height: 5)
-            Text(label)
-                .font(.system(size: 10))
-                .foregroundStyle(NotchTheme.textTertiary)
-            Text("\(Int(value.rounded()))%")
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(NotchTheme.textPrimary)
-        }
-    }
-
-    private func formatClock(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
-        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }

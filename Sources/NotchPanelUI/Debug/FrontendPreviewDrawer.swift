@@ -14,31 +14,30 @@ public struct FrontendPreviewDrawer: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Phase 1 前端交互验收面板")
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
                 Button("完成") { dismiss() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(NotchPillButtonStyle(prominent: true))
             }
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("1. 刘海左侧呼吸灯与竖条联动")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(NotchTheme.textSecondary)
 
-                HStack(spacing: 8) {
-                    Button(store.isRecording ? "停止模拟录音" : "开始模拟录音（观察黄灯平滑呼吸）") {
-                        Task { await store.toggleRecording() }
-                    }
-                    .buttonStyle(NotchPillButtonStyle(prominent: store.isRecording))
+                Button(store.isRecording ? "停止模拟录音" : "开始模拟录音（观察黄灯平滑呼吸）") {
+                    Task { await store.toggleRecording() }
                 }
+                .buttonStyle(NotchPillButtonStyle(prominent: store.isRecording))
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("额度竖条：\(Int(quotaSlider))%")
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
                         Spacer()
                         Slider(value: $quotaSlider, in: 0...100, step: 1)
                             .frame(width: 220)
@@ -46,7 +45,8 @@ public struct FrontendPreviewDrawer: View {
                     }
                     HStack {
                         Text("上下文竖条：\(Int(contextSlider))%")
-                            .font(.system(size: 11.5, design: .monospaced))
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
                         Spacer()
                         Slider(value: $contextSlider, in: 0...100, step: 1)
                             .frame(width: 220)
@@ -55,11 +55,11 @@ public struct FrontendPreviewDrawer: View {
                 }
             }
             .padding(12)
-            .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("2. 触发 AI 回复完成脉冲快闪（与录音呼吸对比）")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(NotchTheme.textSecondary)
 
                 HStack(spacing: 8) {
@@ -72,11 +72,11 @@ public struct FrontendPreviewDrawer: View {
                 }
             }
             .padding(12)
-            .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
 
             VStack(alignment: .leading, spacing: 10) {
                 Text("3. 其他浮窗与数据模拟")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(NotchTheme.textSecondary)
 
                 HStack(spacing: 8) {
@@ -97,10 +97,11 @@ public struct FrontendPreviewDrawer: View {
                 }
             }
             .padding(12)
-            .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
         }
         .padding(16)
-        .frame(width: 440)
+        .frame(width: 446)
+        .background(Color(red: 0.055, green: 0.058, blue: 0.068))
         .preferredColorScheme(.dark)
         .onAppear {
             quotaSlider = store.agentSnapshot.displayedQuotaPercent ?? 42

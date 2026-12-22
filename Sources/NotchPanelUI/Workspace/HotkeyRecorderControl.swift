@@ -2,7 +2,7 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// 原生快捷键录制控件：支持组合键录制、可选 Fn 单击 / 双击、以及在录入面板内直接清除
+/// 原生快捷键录制控件：黑曜石玻璃卡片风格，支持组合键录制、可选 Fn 单击 / 双击、录入内清除
 public struct HotkeyRecorderControl: View {
     public let title: String
     public let subtitle: String
@@ -34,7 +34,7 @@ public struct HotkeyRecorderControl: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -49,12 +49,12 @@ public struct HotkeyRecorderControl: View {
 
                 if isRecordingCombo {
                     HStack(spacing: 6) {
-                        Text("请按下组合键...")
+                        Text("按下组合键...")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(NotchTheme.recordingAmber)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
-                            .background(NotchTheme.recordingAmber.opacity(0.16), in: Capsule())
+                            .background(NotchTheme.recordingAmber.opacity(0.14), in: Capsule())
 
                         if binding != nil {
                             Button("清除") {
@@ -72,11 +72,16 @@ public struct HotkeyRecorderControl: View {
                 } else {
                     HStack(spacing: 6) {
                         Text(binding?.displayLabel ?? "未设置")
-                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
                             .foregroundStyle(binding == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4.5)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6)
+                            )
 
                         Button(binding == nil ? "录制" : "重新录制") {
                             startCapturing()
@@ -97,7 +102,7 @@ public struct HotkeyRecorderControl: View {
                         HStack(spacing: 5) {
                             Circle()
                                 .fill(statusColor(status))
-                                .frame(width: 6, height: 6)
+                                .frame(width: 5.5, height: 5.5)
                             Text(status.displayLabel)
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(NotchTheme.textSecondary)
@@ -113,7 +118,7 @@ public struct HotkeyRecorderControl: View {
             }
         }
         .padding(11)
-        .background(NotchTheme.cardSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
         .onDisappear { stopCapturing() }
     }
 
@@ -125,11 +130,11 @@ public struct HotkeyRecorderControl: View {
         }
         .buttonStyle(.plain)
         .font(.system(size: 11, weight: selected ? .semibold : .regular))
-        .foregroundStyle(selected ? Color.black : NotchTheme.textSecondary)
+        .foregroundStyle(selected ? Color.black.opacity(0.88) : NotchTheme.textSecondary)
         .padding(.horizontal, 9)
         .padding(.vertical, 3.5)
         .background(
-            selected ? NotchTheme.quotaNormal : Color.white.opacity(0.07),
+            selected ? NotchTheme.quotaNormal : Color.white.opacity(0.055),
             in: Capsule()
         )
     }
@@ -147,7 +152,7 @@ public struct HotkeyRecorderControl: View {
         stopCapturing()
         isRecordingCombo = true
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { // Esc cancels
+            if event.keyCode == 53 {
                 stopCapturing()
                 return nil
             }

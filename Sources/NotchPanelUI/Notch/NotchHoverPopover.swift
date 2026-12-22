@@ -1,7 +1,7 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 鼠标悬停刘海时在下方轻弹的原生毛玻璃状态气泡，列出所有活跃 AI 会话明细
+/// 鼠标悬停刘海时在下方轻弹的黑曜石毛玻璃状态气泡，列出所有活跃 AI 会话明细
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
     public let isAIMonitorEnabled: Bool
@@ -27,32 +27,33 @@ public struct NotchHoverPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 9) {
             if isRecording {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(NotchTheme.recordingAmber)
-                        .frame(width: 7, height: 7)
+                        .frame(width: 6, height: 6)
                     Text("录音中 · \(recordingSourceMode.shortBadge)")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.recordingAmber)
                     Spacer()
-                    Text(formatDuration(recordingElapsed))
-                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    Text(NotchFormatters.clockDuration(recordingElapsed))
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(NotchTheme.recordingAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(NotchTheme.recordingAmber.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
             if !isAIMonitorEnabled {
                 Text("AI 监控已关闭 · 点击刘海打开工作台")
-                    .font(.system(size: 12))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else if snapshot.sessions.isEmpty {
                 Text("暂无活跃 AI 会话 · 点击刘海打开工作台")
-                    .font(.system(size: 12))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else {
                 HStack {
@@ -65,25 +66,25 @@ public struct NotchHoverPopoverView: View {
                         .foregroundStyle(NotchTheme.textTertiary)
                 }
 
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
                     ForEach(snapshot.sessions) { session in
                         sessionRow(session)
                     }
                 }
             }
         }
-        .padding(12)
-        .frame(width: 318)
+        .padding(10)
+        .frame(width: 320)
         .background {
             ZStack {
-                VisualEffectView(material: .popover, blendingMode: .behindWindow)
-                Color.black.opacity(0.45)
+                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                NotchTheme.obsidianBodyTint
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(NotchTheme.hairlineBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(NotchTheme.panelSpecularStroke, lineWidth: 0.75)
         }
         .onTapGesture {
             onOpenWorkspace()
@@ -96,25 +97,26 @@ public struct NotchHoverPopoverView: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
                 Text(session.source.shortTag)
-                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                    .foregroundStyle(isPrimary ? Color.black : NotchTheme.textPrimary)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(isPrimary ? Color.black : NotchTheme.textSecondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
                     .background(
-                        isPrimary ? NotchTheme.quotaNormal : Color.white.opacity(0.14),
+                        isPrimary ? NotchTheme.quotaNormal : Color.white.opacity(0.09),
                         in: Capsule()
                     )
 
                 Text(session.projectName)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(NotchTheme.textPrimary)
                     .lineLimit(1)
 
                 Spacer()
 
                 Text(session.state.displayLabel)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(session.state == .running ? NotchTheme.contextNormal : NotchTheme.textSecondary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(session.state == .running ? NotchTheme.contextNormal : NotchTheme.textTertiary)
             }
 
             HStack(spacing: 10) {
@@ -152,10 +154,7 @@ public struct NotchHoverPopoverView: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
-        .background(
-            isPrimary ? NotchTheme.cardSurfaceSelected : NotchTheme.cardSurface,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
+        .obsidianCard(cornerRadius: 8, isSelected: isPrimary)
     }
 
     @ViewBuilder
@@ -165,13 +164,9 @@ public struct NotchHoverPopoverView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(NotchTheme.textTertiary)
             Text(valueText)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                .font(.system(size: 10.5, weight: .semibold))
+                .monospacedDigit()
                 .foregroundStyle(color)
         }
-    }
-
-    private func formatDuration(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
-        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }

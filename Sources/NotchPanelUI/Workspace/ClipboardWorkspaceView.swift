@@ -7,6 +7,8 @@ public struct ClipboardWorkspaceView: View {
 
     @ViewState private var searchQuery = ""
     @ViewState private var filterKind: ClipboardFilter = .all
+    @ViewState private var isSearchHovered = false
+    @FocusState private var isSearchFocused: Bool
 
     public init(store: AppStore) {
         self.store = store
@@ -34,23 +36,23 @@ public struct ClipboardWorkspaceView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             toolbar
-            Divider().overlay(NotchTheme.subtleBorder)
 
             if filteredItems.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: 26))
+                        .font(.system(size: 24, weight: .light))
                         .foregroundStyle(NotchTheme.textTertiary)
                     Text("复制文本或图片后会自动出现在这里，点击条目直接粘贴")
                         .font(.system(size: 12))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 7) {
+                    LazyVStack(spacing: 6) {
                         ForEach(filteredItems) { item in
                             ClipboardItemCard(
                                 item: item,
@@ -64,40 +66,62 @@ public struct ClipboardWorkspaceView: View {
                             )
                         }
                     }
-                    .padding(12)
+                    .padding(8)
                 }
+                .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
             }
         }
+        .padding(NotchTheme.outerPadding)
     }
 
     private var toolbar: some View {
-        HStack(spacing: 10) {
+        let searchChrome = isSearchFocused || isSearchHovered || !searchQuery.isEmpty
+        return HStack(spacing: 9) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchTheme.textTertiary)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(searchChrome ? NotchTheme.textSecondary : NotchTheme.textTertiary)
                 TextField("搜索剪贴板历史...", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.system(size: 11.5))
+                    .foregroundStyle(NotchTheme.textPrimary)
+                    .focused($isSearchFocused)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .frame(width: 240)
-            .background(Color.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 230)
+            .background(
+                Color.white.opacity(searchChrome ? 0.065 : 0.032),
+                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                    .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isSearchFocused), lineWidth: 0.6)
+            )
+            .onHover { isSearchHovered = $0 }
 
-            Picker("", selection: $filterKind) {
+            HStack(spacing: 2) {
                 ForEach(ClipboardFilter.allCases) { f in
-                    Text(f.rawValue).tag(f)
+                    let active = filterKind == f
+                    Button(f.rawValue) {
+                        withAnimation(.easeOut(duration: 0.14)) { filterKind = f }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: active ? .semibold : .regular))
+                    .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(active ? Color.white.opacity(0.11) : Color.clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 156)
+            .padding(2.5)
+            .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius + 1)
 
             Spacer()
 
-            Text("共 \(store.clipboardItems.count)/\(store.settings.clipboard.maxItems) 条 · 点击直接粘贴")
+            Text("\(store.clipboardItems.count)/\(store.settings.clipboard.maxItems) · 点击直接粘贴")
                 .font(.system(size: 10.5))
+                .monospacedDigit()
                 .foregroundStyle(NotchTheme.textTertiary)
 
             Button("清空") {
@@ -105,8 +129,6 @@ public struct ClipboardWorkspaceView: View {
             }
             .buttonStyle(NotchPillButtonStyle(prominent: false))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     private func copyOnly(_ item: ClipboardItem) {
@@ -141,15 +163,15 @@ private struct ClipboardItemCard: View {
                 imageThumb
             } else {
                 Image(systemName: "text.alignleft")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NotchTheme.quotaNormal)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NotchTheme.quotaNormal.opacity(0.9))
                     .frame(width: 28, height: 28)
-                    .background(NotchTheme.quotaNormal.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(NotchTheme.quotaNormal.opacity(0.10), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.previewTitle)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(NotchTheme.textPrimary)
                     .lineLimit(2)
 
@@ -164,8 +186,9 @@ private struct ClipboardItemCard: View {
                             .font(.system(size: 10))
                             .foregroundStyle(NotchTheme.textTertiary)
                     }
-                    Text(Self.formatTime(item.createdAt))
-                        .font(.system(size: 10, design: .monospaced))
+                    Text(NotchFormatters.shortRelativeDate(item.createdAt))
+                        .font(.system(size: 10))
+                        .monospacedDigit()
                         .foregroundStyle(NotchTheme.textTertiary)
                 }
             }
@@ -176,7 +199,7 @@ private struct ClipboardItemCard: View {
                 HStack(spacing: 6) {
                     Button(action: onTogglePin) {
                         Image(systemName: item.isPinned ? "pin.slash" : "pin")
-                            .font(.system(size: 11))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(item.isPinned ? NotchTheme.warningAmber : NotchTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
@@ -184,7 +207,7 @@ private struct ClipboardItemCard: View {
 
                     Button(action: onCopyOnly) {
                         Image(systemName: "doc.on.doc")
-                            .font(.system(size: 11))
+                            .font(.system(size: 10.5))
                             .foregroundStyle(NotchTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
@@ -192,27 +215,24 @@ private struct ClipboardItemCard: View {
 
                     Button(action: onDelete) {
                         Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.criticalCoral)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(NotchTheme.criticalCoral.opacity(0.85))
                     }
                     .buttonStyle(.plain)
                     .help("删除")
                 }
             } else {
-                Text("点击粘贴")
+                Text("粘贴")
                     .font(.system(size: 10))
                     .foregroundStyle(NotchTheme.textTertiary)
             }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(
-            isHovering ? NotchTheme.cardSurfaceHover : NotchTheme.cardSurface,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(item.isPinned ? NotchTheme.warningAmber.opacity(0.32) : NotchTheme.subtleBorder, lineWidth: 1)
+        .obsidianCard(
+            cornerRadius: NotchTheme.controlCornerRadius,
+            isHovered: isHovering,
+            accentGlow: item.isPinned ? NotchTheme.warningAmber : nil
         )
         .contentShape(Rectangle())
         .onTapGesture { onPaste() }
@@ -236,18 +256,12 @@ private struct ClipboardItemCard: View {
         } else {
             ZStack {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(NotchTheme.contextNormal.opacity(0.14))
+                    .fill(NotchTheme.contextNormal.opacity(0.11))
                 Image(systemName: "photo")
-                    .font(.system(size: 13))
-                    .foregroundStyle(NotchTheme.contextNormal)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(NotchTheme.contextNormal.opacity(0.9))
             }
             .frame(width: 44, height: 34)
         }
-    }
-
-    private static func formatTime(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm:ss"
-        return fmt.string(from: date)
     }
 }
