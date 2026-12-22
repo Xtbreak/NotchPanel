@@ -87,7 +87,7 @@ if [[ -n "$BACKEND_GATE_REF" ]]; then
     echo "$CHANGED_FILES" | grep -E '^Sources/NotchPanelCore/' >&2
     exit 1
   fi
-  echo "OK: 后端边界校验通过（基线 $BACKEND_GATE_REF）"
+  echo "OK: 后端边界校验通过（基线 ${BACKEND_GATE_REF}）"
 else
   echo "SKIP: 未指定 --backend-gate"
 fi
