@@ -47,8 +47,8 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
 
         let rightEdgeX: CGFloat
         if hasNotch {
-            // 右缘严格贴合物理刘海右缘（0pt 偏移）
-            rightEdgeX = round(screenFrame.maxX - rightW)
+            // 右缘严格 0px 贴合物理刘海右缘（保留 Retina 0.5pt 精确坐标）
+            rightEdgeX = screenFrame.maxX - rightW
         } else {
             // 外接无刘海屏：物理区域居中，左侧仍延伸 22pt
             rightEdgeX = round(screenFrame.midX + physicalWidth / 2)

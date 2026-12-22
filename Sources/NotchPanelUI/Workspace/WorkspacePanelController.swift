@@ -38,14 +38,31 @@ public final class WorkspacePanelController {
         panel?.orderOut(nil)
     }
 
+    private static let shadowHorizontalPadding: CGFloat = 28
+    private static let shadowBottomPadding: CGFloat = 32
+
+    private var visiblePanelFrame: CGRect = .zero
+
+    private func paddedWindowFrame(for contentFrame: CGRect) -> CGRect {
+        CGRect(
+            x: contentFrame.minX - Self.shadowHorizontalPadding,
+            y: contentFrame.minY - Self.shadowBottomPadding,
+            width: contentFrame.width + Self.shadowHorizontalPadding * 2,
+            height: contentFrame.height + Self.shadowBottomPadding
+        )
+    }
+
     private func setupPanel() {
         let geometry = notchController.currentGeometry
-        let frame = geometry.workspacePanelFrame(
+        let contentFrame = geometry.workspacePanelFrame(
             width: NotchTheme.panelWidth,
             height: NotchTheme.panelHeight
         )
+        visiblePanelFrame = contentFrame
+        let windowFrame = paddedWindowFrame(for: contentFrame)
+
         let window = NonActivatingPanel(
-            contentRect: frame,
+            contentRect: windowFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -53,7 +70,8 @@ public final class WorkspacePanelController {
         window.allowsKeyWindow = true
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.hasShadow = true
+        // 关闭系统窗口阴影，彻底消除 macOS WindowServer 在 borderless 窗口顶缘自动绘制的 1pt 亮边
+        window.hasShadow = false
         window.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         window.hidesOnDeactivate = false
@@ -61,11 +79,13 @@ public final class WorkspacePanelController {
         let root = WorkspaceRootView(
             store: store,
             geometry: geometry,
-            panelFrame: frame,
-            revealState: revealState
+            panelFrame: contentFrame,
+            revealState: revealState,
+            shadowHorizontalPadding: Self.shadowHorizontalPadding,
+            shadowBottomPadding: Self.shadowBottomPadding
         )
         let host = NSHostingView(rootView: root)
-        host.frame = CGRect(origin: .zero, size: frame.size)
+        host.frame = CGRect(origin: .zero, size: windowFrame.size)
         host.autoresizingMask = [.width, .height]
         window.contentView = host
         self.panel = window
@@ -104,21 +124,26 @@ public final class WorkspacePanelController {
         }
         guard let panel else { return }
         let geometry = notchController.currentGeometry
-        let targetFrame = geometry.workspacePanelFrame(
+        let contentFrame = geometry.workspacePanelFrame(
             width: NotchTheme.panelWidth,
             height: NotchTheme.panelHeight
         )
+        visiblePanelFrame = contentFrame
+        let windowFrame = paddedWindowFrame(for: contentFrame)
+
         if let host = panel.contentView as? NSHostingView<WorkspaceRootView> {
             host.rootView = WorkspaceRootView(
                 store: store,
                 geometry: geometry,
-                panelFrame: targetFrame,
-                revealState: revealState
+                panelFrame: contentFrame,
+                revealState: revealState,
+                shadowHorizontalPadding: Self.shadowHorizontalPadding,
+                shadowBottomPadding: Self.shadowBottomPadding
             )
         }
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         revealState.isPresented = reduceMotion
-        panel.setFrame(targetFrame, display: true)
+        panel.setFrame(windowFrame, display: true)
         panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
 
@@ -162,7 +187,7 @@ public final class WorkspacePanelController {
                       (panel.childWindows?.isEmpty ?? true) else { return }
                 let mouseLocation = NSEvent.mouseLocation
                 let notchRect = self.notchController.currentGeometry.collapsedBarFrame
-                if !panel.frame.contains(mouseLocation) && !notchRect.contains(mouseLocation) {
+                if !self.visiblePanelFrame.contains(mouseLocation) && !notchRect.contains(mouseLocation) {
                     self.store.collapseWorkspace()
                 }
             }

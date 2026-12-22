@@ -8,6 +8,8 @@ public struct WorkspaceRootView: View {
     public let geometry: NotchGeometrySnapshot
     public let panelFrame: CGRect
     let revealState: WorkspaceRevealState
+    let shadowHorizontalPadding: CGFloat
+    let shadowBottomPadding: CGFloat
 
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,12 +19,16 @@ public struct WorkspaceRootView: View {
         store: AppStore,
         geometry: NotchGeometrySnapshot,
         panelFrame: CGRect,
-        revealState: WorkspaceRevealState
+        revealState: WorkspaceRevealState,
+        shadowHorizontalPadding: CGFloat = 0,
+        shadowBottomPadding: CGFloat = 0
     ) {
         self.store = store
         self.geometry = geometry
         self.panelFrame = panelFrame
         self.revealState = revealState
+        self.shadowHorizontalPadding = shadowHorizontalPadding
+        self.shadowBottomPadding = shadowBottomPadding
     }
 
     private var headerHeight: CGFloat {
@@ -74,8 +80,10 @@ public struct WorkspaceRootView: View {
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
-            ZStack {
+            ZStack(alignment: .top) {
+                // VisualEffectView 避开顶缘 12pt，确保不触发系统顶边内高光；顶缘由纯黑刘海自然衔接
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                    .padding(.top, 12)
                 NotchTheme.graphitePanelTint(notchHeight: headerHeight, totalHeight: panelFrame.height)
             }
         }
@@ -85,6 +93,9 @@ public struct WorkspaceRootView: View {
             OpenTopPanelBorderShape(bottomRadius: NotchTheme.outerCornerRadius)
                 .stroke(NotchTheme.openTopPanelBorderStroke, lineWidth: 0.8)
         }
+        .shadow(color: Color.black.opacity(0.44), radius: 14, x: 0, y: 9)
+        .padding(.horizontal, shadowHorizontalPadding)
+        .padding(.bottom, shadowBottomPadding)
         .scaleEffect(
             x: (revealState.isPresented || reduceMotion) ? 1.0 : 0.975,
             y: (revealState.isPresented || reduceMotion) ? 1.0 : 0.91,
