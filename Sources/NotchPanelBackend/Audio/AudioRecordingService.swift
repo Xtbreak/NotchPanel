@@ -1,0 +1,179 @@
+import Foundation
+import NotchPanelCore
+
+// 所有采集对象及混音器只由 control 队列管理，每次录音单独持有编码队列。
+public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @unchecked Sendable {
+    public let stateStream: AsyncStream<AudioRecorderEvent>
+    private let events: AsyncStream<AudioRecorderEvent>.Continuation
+    private let control = DispatchQueue(label: "NotchPanel.Audio", qos: .userInitiated)
+    private let baseDir: URL
+    private var active: Session?
+
+    public init(baseDir: URL) {
+        self.baseDir = baseDir
+        (stateStream, events) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
+    }
+
+    deinit {
+        active?.close()
+        active?.recorder.cancel()
+        events.finish()
+    }
+
+    public func availableInputDevices() async -> [AudioInputDevice] {
+        await withCheckedContinuation { continuation in
+            control.async { continuation.resume(returning: AVEngineMicCapture.availableInputDevices()) }
+        }
+    }
+
+    private func perform<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            control.async { [self] in
+                do { continuation.resume(returning: try body()) }
+                catch {
+                    let failure = error as? RecordingError ?? .capture
+                    events.yield(.failed(failure.rawValue))
+                    continuation.resume(throwing: failure)
+                }
+            }
+        }
+    }
+
+    public func startRecording(mode: AudioSourceMode, inputDeviceUID: String?,
+                               enablePCMStream: Bool) async throws -> UUID {
+        try await perform { [self] in
+            guard active == nil else { throw RecordingError.state }
+            let session = try Session(baseDir: baseDir, mode: mode, uid: inputDeviceUID, pcm: enablePCMStream)
+            active = session
+            events.yield(.started(sessionID: session.id, sourceMode: mode))
+            schedule(session)
+            return session.id
+        }
+    }
+
+    private func schedule(_ session: Session) {
+        let timer = DispatchSource.makeTimerSource(queue: control)
+        timer.schedule(deadline: .now() + .milliseconds(20), repeating: .milliseconds(20),
+                       leeway: .milliseconds(3))
+        let id = session.id
+        timer.setEventHandler { [weak self] in
+            guard let self, let current = self.active, current.id == id, !current.paused else { return }
+            do { try current.drain(events: self.events) }
+            catch {
+                self.active = nil
+                current.close()
+                current.recorder.cancel()
+                self.events.yield(.failed(RecordingError.encoding.rawValue))
+            }
+        }
+        session.timer = timer
+        timer.resume()
+    }
+
+    public func pauseRecording() async throws {
+        try await perform { [self] in
+            guard let active, !active.paused else { throw RecordingError.state }
+            try active.drain(events: events, flush: true)
+            active.timer?.cancel()
+            active.paused = true
+            active.recorder.pause()
+            events.yield(.paused(sessionID: active.id))
+        }
+    }
+
+    public func resumeRecording() async throws {
+        try await perform { [self] in
+            guard let active, active.paused else { throw RecordingError.state }
+            active.discard()
+            active.recorder.resume()
+            active.paused = false
+            schedule(active)
+            events.yield(.resumed(sessionID: active.id))
+        }
+    }
+
+    public func stopRecording() async throws -> CompletedRecordingFile {
+        let recorder = try await perform { [self] in
+            guard let session = active else { throw RecordingError.state }
+            active = nil
+            session.stopCapture()
+            defer { session.pcm?.continuation.finish() }
+            if !session.paused {
+                do { try session.drain(events: events, flush: true) }
+                catch {
+                    session.recorder.cancel()
+                    throw error
+                }
+            }
+            return session.recorder
+        }
+        do {
+            let file = try await recorder.finish()
+            events.yield(.stopped(file))
+            return file
+        } catch {
+            events.yield(.failed(error.localizedDescription))
+            throw error
+        }
+    }
+
+    public func pcmStream(for sessionID: UUID) -> AsyncStream<Data> {
+        control.sync {
+            guard let active, active.id == sessionID, let pcm = active.pcm else {
+                return AsyncStream { $0.finish() }
+            }
+            return pcm.stream
+        }
+    }
+
+    private final class Session {
+        let id = UUID()
+        let recorder: M4AAssetRecorder
+        let mic: AVEngineMicCapture?
+        let system: (any SystemCapture)?
+        let pcm: (stream: AsyncStream<Data>, continuation: AsyncStream<Data>.Continuation)?
+        var mixer: DualTrackAudioMixer
+        var timer: DispatchSourceTimer?
+        var paused = false
+
+        init(baseDir: URL, mode: AudioSourceMode, uid: String?, pcm: Bool) throws {
+            if mode != .microphone {
+                guard #available(macOS 14.2, *) else { throw RecordingError.unsupported }
+                system = CoreAudioSystemTapCapture()
+            } else { system = nil }
+            mic = mode == .systemAudio ? nil : AVEngineMicCapture()
+            self.pcm = pcm ? AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(250)) : nil
+            let micRate = try mic?.start(uid: uid)
+            let systemRate = try system?.start()
+            mixer = DualTrackAudioMixer(micRate: micRate, systemRate: systemRate)
+            recorder = try M4AAssetRecorder(baseDir: baseDir, id: id, mode: mode)
+            discard()
+        }
+
+        func discard() {
+            mic?.ring.discard()
+            system?.ring.discard()
+        }
+
+        func drain(events: AsyncStream<AudioRecorderEvent>.Continuation, flush: Bool = false) throws {
+            let output = mixer.mix(microphone: mic?.ring.read() ?? [],
+                                   systemAudio: system?.ring.read() ?? [],
+                                   emitPCM: pcm != nil, flush: flush)
+            guard !output.stereo.isEmpty else { return }
+            try recorder.append(output.stereo)
+            if !output.pcm.isEmpty { pcm?.continuation.yield(output.pcm) }
+            events.yield(.level(mic: output.mic.peak, system: output.system.peak, mixed: output.mixed.peak))
+        }
+
+        func stopCapture() {
+            timer?.cancel()
+            mic?.stop()
+            system?.stop()
+        }
+
+        func close() {
+            stopCapture()
+            pcm?.continuation.finish()
+        }
+    }
+}
