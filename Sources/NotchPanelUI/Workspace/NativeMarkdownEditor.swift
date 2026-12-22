@@ -85,7 +85,7 @@ public enum NativeMarkdownParser {
     }
 }
 
-/// 纯原生 Markdown 预览视图（使用 SwiftUI AttributedString，无任何 WebView）
+/// 纯原生 Markdown 预览视图（SwiftUI AttributedString）
 public struct NativeMarkdownPreviewView: View {
     public let markdown: String
 
@@ -108,7 +108,7 @@ public struct NativeMarkdownPreviewView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
+            .padding(14)
         }
     }
 
@@ -117,39 +117,40 @@ public struct NativeMarkdownPreviewView: View {
         switch block {
         case .heading(let level, let text, _):
             inlineText(text)
-                .font(.system(size: level == 1 ? 16 : (level == 2 ? 14.5 : 13.5), weight: .bold))
+                .font(.system(size: level == 1 ? 16 : (level == 2 ? 14.5 : 13.5), weight: .semibold))
                 .foregroundStyle(NotchTheme.textPrimary)
                 .padding(.top, level == 1 ? 4 : 2)
         case .paragraph(let text, _):
             inlineText(text)
-                .font(.system(size: 12.5))
+                .font(.system(size: 12.8))
                 .foregroundStyle(NotchTheme.textPrimary)
-                .lineSpacing(3)
+                .lineSpacing(4)
         case .bulletItem(let text, _):
             HStack(alignment: .top, spacing: 7) {
                 Text("•")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(NotchTheme.quotaNormal)
                 inlineText(text)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12.8))
                     .foregroundStyle(NotchTheme.textPrimary)
             }
         case .numberedItem(let number, let text, _):
             HStack(alignment: .top, spacing: 6) {
                 Text("\(number).")
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
                     .foregroundStyle(NotchTheme.contextNormal)
                 inlineText(text)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 12.8))
                     .foregroundStyle(NotchTheme.textPrimary)
             }
         case .quote(let text, _):
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(NotchTheme.quotaNormal.opacity(0.6))
-                    .frame(width: 3)
+                    .fill(NotchTheme.quotaNormal.opacity(0.55))
+                    .frame(width: 2.5)
                 inlineText(text)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12.2))
                     .foregroundStyle(NotchTheme.textSecondary)
             }
             .padding(.vertical, 2)
@@ -167,7 +168,8 @@ public struct NativeMarkdownPreviewView: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(NotchTheme.surfaceGraphite, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
         }
     }
 
@@ -179,11 +181,13 @@ public struct NativeMarkdownPreviewView: View {
     }
 }
 
-/// 纯原生 AppKit NSTextView 编辑器（带轻量深色 Markdown 语法着色）
+/// 纯原生 AppKit NSTextView 编辑器：使用官方 scrollableTextView() 工厂并按 noteID 重置滚顶，杜绝新建笔记首行消失问题
 public struct NativeMarkdownTextView: NSViewRepresentable {
+    public let noteID: UUID
     @Binding public var text: String
 
-    public init(text: Binding<String>) {
+    public init(noteID: UUID, text: Binding<String>) {
+        self.noteID = noteID
         self._text = text
     }
 
@@ -192,52 +196,61 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = NSTextView.scrollableTextView()
         scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = false
         scrollView.scrollerStyle = .overlay
         scrollView.appearance = NSAppearance(named: .darkAqua)
 
-        let textView = NSTextView()
-        textView.delegate = context.coordinator
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.drawsBackground = false
-        textView.textColor = NSColor.white.withAlphaComponent(0.92)
-        textView.insertionPointColor = NSColor.systemCyan
-        textView.font = NSFont.systemFont(ofSize: 13)
-        textView.textContainerInset = NSSize(width: 10, height: 10)
-        textView.isVerticallyResizable = true
-        textView.isHorizontallyResizable = false
-        textView.autoresizingMask = [.width]
-        textView.textContainer?.widthTracksTextView = true
-
-        textView.string = text
-        applyLightweightHighlighting(to: textView)
-        scrollView.documentView = textView
+        if let textView = scrollView.documentView as? NSTextView {
+            textView.delegate = context.coordinator
+            textView.isRichText = false
+            textView.allowsUndo = true
+            textView.isAutomaticQuoteSubstitutionEnabled = false
+            textView.isAutomaticDashSubstitutionEnabled = false
+            textView.drawsBackground = false
+            textView.textColor = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
+            textView.insertionPointColor = NSColor(calibratedRed: 0.40, green: 0.78, blue: 0.96, alpha: 1.0)
+            textView.font = NSFont.systemFont(ofSize: 13)
+            textView.textContainerInset = NSSize(width: 12, height: 12)
+            textView.typingAttributes = [
+                .font: NSFont.systemFont(ofSize: 13),
+                .foregroundColor: NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0),
+            ]
+            textView.string = text
+            applyLightweightHighlighting(to: textView)
+            context.coordinator.lastNoteID = noteID
+        }
         return scrollView
     }
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let textView = nsView.documentView as? NSTextView else { return }
-        if textView.string != text {
-            let selected = textView.selectedRange()
+        let switchedNote = context.coordinator.lastNoteID != noteID
+        context.coordinator.parent = self
+        if switchedNote || textView.string != text {
+            let previousSelection = textView.selectedRange()
             textView.string = text
             applyLightweightHighlighting(to: textView)
-            if selected.location <= (textView.string as NSString).length {
-                textView.setSelectedRange(selected)
+            if switchedNote {
+                context.coordinator.lastNoteID = noteID
+                textView.setSelectedRange(NSRange(location: 0, length: 0))
+                textView.scrollToBeginningOfDocument(nil)
+            } else if previousSelection.location <= (textView.string as NSString).length {
+                textView.setSelectedRange(previousSelection)
             }
         }
     }
 
     fileprivate func applyLightweightHighlighting(to textView: NSTextView) {
         guard let storage = textView.textStorage else { return }
-        let fullRange = NSRange(location: 0, length: storage.length)
         let baseFont = NSFont.systemFont(ofSize: 13)
-        let baseColor = NSColor.white.withAlphaComponent(0.90)
+        let baseColor = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
+        textView.typingAttributes = [.font: baseFont, .foregroundColor: baseColor]
+        guard storage.length > 0 else { return }
 
+        let fullRange = NSRange(location: 0, length: storage.length)
         storage.beginEditing()
         storage.setAttributes([.font: baseFont, .foregroundColor: baseColor], range: fullRange)
 
@@ -247,14 +260,14 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
             if line.hasPrefix("#") {
                 storage.addAttributes([
                     .font: NSFont.boldSystemFont(ofSize: 14),
-                    .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.85, blue: 1.0, alpha: 1.0),
+                    .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.96, alpha: 1.0),
                 ], range: lineRange)
             } else if line.hasPrefix(">") {
-                storage.addAttribute(.foregroundColor, value: NSColor.white.withAlphaComponent(0.58), range: lineRange)
+                storage.addAttribute(.foregroundColor, value: NSColor.white.withAlphaComponent(0.56), range: lineRange)
             } else if line.hasPrefix("```") {
                 storage.addAttributes([
                     .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-                    .foregroundColor: NSColor(calibratedRed: 0.30, green: 0.86, blue: 0.68, alpha: 1.0),
+                    .foregroundColor: NSColor(calibratedRed: 0.34, green: 0.80, blue: 0.65, alpha: 1.0),
                 ], range: lineRange)
             }
         }
@@ -262,10 +275,12 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
     }
 
     public final class Coordinator: NSObject, NSTextViewDelegate {
-        private var parent: NativeMarkdownTextView
+        var parent: NativeMarkdownTextView
+        var lastNoteID: UUID?
 
         init(_ parent: NativeMarkdownTextView) {
             self.parent = parent
+            self.lastNoteID = parent.noteID
         }
 
         public func textDidChange(_ notification: Notification) {

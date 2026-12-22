@@ -3,151 +3,216 @@ import AVFoundation
 import NotchPanelCore
 import SwiftUI
 
+/// 录音室级精简布局：
+/// - 音源切换移入设置页，页面以录音状态、精密计时与主录音控制为视觉焦点
+/// - 去除厚重堆叠灰块，直接以 #111214 近黑石墨为底，靠清晰层级、留白与 0.5pt 细线区分控制区、列表与详情
 public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
     public let onOpenAPIConfig: () -> Void
+    public let onOpenAudioSettings: () -> Void
 
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var playingRecordingID: UUID?
     @ViewState private var playbackProgress: Double = 0
     @ViewState private var playbackTimerTask: Task<Void, Never>?
 
-    public init(store: AppStore, onOpenAPIConfig: @escaping () -> Void) {
+    public init(
+        store: AppStore,
+        onOpenAPIConfig: @escaping () -> Void,
+        onOpenAudioSettings: @escaping () -> Void
+    ) {
         self.store = store
         self.onOpenAPIConfig = onOpenAPIConfig
+        self.onOpenAudioSettings = onOpenAudioSettings
     }
 
     public var body: some View {
-        VStack(spacing: 8) {
-            topControlBar
-            HStack(spacing: 10) {
-                recordingsList
-                    .frame(width: 248)
-                    .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
-                detailPane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
-            }
+        HStack(spacing: 0) {
+            leftColumn
+                .frame(width: 248)
+            Rectangle()
+                .fill(NotchTheme.subtleBorder)
+                .frame(width: 0.5)
+            RecordingDetailStageView(
+                store: store,
+                playingRecordingID: playingRecordingID,
+                playbackProgress: playbackProgress,
+                onTogglePlayback: { togglePlayback(for: $0) },
+                onOpenAPIConfig: onOpenAPIConfig
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(NotchTheme.outerPadding)
         .onDisappear { stopPlayback() }
     }
 
-    private var topControlBar: some View {
-        HStack(spacing: 10) {
-            // 精简黑曜石三段式音源选择：仅麦克风 / 系统声音 / 双音源
-            HStack(spacing: 2) {
-                ForEach(AudioSourceMode.allCases) { mode in
-                    let selected = store.recordingSourceMode == mode
-                    Button {
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            store.recordingSourceMode = mode
+    // MARK: - 左侧：焦点录音控制区 + 极简无框历史列表
+    private var leftColumn: some View {
+        VStack(spacing: 0) {
+            recorderFocalControl
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+
+            Rectangle()
+                .fill(NotchTheme.subtleBorder)
+                .frame(height: 0.5)
+
+            recordingsList
+        }
+    }
+
+    private var recorderFocalControl: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            // 状态行 + 当前音源低权提示（点击跳转设置）
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 6.5, height: 6.5)
+                Text(statusTitle)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(statusTextColor)
+
+                Spacer()
+
+                Button {
+                    onOpenAudioSettings()
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(store.recordingSourceMode.shortBadge)
+                            .font(.system(size: 10.5))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8.5, weight: .semibold))
+                    }
+                    .foregroundStyle(NotchTheme.textTertiary)
+                }
+                .buttonStyle(.plain)
+                .help("在设置中切换单音源 / 双音源")
+            }
+
+            // 计时 + 主录音按钮焦点区
+            HStack(alignment: .center, spacing: 10) {
+                Text(NotchFormatters.clockDuration(store.isRecording ? store.recordingElapsed : 0))
+                    .font(.system(size: 26, weight: .light))
+                    .monospacedDigit()
+                    .foregroundStyle(store.isRecording ? NotchTheme.textPrimary : NotchTheme.textTertiary)
+
+                Spacer()
+
+                if store.isRecording {
+                    HStack(spacing: 7) {
+                        Button {
+                            Task { await store.toggleRecordingPause() }
+                        } label: {
+                            Image(systemName: store.isRecordingPaused ? "play.fill" : "pause.fill")
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(NotchTheme.textPrimary)
+                                .frame(width: 30, height: 30)
+                                .background(NotchTheme.surfaceGraphite, in: Circle())
+                                .overlay(Circle().strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.7))
                         }
+                        .buttonStyle(.plain)
+                        .help(store.isRecordingPaused ? "继续录音" : "暂停录音")
+
+                        Button {
+                            Task { await store.stopRecording() }
+                        } label: {
+                            HStack(spacing: 5) {
+                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                    .fill(Color.black.opacity(0.88))
+                                    .frame(width: 8, height: 8)
+                                Text("完成")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundStyle(Color.black.opacity(0.90))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(NotchTheme.recordingAmber, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("停止并保存 M4A")
+                    }
+                } else {
+                    Button {
+                        Task { await store.startRecording() }
                     } label: {
-                        Text(mode.displayName)
-                            .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4.5)
-                            .background(
-                                selected ? Color.white.opacity(0.11) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                            )
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(NotchTheme.recordingCrimson)
+                                .frame(width: 8, height: 8)
+                            Text(store.isSavingRecording ? "保存中..." : "开始录音")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(NotchTheme.textPrimary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(NotchTheme.surfaceGraphite, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.isRecording)
+                    .disabled(store.isSavingRecording)
                 }
             }
-            .padding(2.5)
-            .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius + 1)
 
-            Button {
-                Task { await store.toggleRecording() }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: store.isRecording ? "stop.circle.fill" : "record.circle")
-                        .font(.system(size: 12.5))
-                    Text(
-                        store.isRecording
-                            ? "停止 \(NotchFormatters.clockDuration(store.recordingElapsed))"
-                            : "开始录音"
-                    )
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .monospacedDigit()
-                }
-                .foregroundStyle(store.isRecording ? Color.black.opacity(0.88) : NotchTheme.textPrimary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5.5)
-                .background(
-                    store.isRecording ? NotchTheme.recordingAmber : Color.white.opacity(0.10),
-                    in: Capsule()
-                )
-                .overlay {
-                    if !store.isRecording {
-                        Capsule().strokeBorder(NotchTheme.cardSpecularStroke(highlighted: true), lineWidth: 0.6)
+            // 仅在录音中展示极细双轨电平指示
+            if store.isRecording {
+                HStack(spacing: 10) {
+                    if store.recordingSourceMode != .systemAudio {
+                        thinLevelBar(label: "麦克风", level: store.micLevel, color: NotchTheme.recordingAmber)
+                    }
+                    if store.recordingSourceMode != .microphone {
+                        thinLevelBar(label: "系统声", level: store.systemLevel, color: NotchTheme.quotaNormal)
                     }
                 }
             }
-            .buttonStyle(.plain)
-
-            if store.isRecording {
-                dualLevelMeters
-            }
-
-            Spacer()
-
-            Button {
-                onOpenAPIConfig()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "key.horizontal")
-                        .font(.system(size: 10.5))
-                    Text("API 配置")
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .foregroundStyle(NotchTheme.textSecondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.white.opacity(0.05), in: Capsule())
-                .overlay(Capsule().strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6))
-            }
-            .buttonStyle(.plain)
         }
     }
 
-    private var dualLevelMeters: some View {
-        HStack(spacing: 9) {
-            if store.recordingSourceMode != .systemAudio {
-                levelMeter(label: "麦", level: store.micLevel, color: NotchTheme.recordingAmber)
-            }
-            if store.recordingSourceMode != .microphone {
-                levelMeter(label: "系", level: store.systemLevel, color: NotchTheme.quotaNormal)
-            }
+    private var statusDotColor: Color {
+        if store.isSavingRecording { return NotchTheme.quotaNormal }
+        if store.isRecording {
+            return store.isRecordingPaused ? NotchTheme.warningAmber : NotchTheme.recordingCrimson
         }
+        return NotchTheme.textTertiary.opacity(0.6)
     }
 
-    private func levelMeter(label: String, level: Float, color: Color) -> some View {
-        HStack(spacing: 4) {
+    private var statusTextColor: Color {
+        if store.isSavingRecording { return NotchTheme.quotaNormal }
+        if store.isRecording {
+            return store.isRecordingPaused ? NotchTheme.warningAmber : NotchTheme.textPrimary
+        }
+        return NotchTheme.textSecondary
+    }
+
+    private var statusTitle: String {
+        if store.isSavingRecording { return "保存中" }
+        if store.isRecording {
+            return store.isRecordingPaused ? "已暂停" : "录音中"
+        }
+        return "准备就绪"
+    }
+
+    private func thinLevelBar(label: String, level: Float, color: Color) -> some View {
+        HStack(spacing: 5) {
             Text(label)
-                .font(.system(size: 10))
+                .font(.system(size: 9.5))
                 .foregroundStyle(NotchTheme.textTertiary)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.10))
+                    Capsule().fill(Color.white.opacity(0.08))
                     Capsule()
-                        .fill(color)
+                        .fill(color.opacity(store.isRecordingPaused ? 0.35 : 0.92))
                         .frame(width: max(2, geo.size.width * CGFloat(min(max(level, 0), 1))))
                 }
             }
-            .frame(width: 44, height: 4.5)
+            .frame(height: 3)
         }
     }
 
     private var recordingsList: some View {
         ScrollView {
-            LazyVStack(spacing: 4) {
+            VStack(spacing: 3) {
                 if store.recordings.isEmpty {
-                    Text("双击录音快捷键或点击上方按钮开始录制")
+                    Text("按录音快捷键或点击上方按钮开始录制")
                         .font(.system(size: 11.5))
                         .foregroundStyle(NotchTheme.textTertiary)
                         .padding(16)
@@ -167,168 +232,6 @@ public struct RecordingsWorkspaceView: View {
             }
             .padding(8)
         }
-    }
-
-    @ViewBuilder
-    private var detailPane: some View {
-        if store.isRecording {
-            liveRecordingView
-        } else if let selected = store.recordings.first(where: { $0.id == store.selectedRecordingID }) {
-            recordingDetailView(selected)
-        } else {
-            VStack(spacing: 8) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                Text("选择录音查看转写正文，或直接双击 Fn 后台录音")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NotchTheme.textSecondary)
-            }
-        }
-    }
-
-    private var liveRecordingView: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                HStack(spacing: 6) {
-                    Circle().fill(NotchTheme.recordingAmber).frame(width: 7, height: 7)
-                    Text("正在录制 · \(store.recordingSourceMode.displayName)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textPrimary)
-                }
-                Spacer()
-                Text(store.asrConnectionState.displayLabel)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.quotaNormal)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(NotchTheme.quotaNormal.opacity(0.12), in: Capsule())
-            }
-
-            if store.hadAudioGap {
-                Text("网络重连期间超出 30 秒缓冲的音频可能存在缺字，本地 M4A 录音完整保留。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchTheme.warningAmber)
-            }
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty {
-                        Text(store.settings.asr.enabled ? "等待实时转写文字..." : "已关闭实时转写，仅保存本地 M4A 录音")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(NotchTheme.textTertiary)
-                    } else {
-                        Text(store.liveTranscriptFinal)
-                            .font(.system(size: 12.8))
-                            .foregroundStyle(NotchTheme.textPrimary)
-                            .textSelection(.enabled)
-                        if !store.liveTranscriptInterim.isEmpty {
-                            Text(store.liveTranscriptInterim)
-                                .font(.system(size: 12.8))
-                                .italic()
-                                .foregroundStyle(NotchTheme.textSecondary)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(11)
-            }
-            .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius)
-        }
-        .padding(12)
-    }
-
-    private func recordingDetailView(_ item: RecordingItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textPrimary)
-                    HStack(spacing: 8) {
-                        badge(item.groupName, color: NotchTheme.quotaNormal)
-                        badge(item.sourceMode.shortBadge, color: NotchTheme.contextNormal)
-                        Text(NotchFormatters.shortRelativeDate(item.createdAt))
-                            .font(.system(size: 10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(NotchTheme.textTertiary)
-                        if item.processingStatus != .ready {
-                            badge(item.processingStatus.displayLabel, color: NotchTheme.warningAmber)
-                        }
-                    }
-                }
-                Spacer()
-                HStack(spacing: 6) {
-                    Button {
-                        store.renameRecordingSmartly(id: item.id)
-                    } label: {
-                        Label("智能命名", systemImage: "sparkles")
-                            .font(.system(size: 11))
-                    }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
-
-                    Button {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(item.transcript, forType: .string)
-                        store.showNotice("已复制转写文本")
-                    } label: {
-                        Label("复制", systemImage: "doc.on.doc")
-                            .font(.system(size: 11))
-                    }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
-                }
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    togglePlayback(for: item)
-                } label: {
-                    Image(systemName: playingRecordingID == item.id ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(NotchTheme.textPrimary)
-                }
-                .buttonStyle(.plain)
-
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.10))
-                        Capsule()
-                            .fill(NotchTheme.quotaNormal)
-                            .frame(width: geo.size.width * CGFloat(playingRecordingID == item.id ? playbackProgress : 0))
-                    }
-                }
-                .frame(height: 4.5)
-
-                Text(NotchFormatters.clockDuration(item.durationSeconds))
-                    .font(.system(size: 11))
-                    .monospacedDigit()
-                    .foregroundStyle(NotchTheme.textSecondary)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 7)
-            .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius)
-
-            ScrollView {
-                Text(item.transcript.isEmpty ? "（本条录音暂无转写正文）" : item.transcript)
-                    .font(.system(size: 12.8))
-                    .lineSpacing(4.5)
-                    .foregroundStyle(item.transcript.isEmpty ? NotchTheme.textTertiary : NotchTheme.textPrimary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(11)
-            }
-            .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius)
-        }
-        .padding(12)
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(color.opacity(0.92))
-            .padding(.horizontal, 6.5)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.11), in: Capsule())
     }
 
     private func togglePlayback(for item: RecordingItem) {
@@ -381,18 +284,22 @@ private struct RecordingRowView: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(NotchTheme.textPrimary)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textPrimary.opacity(0.84))
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
-                    Text(item.sourceMode.shortBadge)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.contextNormal.opacity(0.9))
-                    Text(NotchFormatters.clockDuration(item.durationSeconds))
+                    Text(NotchFormatters.shortRelativeDate(item.createdAt))
                         .font(.system(size: 10))
                         .monospacedDigit()
                         .foregroundStyle(NotchTheme.textTertiary)
+                    Text("·")
+                        .font(.system(size: 10))
+                        .foregroundStyle(NotchTheme.textTertiary)
+                    Text(NotchFormatters.clockDuration(item.durationSeconds))
+                        .font(.system(size: 10))
+                        .monospacedDigit()
+                        .foregroundStyle(NotchTheme.textSecondary)
                     if item.processingStatus != .ready {
                         Text(item.processingStatus.displayLabel)
                             .font(.system(size: 9.5))
@@ -410,9 +317,20 @@ private struct RecordingRowView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius, isHovered: isHovering, isSelected: isSelected)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(
+            isSelected
+                ? NotchTheme.surfaceGraphite
+                : (isHovering ? Color.white.opacity(0.035) : Color.clear),
+            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+        )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.65)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { onSelect() }
         .onHover { isHovering = $0 }

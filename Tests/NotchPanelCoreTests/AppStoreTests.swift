@@ -24,10 +24,17 @@ struct AppStoreTests {
         store.clearDoneTodos(in: .p1)
         #expect(!store.todoBoard.items.contains(where: { $0.id == addedID }))
 
+        store.renameTodoCategory(.p0, name: "今日必做")
+        #expect(store.todoBoard.categoryName(for: .p0) == "今日必做")
+
+        store.createNote()
+        #expect(store.notes.first?.id == store.selectedNoteID)
+        #expect(store.notes.first?.title == "新建笔记")
+
         store.shutdown()
     }
 
-    @Test("连续录音停止后立即可开启下一条，不被后台收尾阻塞")
+    @Test("连续录音停止后立即可开启下一条，且支持暂停与恢复")
     func consecutiveRecordingDoesNotBlockStop() async {
         let store = AppStore(services: MockServiceContainer.makeDefault())
         await store.bootstrap()
@@ -35,9 +42,19 @@ struct AppStoreTests {
         let initialCount = store.recordings.count
         await store.startRecording()
         #expect(store.isRecording)
+        #expect(!store.isRecordingPaused)
+
+        await store.toggleRecordingPause()
+        #expect(store.isRecording)
+        #expect(store.isRecordingPaused)
+
+        await store.toggleRecordingPause()
+        #expect(store.isRecording)
+        #expect(!store.isRecordingPaused)
 
         await store.stopRecording()
         #expect(!store.isRecording)
+        #expect(!store.isRecordingPaused)
         #expect(store.recordings.count == initialCount + 1)
 
         await store.startRecording()

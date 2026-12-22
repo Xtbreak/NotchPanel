@@ -1,0 +1,188 @@
+import AppKit
+import NotchPanelCore
+import SwiftUI
+
+struct RecordingDetailStageView: View {
+    @Bindable var store: AppStore
+    let playingRecordingID: UUID?
+    let playbackProgress: Double
+    let onTogglePlayback: (RecordingItem) -> Void
+    let onOpenAPIConfig: () -> Void
+
+    var body: some View {
+        if store.isRecording {
+            liveTranscriptStage
+        } else if let selected = store.recordings.first(where: { $0.id == store.selectedRecordingID }) {
+            selectedRecordingStage(selected)
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundStyle(NotchTheme.textTertiary)
+                Text("选择一条录音查看转写，或随时双击 Fn 后台录音")
+                    .font(.system(size: 12))
+                    .foregroundStyle(NotchTheme.textSecondary)
+                Button("API 配置") { onOpenAPIConfig() }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    .padding(.top, 4)
+            }
+        }
+    }
+
+    private var liveTranscriptStage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(store.isRecordingPaused ? "录音已暂停" : "实时转写")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(NotchTheme.textPrimary)
+                    Text("\(store.recordingSourceMode.displayName) · \(store.asrConnectionState.displayLabel)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchTheme.textSecondary)
+                }
+                Spacer()
+                Button("API 配置") { onOpenAPIConfig() }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+            }
+
+            if store.hadAudioGap {
+                Text("断线重连期间超出 30 秒缓冲的片段可能缺字，本地 M4A 音频不受影响。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(NotchTheme.warningAmber)
+            }
+
+            Rectangle()
+                .fill(NotchTheme.subtleBorder)
+                .frame(height: 0.5)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty {
+                        Text(store.settings.asr.enabled ? "正在监听语音，文字将在此实时出现..." : "已关闭实时转写，停止后将保存本地 M4A 录音")
+                            .font(.system(size: 13))
+                            .foregroundStyle(NotchTheme.textTertiary)
+                    } else {
+                        Text(store.liveTranscriptFinal)
+                            .font(.system(size: 13.2))
+                            .lineSpacing(5.5)
+                            .foregroundStyle(NotchTheme.textPrimary)
+                            .textSelection(.enabled)
+                        if !store.liveTranscriptInterim.isEmpty {
+                            Text(store.liveTranscriptInterim)
+                                .font(.system(size: 13.2))
+                                .lineSpacing(5.5)
+                                .foregroundStyle(NotchTheme.textSecondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(18)
+    }
+
+    private func selectedRecordingStage(_ item: RecordingItem) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.title)
+                        .font(.system(size: 15.5, weight: .semibold))
+                        .foregroundStyle(NotchTheme.textPrimary)
+
+                    HStack(spacing: 8) {
+                        Text(item.groupName)
+                            .foregroundStyle(NotchTheme.textSecondary)
+                        Text("·").foregroundStyle(NotchTheme.textTertiary)
+                        Text(item.sourceMode.shortBadge)
+                            .foregroundStyle(NotchTheme.textSecondary)
+                        Text("·").foregroundStyle(NotchTheme.textTertiary)
+                        Text(NotchFormatters.shortRelativeDate(item.createdAt))
+                            .monospacedDigit()
+                            .foregroundStyle(NotchTheme.textTertiary)
+                        if item.processingStatus != .ready {
+                            Text(item.processingStatus.displayLabel)
+                                .foregroundStyle(NotchTheme.warningAmber)
+                        }
+                    }
+                    .font(.system(size: 11))
+                }
+
+                Spacer()
+
+                HStack(spacing: 6) {
+                    quietIconAction("sparkles", title: "智能命名") {
+                        store.renameRecordingSmartly(id: item.id)
+                    }
+                    quietIconAction("doc.on.doc", title: "复制") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(item.transcript, forType: .string)
+                        store.showNotice("已复制转写文本")
+                    }
+                    quietIconAction("key.horizontal", title: "API") {
+                        onOpenAPIConfig()
+                    }
+                }
+            }
+
+            HStack(spacing: 11) {
+                Button {
+                    onTogglePlayback(item)
+                } label: {
+                    Image(systemName: playingRecordingID == item.id ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NotchTheme.textPrimary)
+                        .frame(width: 26, height: 26)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.09))
+                        Capsule()
+                            .fill(NotchTheme.textPrimary.opacity(0.85))
+                            .frame(width: geo.size.width * CGFloat(playingRecordingID == item.id ? playbackProgress : 0))
+                    }
+                }
+                .frame(height: 3.5)
+
+                Text(NotchFormatters.clockDuration(item.durationSeconds))
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchTheme.textSecondary)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .obsidianCard(cornerRadius: 9)
+
+            ScrollView {
+                Text(item.transcript.isEmpty ? "本条录音暂无转写正文" : item.transcript)
+                    .font(.system(size: 13))
+                    .lineSpacing(6)
+                    .foregroundStyle(item.transcript.isEmpty ? NotchTheme.textTertiary : NotchTheme.textPrimary.opacity(0.90))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 2)
+            }
+        }
+        .padding(18)
+    }
+
+    private func quietIconAction(_ symbol: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 10))
+                Text(title)
+                    .font(.system(size: 10.5, weight: .medium))
+            }
+            .foregroundStyle(NotchTheme.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4.5)
+            .background(NotchTheme.surfaceGraphite.opacity(0.75), in: Capsule())
+            .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
+    }
+}

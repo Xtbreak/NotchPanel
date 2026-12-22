@@ -230,17 +230,37 @@ public actor MockClipboardStore: ClipboardStoreProtocol {
             ),
             ClipboardItem(
                 kind: .text,
-                textContent: "右侧严格 0pt 贴合物理刘海，左侧固定 22pt 纯黑区域永不伸缩。",
+                textContent: "右侧严格 0pt 贴合物理刘海，左侧固定 22pt 纯黑区域永不伸缩。展开与收起工作台时保持坐标绝对稳定。",
                 sourceAppName: "Antigravity",
                 createdAt: now.addingTimeInterval(-540)
             ),
             ClipboardItem(
                 kind: .image,
-                imageRelativePath: "mock-preview.png",
+                imageRelativePath: "mock-preview-1.png",
                 imagePixelWidth: 1440,
                 imagePixelHeight: 900,
                 sourceAppName: "Preview",
                 createdAt: now.addingTimeInterval(-1800)
+            ),
+            ClipboardItem(
+                kind: .text,
+                textContent: "AudioHardwareCreateProcessTap 采集系统混音，AVAudioEngine 禁用 VoiceProcessing 避免蓝牙降质和外放被压低。",
+                sourceAppName: "Notes",
+                createdAt: now.addingTimeInterval(-3200)
+            ),
+            ClipboardItem(
+                kind: .text,
+                textContent: "https://developer.apple.com/documentation/coreaudio/audiohardwarecreateprocesstap",
+                sourceAppName: "Safari",
+                createdAt: now.addingTimeInterval(-5400)
+            ),
+            ClipboardItem(
+                kind: .image,
+                imageRelativePath: "mock-preview-2.png",
+                imagePixelWidth: 1280,
+                imagePixelHeight: 800,
+                sourceAppName: "CleanShot",
+                createdAt: now.addingTimeInterval(-7200)
             ),
         ]
     }

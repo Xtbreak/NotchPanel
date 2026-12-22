@@ -9,8 +9,8 @@ final class WorkspaceRevealState {
     var isPresented: Bool = false
 }
 
-/// 展开态黑曜石毛玻璃工作台面板控制器。
-/// 惰性创建 NSPanel，配合 SwiftUI 顶部物理弹簧从物理刘海自然延展展开，且绝不移动常驻刘海窗口。
+/// 展开态近黑石墨工作台面板控制器。
+/// 惰性创建 NSPanel，配合克制物理弹簧（并尊重减少动态效果）从刘海自然延展展开，绝不移动常驻刘海窗口。
 @MainActor
 public final class WorkspacePanelController {
     private let store: AppStore
@@ -116,15 +116,17 @@ public final class WorkspacePanelController {
                 revealState: revealState
             )
         }
-        revealState.isPresented = false
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        revealState.isPresented = reduceMotion
         panel.setFrame(targetFrame, display: true)
         panel.alphaValue = 1
         panel.makeKeyAndOrderFront(nil)
 
-        // 下一帧触发物理弹簧，从物理刘海向下自然延展
-        DispatchQueue.main.async { [weak self] in
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.84, blendDuration: 0)) {
-                self?.revealState.isPresented = true
+        if !reduceMotion {
+            DispatchQueue.main.async { [weak self] in
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.88, blendDuration: 0)) {
+                    self?.revealState.isPresented = true
+                }
             }
         }
         installDismissMonitors()
@@ -133,12 +135,18 @@ public final class WorkspacePanelController {
     private func hidePanel() {
         removeDismissMonitors()
         guard let panel else { return }
-        withAnimation(.spring(response: 0.22, dampingFraction: 0.92, blendDuration: 0)) {
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion {
+            revealState.isPresented = false
+            panel.orderOut(nil)
+            return
+        }
+        withAnimation(.easeIn(duration: 0.14)) {
             revealState.isPresented = false
         }
         hideOrderOutTask?.cancel()
         hideOrderOutTask = Task { [weak self, weak panel] in
-            try? await Task.sleep(for: .milliseconds(210))
+            try? await Task.sleep(for: .milliseconds(160))
             guard !Task.isCancelled, let self, !self.store.isWorkspaceExpanded else { return }
             panel?.orderOut(nil)
         }
@@ -149,6 +157,9 @@ public final class WorkspacePanelController {
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, let panel = self.panel, self.store.isWorkspaceExpanded else { return }
+                guard NotchDropdownRegistry.activePanelCount == 0,
+                      panel.attachedSheet == nil,
+                      (panel.childWindows?.isEmpty ?? true) else { return }
                 let mouseLocation = NSEvent.mouseLocation
                 let notchRect = self.notchController.currentGeometry.collapsedBarFrame
                 if !panel.frame.contains(mouseLocation) && !notchRect.contains(mouseLocation) {
@@ -158,6 +169,19 @@ public final class WorkspacePanelController {
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Escape
+                guard let self, let panel = self.panel else { return event }
+                // 若有下拉菜单、Popover 或弹窗打开，交由子层优先处理 Esc
+                if NotchDropdownRegistry.activePanelCount > 0
+                    || panel.attachedSheet != nil
+                    || !(panel.childWindows?.isEmpty ?? true)
+                    || NSApp.keyWindow !== panel {
+                    return event
+                }
+                // 若正在编辑单行输入控件，先退出编辑焦点而非直接收起面板
+                if panel.firstResponder is NSTextView {
+                    panel.makeFirstResponder(nil)
+                    return nil
+                }
                 Task { @MainActor [weak self] in
                     self?.store.collapseWorkspace()
                 }

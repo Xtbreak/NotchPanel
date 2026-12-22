@@ -48,7 +48,9 @@ public final class MockHotkeyService: HotkeyServiceProtocol, @unchecked Sendable
 public actor MockAudioRecordingService: AudioRecordingServiceProtocol {
     private var activeSessionID: UUID?
     private var activeMode: AudioSourceMode = .dual
-    private var startedAt: Date = Date()
+    private var isPaused: Bool = false
+    private var accumulatedDuration: TimeInterval = 0
+    private var segmentStartedAt: Date = Date()
     private var levelTask: Task<Void, Never>?
 
     private let stateCont: AsyncStream<AudioRecorderEvent>.Continuation
@@ -71,9 +73,53 @@ public actor MockAudioRecordingService: AudioRecordingServiceProtocol {
         let sessionID = UUID()
         activeSessionID = sessionID
         activeMode = mode
-        startedAt = Date()
+        isPaused = false
+        accumulatedDuration = 0
+        segmentStartedAt = Date()
         stateCont.yield(.started(sessionID: sessionID, sourceMode: mode))
+        startLevelLoop(mode: mode)
+        return sessionID
+    }
 
+    public func pauseRecording() async throws {
+        guard let sessionID = activeSessionID, !isPaused else { return }
+        accumulatedDuration += Date().timeIntervalSince(segmentStartedAt)
+        isPaused = true
+        levelTask?.cancel()
+        levelTask = nil
+        stateCont.yield(.level(mic: 0, system: 0, mixed: 0))
+        stateCont.yield(.paused(sessionID: sessionID))
+    }
+
+    public func resumeRecording() async throws {
+        guard let sessionID = activeSessionID, isPaused else { return }
+        isPaused = false
+        segmentStartedAt = Date()
+        stateCont.yield(.resumed(sessionID: sessionID))
+        startLevelLoop(mode: activeMode)
+    }
+
+    public func stopRecording() async throws -> CompletedRecordingFile {
+        levelTask?.cancel()
+        levelTask = nil
+        let sessionID = activeSessionID ?? UUID()
+        let liveSegment = isPaused ? 0 : Date().timeIntervalSince(segmentStartedAt)
+        let duration = max(1, accumulatedDuration + liveSegment)
+        activeSessionID = nil
+        isPaused = false
+        accumulatedDuration = 0
+        let completed = CompletedRecordingFile(
+            sessionID: sessionID,
+            relativeAudioPath: "recordings/\(sessionID.uuidString.prefix(8)).m4a",
+            durationSeconds: duration,
+            sourceMode: activeMode,
+            createdAt: Date()
+        )
+        stateCont.yield(.stopped(completed))
+        return completed
+    }
+
+    private func startLevelLoop(mode: AudioSourceMode) {
         levelTask?.cancel()
         levelTask = Task {
             var tick: Double = 0
@@ -86,24 +132,6 @@ public actor MockAudioRecordingService: AudioRecordingServiceProtocol {
                 stateCont.yield(.level(mic: mic, system: sys, mixed: mixed))
             }
         }
-        return sessionID
-    }
-
-    public func stopRecording() async throws -> CompletedRecordingFile {
-        levelTask?.cancel()
-        levelTask = nil
-        let sessionID = activeSessionID ?? UUID()
-        let duration = max(1, Date().timeIntervalSince(startedAt))
-        activeSessionID = nil
-        let completed = CompletedRecordingFile(
-            sessionID: sessionID,
-            relativeAudioPath: "recordings/\(sessionID.uuidString.prefix(8)).m4a",
-            durationSeconds: duration,
-            sourceMode: activeMode,
-            createdAt: Date()
-        )
-        stateCont.yield(.stopped(completed))
-        return completed
     }
 
     public nonisolated func pcmStream(for sessionID: UUID) -> AsyncStream<Data> {

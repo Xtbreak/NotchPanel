@@ -23,22 +23,20 @@ public struct SettingsWorkspaceView: View {
         var symbol: String {
             switch self {
             case .general: return "macbook"
-            case .audio: return "mic.badge.plus"
-            case .agentMonitor: return "sparkles.rectangle.stack"
+            case .audio: return "mic"
+            case .agentMonitor: return "sparkles"
             case .clipboardData: return "externaldrive"
             }
         }
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
-            VStack(spacing: 4) {
+        HStack(spacing: 0) {
+            VStack(spacing: 3) {
                 ForEach(SettingsSection.allCases) { section in
                     let selected = selectedSection == section
                     Button {
-                        withAnimation(.easeOut(duration: 0.14)) {
-                            selectedSection = section
-                        }
+                        selectedSection = section
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: section.symbol)
@@ -50,35 +48,42 @@ public struct SettingsWorkspaceView: View {
                         }
                         .foregroundStyle(selected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+                        .padding(.vertical, 7.5)
                         .background(
-                            selected ? NotchTheme.cardSurfaceSelected : Color.clear,
+                            selected ? NotchTheme.surfaceGraphite : Color.clear,
                             in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
                         )
+                        .overlay {
+                            if selected {
+                                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.65)
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                 }
                 Spacer()
             }
-            .padding(8)
-            .frame(width: 168)
-            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
+            .padding(10)
+            .frame(width: 174)
+
+            Rectangle()
+                .fill(NotchTheme.subtleBorder)
+                .frame(width: 0.5)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 11) {
                     switch selectedSection {
                     case .general: generalSection
                     case .audio: audioSection
-                    case .agentMonitor: agentMonitorSection
-                    case .clipboardData: clipboardDataSection
+                    case .agentMonitor: SettingsMonitorAndDataSections(store: store, showMonitor: true)
+                    case .clipboardData: SettingsMonitorAndDataSections(store: store, showMonitor: false)
                     }
                 }
-                .padding(14)
+                .padding(16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
         }
-        .padding(NotchTheme.outerPadding)
     }
 
     private var generalSection: some View {
@@ -123,20 +128,20 @@ public struct SettingsWorkspaceView: View {
                             .foregroundStyle(NotchTheme.textSecondary)
                     }
                     Spacer()
-                    Picker("", selection: Binding(
-                        get: { store.settings.defaultTab },
-                        set: { tab in
-                            var next = store.settings
-                            next.defaultTab = tab
-                            store.saveSettings(next)
-                        }
-                    )) {
-                        ForEach(WorkspaceTab.defaultLandingCandidates) { tab in
-                            Text(tab.title).tag(tab)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 110)
+                    NotchDropdownPicker(
+                        options: WorkspaceTab.defaultLandingCandidates.map {
+                            NotchDropdownOption(value: $0, title: $0.title)
+                        },
+                        selection: Binding(
+                            get: { store.settings.defaultTab },
+                            set: { tab in
+                                var next = store.settings
+                                next.defaultTab = tab
+                                store.saveSettings(next)
+                            }
+                        ),
+                        width: 124
+                    )
                 }
             }
 
@@ -166,23 +171,31 @@ public struct SettingsWorkspaceView: View {
             sectionTitle("录音与防降音音频管线", subtitle: "原生双轨采集并禁用系统自动闪避，确保电脑播放与麦克风音轨互不压低")
 
             settingsCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("默认录音音源")
-                        .font(.system(size: 12.5, weight: .semibold))
-                    Picker("", selection: Binding(
-                        get: { store.settings.audio.defaultSourceMode },
-                        set: { mode in
-                            var next = store.settings
-                            next.audio.defaultSourceMode = mode
-                            store.saveSettings(next)
-                        }
-                    )) {
-                        ForEach(AudioSourceMode.allCases) { mode in
-                            Text(mode.displayName).tag(mode)
-                        }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("录音音源模式")
+                            .font(.system(size: 12.5, weight: .semibold))
+                        Text("切换仅麦克风、系统声音或双音源录制，录音页将直接以此模式开录")
+                            .font(.system(size: 11))
+                            .foregroundStyle(NotchTheme.textSecondary)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    Spacer()
+                    NotchDropdownPicker(
+                        options: [
+                            NotchDropdownOption(value: .microphone, title: "仅麦克风", subtitle: "只采集本地麦克风"),
+                            NotchDropdownOption(value: .systemAudio, title: "系统声音", subtitle: "只采集电脑播放声音"),
+                            NotchDropdownOption(value: .dual, title: "双音源", subtitle: "麦克风 + 系统声音同步录制"),
+                        ],
+                        selection: Binding(
+                            get: { store.settings.audio.defaultSourceMode },
+                            set: { mode in
+                                var next = store.settings
+                                next.audio.defaultSourceMode = mode
+                                store.saveSettings(next)
+                            }
+                        ),
+                        width: 148
+                    )
                 }
             }
 
@@ -192,21 +205,19 @@ public struct SettingsWorkspaceView: View {
                         Text("麦克风输入设备")
                             .font(.system(size: 12.5, weight: .semibold))
                         Spacer()
-                        Picker("", selection: Binding<String>(
-                            get: { store.settings.audio.preferredInputDeviceUID ?? "" },
-                            set: { uid in
-                                var next = store.settings
-                                next.audio.preferredInputDeviceUID = uid.isEmpty ? nil : uid
-                                store.saveSettings(next)
-                            }
-                        )) {
-                            Text("跟随系统默认").tag("")
-                            ForEach(store.inputDevices) { dev in
-                                Text(dev.name).tag(dev.uid)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 240)
+                        NotchDropdownPicker(
+                            options: [NotchDropdownOption<String>(value: "", title: "跟随系统默认")]
+                                + store.inputDevices.map { NotchDropdownOption(value: $0.uid, title: $0.name) },
+                            selection: Binding<String>(
+                                get: { store.settings.audio.preferredInputDeviceUID ?? "" },
+                                set: { uid in
+                                    var next = store.settings
+                                    next.audio.preferredInputDeviceUID = uid.isEmpty ? nil : uid
+                                    store.saveSettings(next)
+                                }
+                            ),
+                            width: 236
+                        )
                     }
                     Text("提示：佩戴蓝牙耳机播放系统声音时，选择 MacBook 内置麦克风收音可避免蓝牙切入低音质通话模式。")
                         .font(.system(size: 10.5))
@@ -233,178 +244,6 @@ public struct SettingsWorkspaceView: View {
         }
     }
 
-    private var agentMonitorSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("AI 状态监控与刘海竖条", subtitle: "内核事件驱动监听，关闭开关后立即释放文件监听资源")
-
-            settingsCard {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("启用 AI 监控与脉冲完成提醒")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("在刘海左侧固定区展示额度 / 上下文两根竖条，回复完成时脉冲闪烁")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { store.settings.agentMonitor.enabled },
-                        set: { enabled in
-                            var next = store.settings
-                            next.agentMonitor.enabled = enabled
-                            store.saveSettings(next)
-                        }
-                    ))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                }
-            }
-
-            settingsCard {
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("监控来源开关")
-                        .font(.system(size: 12.5, weight: .semibold))
-
-                    sourceToggleRow("Codex", subtitle: "解析本机会话上下文、5 小时与周额度、轮次完成", isOn: Binding(
-                        get: { store.settings.agentMonitor.codexEnabled },
-                        set: { val in
-                            var next = store.settings
-                            next.agentMonitor.codexEnabled = val
-                            store.saveSettings(next)
-                        }
-                    ))
-
-                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-
-                    sourceToggleRow("Claude Code", subtitle: "监听本地会话日志与状态栏额度上报", isOn: Binding(
-                        get: { store.settings.agentMonitor.claudeEnabled },
-                        set: { val in
-                            var next = store.settings
-                            next.agentMonitor.claudeEnabled = val
-                            store.saveSettings(next)
-                        }
-                    ))
-
-                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-
-                    sourceToggleRow("Antigravity（反重力）", subtitle: "只读监听本地对话日志估算上下文并检测回复完成闪烁", isOn: Binding(
-                        get: { store.settings.agentMonitor.antigravityEnabled },
-                        set: { val in
-                            var next = store.settings
-                            next.agentMonitor.antigravityEnabled = val
-                            store.saveSettings(next)
-                        }
-                    ))
-                }
-                .disabled(!store.settings.agentMonitor.enabled)
-                .opacity(store.settings.agentMonitor.enabled ? 1 : 0.45)
-            }
-
-            settingsCard {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("刘海竖条展示来源")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("悬停刘海始终可查看所有活跃会话明细")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
-                    Spacer()
-                    Picker("", selection: Binding(
-                        get: { store.settings.agentMonitor.barDisplayPreference },
-                        set: { pref in
-                            var next = store.settings
-                            next.agentMonitor.barDisplayPreference = pref
-                            store.saveSettings(next)
-                        }
-                    )) {
-                        ForEach(AgentBarDisplayPreference.allCases) { pref in
-                            Text(pref.displayName).tag(pref)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 170)
-                }
-                .disabled(!store.settings.agentMonitor.enabled)
-            }
-        }
-    }
-
-    private var clipboardDataSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("剪贴板与数据目录", subtitle: "业务数据存入系统 SQLite，API 密钥存入系统 Keychain")
-
-            settingsCard {
-                VStack(spacing: 9) {
-                    HStack {
-                        Text("剪贴板历史保留上限")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { store.settings.clipboard.maxItems },
-                            set: { cap in
-                                var next = store.settings
-                                next.clipboard.maxItems = cap
-                                store.saveSettings(next)
-                            }
-                        )) {
-                            ForEach([50, 100, 200, 500], id: \.self) { count in
-                                Text("\(count) 条").tag(count)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 100)
-                    }
-
-                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("跳过密码管理器敏感内容")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text("自动忽略系统标记的隐私 / 临时剪贴板类型")
-                                .font(.system(size: 11))
-                                .foregroundStyle(NotchTheme.textSecondary)
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { store.settings.clipboard.ignoreConcealedPasswords },
-                            set: { val in
-                                var next = store.settings
-                                next.clipboard.ignoreConcealedPasswords = val
-                                store.saveSettings(next)
-                            }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-                }
-            }
-
-            settingsCard {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("本地数据目录")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text(store.settings.dataDirectoryPath)
-                            .font(.system(size: 10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(NotchTheme.textTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    Spacer()
-                    Button("打开文件夹") {
-                        let url = URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
-                        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                        NSWorkspace.shared.open(url)
-                    }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
-                }
-            }
-        }
-    }
-
     private func sectionTitle(_ title: String, subtitle: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
@@ -415,22 +254,6 @@ public struct SettingsWorkspaceView: View {
                 .foregroundStyle(NotchTheme.textSecondary)
         }
         .padding(.bottom, 2)
-    }
-
-    private func sourceToggleRow(_ title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                Text(subtitle)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchTheme.textTertiary)
-            }
-            Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-        }
     }
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {

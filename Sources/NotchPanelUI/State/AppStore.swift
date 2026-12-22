@@ -34,9 +34,13 @@ public final class AppStore {
 
     // 实时录音与转写状态
     public var isRecording: Bool = false
+    public var isRecordingPaused: Bool = false
+    public var isSavingRecording: Bool = false
     public var activeRecordingSessionID: UUID?
     public var recordingSourceMode: AudioSourceMode = .dual
     public var recordingElapsed: TimeInterval = 0
+    var accumulatedRecordingSeconds: TimeInterval = 0
+    var recordingSegmentStartedAt: Date = Date()
     public var micLevel: Float = 0
     public var systemLevel: Float = 0
     public var mixedLevel: Float = 0
@@ -242,18 +246,31 @@ public final class AppStore {
                     self.activeRecordingSessionID = sessionID
                     self.recordingSourceMode = mode
                     self.isRecording = true
+                    self.isRecordingPaused = false
+                case .paused(let sessionID):
+                    guard self.activeRecordingSessionID == sessionID else { continue }
+                    self.isRecordingPaused = true
+                    self.micLevel = 0
+                    self.systemLevel = 0
+                    self.mixedLevel = 0
+                case .resumed(let sessionID):
+                    guard self.activeRecordingSessionID == sessionID else { continue }
+                    self.isRecordingPaused = false
                 case .level(let mic, let sys, let mixed):
-                    guard self.isRecording else { continue }
+                    guard self.isRecording && !self.isRecordingPaused else { continue }
                     self.micLevel = mic
                     self.systemLevel = sys
                     self.mixedLevel = mixed
                 case .stopped(let completed):
                     self.stoppedSessionIDs.insert(completed.sessionID)
+                    self.isRecordingPaused = false
                     self.micLevel = 0
                     self.systemLevel = 0
                     self.mixedLevel = 0
                 case .failed(let msg):
                     self.isRecording = false
+                    self.isRecordingPaused = false
+                    self.isSavingRecording = false
                     self.recordingTimerTask?.cancel()
                     self.showNotice("录音异常：\(msg)")
                 }

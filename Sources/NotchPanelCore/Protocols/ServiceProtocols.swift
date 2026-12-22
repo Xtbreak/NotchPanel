@@ -49,6 +49,8 @@ public protocol AudioRecordingServiceProtocol: Sendable {
     var stateStream: AsyncStream<AudioRecorderEvent> { get }
     func availableInputDevices() async -> [AudioInputDevice]
     func startRecording(mode: AudioSourceMode, inputDeviceUID: String?, enablePCMStream: Bool) async throws -> UUID
+    func pauseRecording() async throws
+    func resumeRecording() async throws
     func stopRecording() async throws -> CompletedRecordingFile
     func pcmStream(for sessionID: UUID) -> AsyncStream<Data>
 }

@@ -135,6 +135,8 @@ public struct CompletedRecordingFile: Sendable, Equatable {
 
 public enum AudioRecorderEvent: Sendable, Equatable {
     case started(sessionID: UUID, sourceMode: AudioSourceMode)
+    case paused(sessionID: UUID)
+    case resumed(sessionID: UUID)
     case level(mic: Float, system: Float, mixed: Float)
     case stopped(CompletedRecordingFile)
     case failed(String)

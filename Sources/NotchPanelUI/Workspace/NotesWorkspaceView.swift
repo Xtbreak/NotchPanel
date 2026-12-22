@@ -35,15 +35,15 @@ public struct NotesWorkspaceView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 0) {
             sidebar
-                .frame(width: 232)
-                .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
+                .frame(width: 234)
+            Rectangle()
+                .fill(NotchTheme.subtleBorder)
+                .frame(width: 0.5)
             editorArea
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
         }
-        .padding(NotchTheme.outerPadding)
     }
 
     private var sidebar: some View {
@@ -63,48 +63,57 @@ public struct NotesWorkspaceView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(
-                    Color.white.opacity(searchChrome ? 0.065 : 0.03),
+                    searchChrome ? NotchTheme.surfaceHover : NotchTheme.surfaceGraphite.opacity(0.75),
                     in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                        .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isSearchFocused), lineWidth: 0.6)
+                        .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isSearchFocused), lineWidth: 0.65)
                 )
                 .onHover { isSearchHovered = $0 }
 
                 Button {
+                    searchQuery = ""
                     store.createNote()
                     isPreviewMode = false
                 } label: {
                     Image(systemName: "square.and.pencil")
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(NotchTheme.textPrimary)
                         .frame(width: 26, height: 26)
-                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
+                        .background(NotchTheme.surfaceGraphite, in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                                .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6)
+                                .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.65)
                         )
                 }
                 .buttonStyle(.plain)
                 .help("新建笔记")
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 9)
+            .padding(.horizontal, 10)
+            .padding(.top, 10)
 
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(filteredNotes) { note in
-                        NoteListRow(
-                            note: note,
-                            isSelected: store.selectedNoteID == note.id,
-                            onSelect: { store.selectedNoteID = note.id },
-                            onDelete: { store.deleteNote(id: note.id) }
-                        )
+            // 使用 ScrollViewReader + 普通 VStack，修复新建笔记在索引 0 插入时被推到首行上方消失的 bug
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 3) {
+                        ForEach(filteredNotes) { note in
+                            NoteListRow(
+                                note: note,
+                                isSelected: store.selectedNoteID == note.id,
+                                onSelect: { store.selectedNoteID = note.id },
+                                onDelete: { store.deleteNote(id: note.id) }
+                            )
+                            .id(note.id)
+                        }
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 10)
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+                .onChange(of: store.notes.first?.id) { _, topID in
+                    guard let topID else { return }
+                    proxy.scrollTo(topID, anchor: .top)
+                }
             }
         }
     }
@@ -116,17 +125,17 @@ public struct NotesWorkspaceView: View {
                 HStack(spacing: 8) {
                     TextField("笔记标题", text: binding.title)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
                     TextField("分组", text: binding.groupName)
                         .textFieldStyle(.plain)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.quotaNormal)
-                        .frame(width: 62)
+                        .foregroundStyle(NotchTheme.textSecondary)
+                        .frame(width: 60)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(NotchTheme.quotaNormal.opacity(0.11), in: Capsule())
+                        .background(NotchTheme.surfaceGraphite, in: Capsule())
 
                     Button {
                         store.smartNameNote(id: binding.wrappedValue.id)
@@ -135,7 +144,7 @@ public struct NotesWorkspaceView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(NotchTheme.warningAmber)
                             .frame(width: 24, height: 24)
-                            .background(Color.white.opacity(0.06), in: Circle())
+                            .background(NotchTheme.surfaceGraphite, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .help("AI 智能命名与分组")
@@ -145,10 +154,10 @@ public struct NotesWorkspaceView: View {
                         modeChip("预览", active: isPreviewMode) { isPreviewMode = true }
                     }
                     .padding(2)
-                    .background(Color.white.opacity(0.045), in: Capsule())
+                    .background(NotchTheme.surfaceGraphite, in: Capsule())
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
 
                 Rectangle()
                     .fill(NotchTheme.subtleBorder)
@@ -157,7 +166,7 @@ public struct NotesWorkspaceView: View {
                 if isPreviewMode {
                     NativeMarkdownPreviewView(markdown: binding.wrappedValue.content)
                 } else {
-                    NativeMarkdownTextView(text: binding.content)
+                    NativeMarkdownTextView(noteID: binding.wrappedValue.id, text: binding.content)
                 }
             }
         } else {
@@ -181,7 +190,7 @@ public struct NotesWorkspaceView: View {
             .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
-            .background(active ? Color.white.opacity(0.12) : Color.clear, in: Capsule())
+            .background(active ? NotchTheme.surfaceSelected : Color.clear, in: Capsule())
     }
 }
 
@@ -197,14 +206,14 @@ private struct NoteListRow: View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(note.title.isEmpty ? "未命名笔记" : note.title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(NotchTheme.textPrimary)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textPrimary.opacity(0.84))
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
                     Text(note.groupName)
                         .font(.system(size: 9.5))
-                        .foregroundStyle(NotchTheme.quotaNormal.opacity(0.9))
+                        .foregroundStyle(NotchTheme.textSecondary)
                     Text(NotchFormatters.shortRelativeDate(note.updatedAt))
                         .font(.system(size: 9.5))
                         .monospacedDigit()
@@ -223,7 +232,18 @@ private struct NoteListRow: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
-        .obsidianCard(cornerRadius: NotchTheme.controlCornerRadius, isHovered: isHovering, isSelected: isSelected)
+        .background(
+            isSelected
+                ? NotchTheme.surfaceGraphite
+                : (isHovering ? Color.white.opacity(0.035) : Color.clear),
+            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+        )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.65)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture { onSelect() }
         .onHover { isHovering = $0 }

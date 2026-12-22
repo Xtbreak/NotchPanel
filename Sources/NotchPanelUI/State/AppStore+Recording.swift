@@ -24,6 +24,10 @@ extension AppStore {
             )
             activeRecordingSessionID = sessionID
             isRecording = true
+            isRecordingPaused = false
+            isSavingRecording = false
+            accumulatedRecordingSeconds = 0
+            recordingSegmentStartedAt = Date()
             recordingElapsed = 0
             liveTranscriptFinal = ""
             liveTranscriptInterim = ""
@@ -31,15 +35,7 @@ extension AppStore {
             asrConnectionState = enableASR ? .connecting : .idle
             activeTranscripts[sessionID] = ""
 
-            recordingTimerTask?.cancel()
-            recordingTimerTask = Task { [weak self] in
-                let started = Date()
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(250))
-                    guard !Task.isCancelled, let self, self.isRecording else { break }
-                    self.recordingElapsed = Date().timeIntervalSince(started)
-                }
-            }
+            startRecordingClock()
 
             if enableASR {
                 let pcm = services.audioService.pcmStream(for: sessionID)
@@ -62,6 +58,41 @@ extension AppStore {
         }
     }
 
+    public func toggleRecordingPause() async {
+        guard isRecording else { return }
+        do {
+            if isRecordingPaused {
+                try await services.audioService.resumeRecording()
+                isRecordingPaused = false
+                recordingSegmentStartedAt = Date()
+                startRecordingClock()
+            } else {
+                try await services.audioService.pauseRecording()
+                accumulatedRecordingSeconds += Date().timeIntervalSince(recordingSegmentStartedAt)
+                recordingElapsed = accumulatedRecordingSeconds
+                isRecordingPaused = true
+                recordingTimerTask?.cancel()
+                recordingTimerTask = nil
+                micLevel = 0
+                systemLevel = 0
+                mixedLevel = 0
+            }
+        } catch {
+            showNotice("切换暂停状态失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func startRecordingClock() {
+        recordingTimerTask?.cancel()
+        recordingTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled, let self, self.isRecording, !self.isRecordingPaused else { break }
+                self.recordingElapsed = self.accumulatedRecordingSeconds + Date().timeIntervalSince(self.recordingSegmentStartedAt)
+            }
+        }
+    }
+
     /// 停止后立即释放前台录音态以支持无缝连续录音，落盘、转写收尾与智能命名在后台独立完成
     public func stopRecording() async {
         guard isRecording else { return }
@@ -70,6 +101,8 @@ extension AppStore {
             stoppedSessionIDs.insert(finishingSessionID)
         }
         isRecording = false
+        isRecordingPaused = false
+        isSavingRecording = true
         activeRecordingSessionID = nil
         recordingTimerTask?.cancel()
         recordingTimerTask = nil
@@ -98,6 +131,7 @@ extension AppStore {
             )
             recordings.insert(newItem, at: 0)
             selectedRecordingID = newItem.id
+            isSavingRecording = false
             try? await services.recordingStore.upsert(newItem)
 
             let asrTask = finishingSessionID.flatMap { activeASRTasks[$0] }
@@ -135,6 +169,7 @@ extension AppStore {
                 try? await self.services.recordingStore.upsert(updated)
             }
         } catch {
+            isSavingRecording = false
             showNotice("录音保存失败：\(error.localizedDescription)")
         }
     }

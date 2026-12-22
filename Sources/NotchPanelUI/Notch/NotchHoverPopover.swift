@@ -1,7 +1,7 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 鼠标悬停刘海时在下方轻弹的黑曜石毛玻璃状态气泡，列出所有活跃 AI 会话明细
+/// 鼠标悬停刘海时在下方轻弹的近黑石墨状态气泡，列出所有活跃 AI 会话明细
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
     public let isAIMonitorEnabled: Bool
@@ -44,7 +44,7 @@ public struct NotchHoverPopoverView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(NotchTheme.recordingAmber.opacity(0.11), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(NotchTheme.recordingAmber.opacity(0.11), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             }
 
             if !isAIMonitorEnabled {
@@ -78,13 +78,13 @@ public struct NotchHoverPopoverView: View {
         .background {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchTheme.obsidianBodyTint
+                NotchTheme.popoverGraphite.opacity(0.95)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(NotchTheme.panelSpecularStroke, lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.75)
         }
         .onTapGesture {
             onOpenWorkspace()
@@ -103,7 +103,7 @@ public struct NotchHoverPopoverView: View {
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1.5)
                     .background(
-                        isPrimary ? NotchTheme.quotaNormal : Color.white.opacity(0.09),
+                        isPrimary ? NotchTheme.quotaNormal : Color.white.opacity(0.08),
                         in: Capsule()
                     )
 

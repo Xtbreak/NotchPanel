@@ -63,8 +63,8 @@ public struct APIConfigSheetView: View {
             }
         }
         .padding(16)
-        .frame(width: 486, height: 428)
-        .background(Color(red: 0.055, green: 0.058, blue: 0.068))
+        .frame(width: 486, height: 432)
+        .background(NotchTheme.canvasGraphite)
         .preferredColorScheme(.dark)
     }
 
@@ -79,12 +79,20 @@ public struct APIConfigSheetView: View {
                     .toggleStyle(.switch)
             }
 
-            Picker("服务区域", selection: $asrConfig.region) {
-                ForEach(ASRRegion.allCases) { region in
-                    Text(region.displayName).tag(region)
-                }
+            HStack {
+                Text("服务区域")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NotchTheme.textSecondary)
+                Spacer()
+                NotchDropdownPicker(
+                    options: ASRRegion.allCases.map {
+                        NotchDropdownOption(value: $0, title: $0.displayName)
+                    },
+                    selection: $asrConfig.region,
+                    width: 176,
+                    isDisabled: !asrConfig.enabled
+                )
             }
-            .disabled(!asrConfig.enabled)
 
             HStack {
                 SecureField(store.hasASRKey ? "已保存在 Keychain（留空沿用现有密钥）" : "输入 DashScope API Key", text: $asrKeyInput)

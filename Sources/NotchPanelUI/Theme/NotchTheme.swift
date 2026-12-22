@@ -4,51 +4,58 @@ import SwiftUI
 /// 显式指向原生 SwiftUI.State 属性包装器，兼容仅安装 Command Line Tools（无完整 Xcode）的本机 Swift 6.4 构建环境
 public typealias ViewState<Value> = SwiftUI.State<Value>
 
-/// 苹果原生精密硬件 / 暗黑黑曜石毛玻璃设计令牌与同心圆角体系
+/// 苹果原生近黑石墨玻璃设计体系（主底 #111214，卡片 #1B1D20，细微透明描边与克制景深）
 public enum NotchTheme {
     // MARK: - 尺寸与严格同心圆角体系（内圆角 = 外圆角 - 内边距）
     public static let panelWidth: CGFloat = 840
     public static let panelHeight: CGFloat = 468
-    public static let outerCornerRadius: CGFloat = 22
+    public static let outerCornerRadius: CGFloat = 20
     public static let outerPadding: CGFloat = 10
-    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 12pt
+    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 10pt
     public static let cardPadding: CGFloat = 10
-    public static let controlCornerRadius: CGFloat = 8
+    public static let controlCornerRadius: CGFloat = 7
 
-    // MARK: - 黑曜石深炭黑压暗层与卡片景深
+    // MARK: - 近黑石墨主底与柔和浮层层级
     public static let notchBlack = Color.black
-    public static let obsidianTopTint = Color(red: 0.015, green: 0.016, blue: 0.020).opacity(0.96)
-    public static let obsidianBodyTint = Color(red: 0.048, green: 0.050, blue: 0.060).opacity(0.84)
-    public static let obsidianBottomTint = Color(red: 0.038, green: 0.040, blue: 0.048).opacity(0.88)
+    /// 近黑石墨主底 (#111214)
+    public static let canvasGraphite = Color(red: 0.067, green: 0.071, blue: 0.078)
+    /// 卡片与浮层表面 (#1B1D20)
+    public static let surfaceGraphite = Color(red: 0.106, green: 0.114, blue: 0.125)
+    /// 悬停态微提亮 (#212428)
+    public static let surfaceHover = Color(red: 0.129, green: 0.141, blue: 0.157)
+    /// 选中态微提亮 (#272B30)
+    public static let surfaceSelected = Color(red: 0.153, green: 0.169, blue: 0.188)
+    /// 浮层弹出菜单底色 (#17191C)
+    public static let popoverGraphite = Color(red: 0.090, green: 0.098, blue: 0.110)
 
-    public static let cardSurface = Color.white.opacity(0.036)
-    public static let cardSurfaceHover = Color.white.opacity(0.058)
-    public static let cardSurfaceSelected = Color.white.opacity(0.090)
-    public static let controlSurface = Color.white.opacity(0.055)
-    public static let hairlineBorder = Color.white.opacity(0.11)
+    public static let cardSurface = surfaceGraphite.opacity(0.84)
+    public static let cardSurfaceHover = surfaceHover.opacity(0.90)
+    public static let cardSurfaceSelected = surfaceSelected.opacity(0.92)
+    public static let hairlineBorder = Color.white.opacity(0.085)
     public static let subtleBorder = Color.white.opacity(0.055)
 
-    // MARK: - 精密文字透明度层级
-    public static let textPrimary = Color.white.opacity(0.92)
-    public static let textSecondary = Color.white.opacity(0.56)
-    public static let textTertiary = Color.white.opacity(0.34)
-    public static let textCompleted = Color.white.opacity(0.28)
+    // MARK: - 文字对比层级（主文字近白、次要柔和灰、元信息低对比灰）
+    public static let textPrimary = Color(red: 0.94, green: 0.95, blue: 0.97)
+    public static let textSecondary = Color(red: 0.62, green: 0.64, blue: 0.68)
+    public static let textTertiary = Color(red: 0.42, green: 0.44, blue: 0.49)
+    public static let textCompleted = Color(red: 0.34, green: 0.36, blue: 0.40)
 
     // MARK: - 温润克制的苹果暗色系统语义色
     public static let recordingAmber = Color(red: 1.0, green: 0.77, blue: 0.24)
-    public static let quotaNormal = Color(red: 0.34, green: 0.75, blue: 0.94)
-    public static let contextNormal = Color(red: 0.30, green: 0.80, blue: 0.64)
-    public static let warningAmber = Color(red: 0.94, green: 0.68, blue: 0.26)
-    public static let criticalCoral = Color(red: 0.94, green: 0.39, blue: 0.44)
-    public static let completionPulse = Color(red: 0.72, green: 0.95, blue: 1.0)
-    public static let completedCheckMuted = Color.white.opacity(0.32)
+    public static let recordingCrimson = Color(red: 0.93, green: 0.32, blue: 0.36)
+    public static let quotaNormal = Color(red: 0.36, green: 0.74, blue: 0.92)
+    public static let contextNormal = Color(red: 0.32, green: 0.78, blue: 0.63)
+    public static let warningAmber = Color(red: 0.92, green: 0.67, blue: 0.28)
+    public static let criticalCoral = Color(red: 0.92, green: 0.39, blue: 0.43)
+    public static let completionPulse = Color(red: 0.74, green: 0.94, blue: 1.0)
+    public static let completedCheckMuted = Color.white.opacity(0.28)
 
     public static func priorityColor(_ priority: String) -> Color {
         switch priority {
-        case "P0": return Color(red: 0.94, green: 0.39, blue: 0.44)
-        case "P1": return Color(red: 0.94, green: 0.68, blue: 0.28)
-        case "P2": return Color(red: 0.36, green: 0.68, blue: 0.96)
-        default: return Color(red: 0.36, green: 0.78, blue: 0.64)
+        case "P0": return Color(red: 0.92, green: 0.39, blue: 0.43)
+        case "P1": return Color(red: 0.92, green: 0.67, blue: 0.28)
+        case "P2": return Color(red: 0.36, green: 0.67, blue: 0.94)
+        default: return Color(red: 0.34, green: 0.76, blue: 0.62)
         }
     }
 
@@ -64,13 +71,15 @@ public enum NotchTheme {
         return contextNormal
     }
 
-    // MARK: - 物理顶部受光微高光渐变描边
-    public static var panelSpecularStroke: LinearGradient {
+    // MARK: - 细微克制描边（避免强白边与过度发光）
+    /// 开口顶部的面板三边描边：顶部渐隐至 0，底边柔和收光，彻底杜绝顶部白边
+    public static var openTopPanelBorderStroke: LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(0.18), location: 0.0),
-                .init(color: Color.white.opacity(0.08), location: 0.35),
-                .init(color: Color.white.opacity(0.045), location: 1.0),
+                .init(color: Color.white.opacity(0.0), location: 0.0),
+                .init(color: Color.white.opacity(0.045), location: 0.14),
+                .init(color: Color.white.opacity(0.075), location: 0.65),
+                .init(color: Color.white.opacity(0.085), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -80,29 +89,63 @@ public enum NotchTheme {
     public static func cardSpecularStroke(highlighted: Bool = false) -> LinearGradient {
         LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(highlighted ? 0.24 : 0.14), location: 0.0),
-                .init(color: Color.white.opacity(highlighted ? 0.09 : 0.045), location: 0.45),
-                .init(color: Color.white.opacity(highlighted ? 0.05 : 0.025), location: 1.0),
+                .init(color: Color.white.opacity(highlighted ? 0.13 : 0.075), location: 0.0),
+                .init(color: Color.white.opacity(highlighted ? 0.07 : 0.040), location: 0.55),
+                .init(color: Color.white.opacity(highlighted ? 0.05 : 0.028), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    /// 顶部纯黑刘海无缝渐变融进深炭黑毛玻璃主体
-    public static func obsidianPanelTint(notchHeight: CGFloat, totalHeight: CGFloat) -> LinearGradient {
-        let notchStop = min(0.20, max(0.06, notchHeight / max(totalHeight, 1)))
-        let blendStop = min(0.32, notchStop + 0.09)
+    /// 顶部纯黑刘海自然过渡到深近黑石墨主底 (#111214，94% 高密度压暗防止浅壁纸泛灰)
+    public static func graphitePanelTint(notchHeight: CGFloat, totalHeight: CGFloat) -> LinearGradient {
+        let notchStop = min(0.18, max(0.06, notchHeight / max(totalHeight, 1)))
+        let blendStop = min(0.30, notchStop + 0.08)
         return LinearGradient(
             stops: [
-                .init(color: Color.black.opacity(0.98), location: 0.0),
-                .init(color: Color.black.opacity(0.94), location: notchStop),
-                .init(color: obsidianBodyTint, location: blendStop),
-                .init(color: obsidianBottomTint, location: 1.0),
+                .init(color: Color.black, location: 0.0),
+                .init(color: Color.black.opacity(0.98), location: notchStop),
+                .init(color: canvasGraphite.opacity(0.94), location: blendStop),
+                .init(color: canvasGraphite.opacity(0.95), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
+    }
+}
+
+/// 开口顶部 U 型描边路径：仅绘制左、底、右三边与底部圆角，绝不在顶部 y=0 处画白线
+public struct OpenTopPanelBorderShape: Shape {
+    public let bottomRadius: CGFloat
+
+    public init(bottomRadius: CGFloat) {
+        self.bottomRadius = bottomRadius
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        let inset: CGFloat = 0.5
+        let r = min(bottomRadius, rect.width / 2, rect.height / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + inset, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + inset, y: rect.maxY - r))
+        path.addArc(
+            center: CGPoint(x: rect.minX + r, y: rect.maxY - r),
+            radius: r - inset,
+            startAngle: .degrees(180),
+            endAngle: .degrees(90),
+            clockwise: true
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: rect.maxY - inset))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - r, y: rect.maxY - r),
+            radius: r - inset,
+            startAngle: .degrees(90),
+            endAngle: .degrees(0),
+            clockwise: true
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.minY))
+        return path
     }
 }
 
@@ -140,7 +183,7 @@ public enum NotchFormatters {
     }
 }
 
-/// 统一黑曜石玻璃卡片修饰器（支持顶部受光描边与可选极淡左上角径向氛围光）
+/// 统一近黑石墨卡片修饰器（#1B1D20 略亮于 #111214 主底 + 细微透明描边 + 轻柔阴影）
 public struct ObsidianCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let isHovered: Bool
@@ -160,10 +203,10 @@ public struct ObsidianCardModifier: ViewModifier {
 
                     if let glow = accentGlow {
                         RadialGradient(
-                            colors: [glow.opacity(isHovered ? 0.065 : 0.042), Color.clear],
+                            colors: [glow.opacity(isHovered ? 0.05 : 0.032), Color.clear],
                             center: .topLeading,
                             startRadius: 2,
-                            endRadius: 150
+                            endRadius: 140
                         )
                         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                         .allowsHitTesting(false)
@@ -177,8 +220,9 @@ public struct ObsidianCardModifier: ViewModifier {
                         lineWidth: 0.75
                     )
             }
-            .animation(.easeOut(duration: 0.16), value: isHovered)
-            .animation(.easeOut(duration: 0.16), value: isSelected)
+            .shadow(color: Color.black.opacity(0.22), radius: 5, x: 0, y: 2)
+            .animation(.easeOut(duration: 0.14), value: isHovered)
+            .animation(.easeOut(duration: 0.14), value: isSelected)
     }
 }
 

@@ -68,20 +68,13 @@ public struct TodoReminderToastView: View {
         .background {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchTheme.obsidianBodyTint
+                NotchTheme.popoverGraphite.opacity(0.95)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [NotchTheme.warningAmber.opacity(0.36), Color.white.opacity(0.06)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 0.75
-                )
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(NotchTheme.warningAmber.opacity(0.28), lineWidth: 0.75)
         }
     }
 }
@@ -96,22 +89,22 @@ public struct NotchPillButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(prominent ? Color.black.opacity(0.88) : NotchTheme.textPrimary.opacity(0.86))
+            .foregroundStyle(prominent ? Color.black.opacity(0.90) : NotchTheme.textPrimary.opacity(0.88))
             .padding(.horizontal, 9.5)
             .padding(.vertical, 4.5)
             .background(
                 prominent
-                    ? NotchTheme.contextNormal.opacity(configuration.isPressed ? 0.72 : 0.92)
-                    : Color.white.opacity(configuration.isPressed ? 0.14 : 0.075),
+                    ? NotchTheme.textPrimary.opacity(configuration.isPressed ? 0.78 : 0.94)
+                    : NotchTheme.surfaceGraphite.opacity(configuration.isPressed ? 1.0 : 0.9),
                 in: Capsule()
             )
             .overlay {
                 if !prominent {
                     Capsule()
-                        .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: configuration.isPressed), lineWidth: 0.5)
+                        .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: configuration.isPressed), lineWidth: 0.65)
                 }
             }
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
+            .animation(.easeOut(duration: 0.11), value: configuration.isPressed)
     }
 }
