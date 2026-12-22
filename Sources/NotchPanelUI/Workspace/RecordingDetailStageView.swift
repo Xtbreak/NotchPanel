@@ -36,7 +36,7 @@ struct RecordingDetailStageView: View {
                     Text(store.isRecordingPaused ? "录音已暂停" : "实时转写")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
-                    Text("\(store.recordingSourceMode.displayName) · \(store.asrConnectionState.displayLabel)")
+                    Text(liveTranscriptSubtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
@@ -58,7 +58,7 @@ struct RecordingDetailStageView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty {
-                        Text(store.settings.asr.enabled ? "正在监听语音，文字将在此实时出现..." : "已关闭实时转写，停止后将保存本地 M4A 录音")
+                        Text(liveTranscriptEmptyHint)
                             .font(.system(size: 13))
                             .foregroundStyle(NotchTheme.textTertiary)
                     } else {
@@ -80,6 +80,27 @@ struct RecordingDetailStageView: View {
             }
         }
         .padding(18)
+    }
+
+    private var liveTranscriptSubtitle: String {
+        let mode = store.recordingSourceMode.displayName
+        if !store.settings.asr.enabled {
+            return "\(mode) · 实时转写已关闭"
+        }
+        if !store.hasASRKey {
+            return "\(mode) · 未配置转写密钥"
+        }
+        return "\(mode) · \(store.asrConnectionState.displayLabel)"
+    }
+
+    private var liveTranscriptEmptyHint: String {
+        if !store.settings.asr.enabled {
+            return "已关闭实时转写，停止后将保存本地 M4A 音频。"
+        }
+        if !store.hasASRKey {
+            return "未配置百炼 API Key，当前仅录制本地 M4A 音频；点击右上角「API 配置」填入密钥后即可开启实时转写。"
+        }
+        return "正在监听语音，文字将在此实时出现..."
     }
 
     private func selectedRecordingStage(_ item: RecordingItem) -> some View {

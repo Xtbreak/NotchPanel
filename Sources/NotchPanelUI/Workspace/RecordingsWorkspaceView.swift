@@ -26,7 +26,7 @@ public struct RecordingsWorkspaceView: View {
     public var body: some View {
         HStack(spacing: 0) {
             leftColumn
-                .frame(width: 248)
+                .frame(width: 260)
             Rectangle()
                 .fill(NotchTheme.subtleBorder)
                 .frame(width: 0.5)
@@ -72,16 +72,18 @@ public struct RecordingsWorkspaceView: View {
             }
 
             // 计时 + 主录音按钮焦点区
-            HStack(alignment: .center, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
                 Text(NotchFormatters.clockDuration(store.isRecording ? store.recordingElapsed : 0))
-                    .font(.system(size: 26, weight: .light))
+                    .font(.system(size: 24, weight: .light))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(store.isRecording ? NotchTheme.textPrimary : NotchTheme.textTertiary)
 
-                Spacer()
+                Spacer(minLength: 6)
 
                 if store.isRecording {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 6) {
                         Button {
                             Task { await store.toggleRecordingPause() }
                         } label: {
@@ -99,20 +101,23 @@ public struct RecordingsWorkspaceView: View {
                             Task { await store.stopRecording() }
                         } label: {
                             HStack(spacing: 5) {
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
                                     .fill(Color.black.opacity(0.88))
-                                    .frame(width: 8, height: 8)
+                                    .frame(width: 7.5, height: 7.5)
                                 Text("完成")
                                     .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
                             }
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(Color.black.opacity(0.90))
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
+                            .frame(height: 30)
                             .background(NotchTheme.recordingAmber, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .help("停止并保存 M4A")
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 } else {
                     Button {
                         Task { await store.startRecording() }
@@ -123,10 +128,12 @@ public struct RecordingsWorkspaceView: View {
                                 .frame(width: 8, height: 8)
                             Text(store.isSavingRecording ? "保存中..." : "开始录音")
                                 .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(NotchTheme.textPrimary)
                         .padding(.horizontal, 13)
-                        .padding(.vertical, 7)
+                        .frame(height: 30)
                         .background(NotchTheme.surfaceGraphite, in: Capsule())
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
                     }
