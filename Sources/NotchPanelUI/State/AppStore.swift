@@ -94,6 +94,9 @@ public final class AppStore {
     var activeASRTasks: [UUID: Task<Void, Never>] = [:]
     var activeTranscripts: [UUID: String] = [:]
     var stoppedSessionIDs: Set<UUID> = []
+    var noteSaveTasks: [UUID: Task<Void, Never>] = [:]
+    var noteSaveVersions: [UUID: Int] = [:]
+    var noteNamingTasks: [UUID: Task<Void, Never>] = [:]
 
     public init(services: ServiceContainer) {
         self.services = services
@@ -128,6 +131,7 @@ public final class AppStore {
     }
 
     public func shutdown() {
+        flushPendingNoteSaves()
         commitPendingDeletion()
         streamTasks.forEach { $0.cancel() }
         streamTasks.removeAll()
@@ -136,6 +140,8 @@ public final class AppStore {
         noticeClearTask?.cancel()
         pendingDeletionCommitTask?.cancel()
         deadlineTimerTask?.cancel()
+        noteNamingTasks.values.forEach { $0.cancel() }
+        noteNamingTasks.removeAll()
         activeASRTasks.values.forEach { $0.cancel() }
         activeASRTasks.removeAll()
         if let inbox = services.todoInboxService {
@@ -184,6 +190,7 @@ public final class AppStore {
     }
 
     public func collapseWorkspace() {
+        flushPendingNoteSaves()
         isWorkspaceExpanded = false
     }
 
@@ -235,13 +242,21 @@ public final class AppStore {
 
         switch pending {
         case .note(let item, let index):
-            let targetIndex = min(max(0, index), notes.count)
-            notes.insert(item, at: targetIndex)
+            if let existing = notes.firstIndex(where: { $0.id == item.id }) {
+                notes[existing] = item
+            } else {
+                let targetIndex = min(max(0, index), notes.count)
+                notes.insert(item, at: targetIndex)
+            }
             selectedNoteID = item.id
             showNotice("已恢复笔记")
         case .recording(let item, let index):
-            let targetIndex = min(max(0, index), recordings.count)
-            recordings.insert(item, at: targetIndex)
+            if let existing = recordings.firstIndex(where: { $0.id == item.id }) {
+                recordings[existing] = item
+            } else {
+                let targetIndex = min(max(0, index), recordings.count)
+                recordings.insert(item, at: targetIndex)
+            }
             selectedRecordingID = item.id
             showNotice("已恢复录音")
         }

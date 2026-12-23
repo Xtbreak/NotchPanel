@@ -23,14 +23,29 @@ public struct NotesWorkspaceView: View {
         }
     }
 
-    private var selectedNoteBinding: Binding<NoteItem>? {
-        guard let selectedID = store.selectedNoteID,
-              let current = store.notes.first(where: { $0.id == selectedID }) else {
-            return nil
-        }
-        return Binding(
-            get: { store.notes.first(where: { $0.id == selectedID }) ?? current },
-            set: { store.updateNote($0) }
+    private var selectedNote: NoteItem? {
+        guard let selectedID = store.selectedNoteID else { return nil }
+        return store.notes.first(where: { $0.id == selectedID })
+    }
+
+    private func titleBinding(for id: UUID, fallback: String) -> Binding<String> {
+        Binding(
+            get: { store.notes.first(where: { $0.id == id })?.title ?? fallback },
+            set: { store.updateNoteTitle(id: id, title: $0) }
+        )
+    }
+
+    private func groupBinding(for id: UUID, fallback: String) -> Binding<String> {
+        Binding(
+            get: { store.notes.first(where: { $0.id == id })?.groupName ?? fallback },
+            set: { store.updateNoteGroup(id: id, groupName: $0) }
+        )
+    }
+
+    private func contentBinding(for id: UUID, fallback: String) -> Binding<String> {
+        Binding(
+            get: { store.notes.first(where: { $0.id == id })?.content ?? fallback },
+            set: { store.updateNoteContent(id: id, content: $0) }
         )
     }
 
@@ -102,7 +117,7 @@ public struct NotesWorkspaceView: View {
                             NoteListRow(
                                 note: note,
                                 isSelected: store.selectedNoteID == note.id,
-                                onSelect: { store.selectedNoteID = note.id },
+                                onSelect: { store.selectNote(id: note.id) },
                                 onDelete: { store.deleteNote(id: note.id) }
                             )
                             .id(note.id)
@@ -121,15 +136,15 @@ public struct NotesWorkspaceView: View {
 
     @ViewBuilder
     private var editorArea: some View {
-        if let binding = selectedNoteBinding {
+        if let note = selectedNote {
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    TextField("笔记标题", text: binding.title)
+                    TextField("笔记标题", text: titleBinding(for: note.id, fallback: note.title))
                         .textFieldStyle(.plain)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
-                    TextField("分组", text: binding.groupName)
+                    TextField("分组", text: groupBinding(for: note.id, fallback: note.groupName))
                         .textFieldStyle(.plain)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(NotchTheme.textSecondary)
@@ -139,7 +154,7 @@ public struct NotesWorkspaceView: View {
                         .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
 
                     Button {
-                        store.smartNameNote(id: binding.wrappedValue.id)
+                        store.smartNameNote(id: note.id)
                     } label: {
                         Image(systemName: "sparkles")
                             .font(.system(size: 10.5))
@@ -180,8 +195,8 @@ public struct NotesWorkspaceView: View {
                     .frame(height: 0.5)
 
                 LiveMarkdownEditorView(
-                    noteID: binding.wrappedValue.id,
-                    text: binding.content,
+                    noteID: note.id,
+                    text: contentBinding(for: note.id, fallback: note.content),
                     isSourceMode: $isSourceMode
                 )
             }

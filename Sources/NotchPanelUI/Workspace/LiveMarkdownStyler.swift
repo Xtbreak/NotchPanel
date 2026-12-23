@@ -2,13 +2,13 @@ import AppKit
 import NotchPanelCore
 
 /// 纯原生 Typora 风格实时样式引擎：
-/// - 实时渲染态根据光标所在行与行内区间动态隐藏/显露 Markdown 标记符号，保持字号稳定不跳动
-/// - 源码态完整展示全部字符并附带克制的暗色语法高亮
+/// - 段落样式统一覆盖 `fullLineRange`（含行尾换行符），杜绝空语法行缩进与光标高度跳变
+/// - 区分全文刷新与选区增量刷新，并根据当前合法插入点独立计算 `typingAttributes`
 @MainActor
 enum LiveMarkdownStyler {
     private static let bodyFont = NSFont.systemFont(ofSize: 13.2, weight: .regular)
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 12.2, weight: .regular)
-    private static let inlineCodeFont = NSFont.monospacedSystemFont(ofSize: 12.0, weight: .regular)
+    private static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
 
     private static let textPrimary = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
     private static let textSecondary = NSColor(calibratedRed: 0.65, green: 0.68, blue: 0.73, alpha: 1.0)
@@ -21,11 +21,10 @@ enum LiveMarkdownStyler {
     private static let listMarkerColor = NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.92, alpha: 0.92)
 
     static var defaultTypingAttributes: [NSAttributedString.Key: Any] {
-        let p = makeParagraphStyle(lineSpacing: 5)
-        return [
+        [
             .font: bodyFont,
             .foregroundColor: textPrimary,
-            .paragraphStyle: p,
+            .paragraphStyle: makeParagraphStyle(lineSpacing: 5),
         ]
     }
 
@@ -34,59 +33,155 @@ enum LiveMarkdownStyler {
         to textView: NSTextView,
         layoutManager: LiveMarkdownLayoutManager,
         selection: NSRange,
-        isSourceMode: Bool
+        isSourceMode: Bool,
+        affectedLineIndices: Set<Int>? = nil
     ) {
         guard let storage = textView.textStorage else { return }
         layoutManager.parsedDocument = document
         layoutManager.isSourceMode = isSourceMode
         layoutManager.activeSelection = selection
 
+        guard storage.length > 0 else {
+            textView.typingAttributes = typingAttributes(for: document, selection: selection, isSourceMode: isSourceMode)
+            textView.needsDisplay = true
+            return
+        }
+
         let baseAttrs = defaultTypingAttributes
-        textView.typingAttributes = baseAttrs
-        guard storage.length > 0 else { return }
+        let targetLines: [MarkdownLineInfo]
+        let isIncremental: Bool
+        if let subset = affectedLineIndices, !subset.isEmpty {
+            targetLines = document.lines.filter { !$0.isVirtualEOF && subset.contains($0.lineIndex) }
+            isIncremental = !targetLines.isEmpty
+        } else {
+            targetLines = document.lines.filter { !$0.isVirtualEOF }
+            isIncremental = false
+        }
 
-        let fullRange = NSRange(location: 0, length: storage.length)
+        var invalidatedRanges: [NSRange] = []
+
         storage.beginEditing()
-        storage.setAttributes(baseAttrs, range: fullRange)
+        if !isIncremental {
+            let fullRange = NSRange(location: 0, length: storage.length)
+            storage.setAttributes(baseAttrs, range: fullRange)
+            invalidatedRanges.append(fullRange)
+        } else {
+            for line in targetLines {
+                let range = safeRange(line.fullLineRange, limit: storage.length)
+                guard range.length > 0 else { continue }
+                storage.setAttributes(baseAttrs, range: range)
+                invalidatedRanges.append(range)
+            }
+        }
 
-        for line in document.lines {
+        for line in targetLines {
             guard NSMaxRange(line.lineRange) <= storage.length else { continue }
-            let isActiveLine = lineContainsSelection(line, selection: selection)
-
+            let isActiveLine = MarkdownSelectionResolver.lineContains(line, selection: selection)
             if isSourceMode {
                 applySourceLine(line, to: storage)
             } else {
                 applyLiveLine(line, isActiveLine: isActiveLine, selection: selection, to: storage)
             }
         }
-
         storage.endEditing()
 
-        // 触发 TextKit 刷新隐藏/显露字形与背景装饰
-        layoutManager.invalidateGlyphs(forCharacterRange: fullRange, changeInLength: 0, actualCharacterRange: nil)
-        layoutManager.invalidateLayout(forCharacterRange: fullRange, actualCharacterRange: nil)
+        for range in invalidatedRanges where range.length > 0 {
+            layoutManager.invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
+            layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+        }
+
+        textView.typingAttributes = typingAttributes(for: document, selection: selection, isSourceMode: isSourceMode)
         textView.needsDisplay = true
     }
 
+    /// 针对当前光标所在逻辑行独立计算输入属性，剔除任何隐藏/链接/删除线等临时装饰属性，避免输入首字跳动
+    static func typingAttributes(
+        for document: MarkdownDocumentParseResult,
+        selection: NSRange,
+        isSourceMode: Bool
+    ) -> [NSAttributedString.Key: Any] {
+        guard let line = document.line(containing: selection.location) else {
+            return defaultTypingAttributes
+        }
+        if isSourceMode {
+            switch line.kind {
+            case .codeFenceOpen, .codeFenceClose, .codeBody:
+                return [
+                    .font: codeFont,
+                    .foregroundColor: codeColor,
+                    .paragraphStyle: makeParagraphStyle(lineSpacing: 4, headIndent: 10, firstLineHeadIndent: 10),
+                ]
+            default:
+                return defaultTypingAttributes
+            }
+        }
+
+        switch line.kind {
+        case .heading(let level, _):
+            let style = headingParagraphStyle(level: level, lineIndex: line.lineIndex)
+            return [
+                .font: headingFont(level: level),
+                .foregroundColor: headingColor,
+                .paragraphStyle: style,
+            ]
+        case .bulletList(let indent, _, _):
+            let leftMargin = CGFloat(min(4, indent / 2)) * 14 + 20
+            return [
+                .font: bodyFont,
+                .foregroundColor: textPrimary,
+                .paragraphStyle: makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
+            ]
+        case .taskList(let indent, _, _, _):
+            let leftMargin = CGFloat(min(4, indent / 2)) * 14 + 24
+            return [
+                .font: bodyFont,
+                .foregroundColor: textPrimary,
+                .paragraphStyle: makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
+            ]
+        case .orderedList(let indent, let number, _):
+            return [
+                .font: bodyFont,
+                .foregroundColor: textPrimary,
+                .paragraphStyle: orderedListParagraphStyle(indent: indent, number: number),
+            ]
+        case .blockquote:
+            return [
+                .font: bodyFont,
+                .foregroundColor: textSecondary,
+                .paragraphStyle: makeParagraphStyle(lineSpacing: 5, spacingBefore: 2, spacingAfter: 2, headIndent: 16, firstLineHeadIndent: 16),
+            ]
+        case .codeBody, .codeFenceOpen, .codeFenceClose:
+            return [
+                .font: codeFont,
+                .foregroundColor: codeColor,
+                .paragraphStyle: makeParagraphStyle(lineSpacing: 4, headIndent: 10, firstLineHeadIndent: 10),
+            ]
+        case .paragraph, .horizontalRule:
+            return defaultTypingAttributes
+        }
+    }
+
     private static func applySourceLine(_ line: MarkdownLineInfo, to storage: NSTextStorage) {
-        let range = line.lineRange
+        let range = safeRange(line.lineRange, limit: storage.length)
+        let fullRange = safeRange(line.fullLineRange, limit: storage.length)
+
         switch line.kind {
         case .heading(let level, let markerRange):
             let size: CGFloat = level == 1 ? 16 : (level == 2 ? 14.5 : 13.5)
             storage.addAttributes([
                 .font: NSFont.systemFont(ofSize: size, weight: .semibold),
                 .foregroundColor: headingSourceAccent,
-            ], range: range)
-            storage.addAttribute(.foregroundColor, value: syntaxReveal, range: markerRange)
+            ], range: fullRange)
+            storage.addAttribute(.foregroundColor, value: syntaxReveal, range: safeRange(markerRange, limit: storage.length))
 
         case .bulletList(_, let markerRange, _),
              .orderedList(_, _, let markerRange),
              .taskList(_, let markerRange, _, _):
-            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: markerRange)
+            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: safeRange(markerRange, limit: storage.length))
 
         case .blockquote(let markerRange):
             storage.addAttribute(.foregroundColor, value: textSecondary, range: range)
-            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: markerRange)
+            storage.addAttribute(.foregroundColor, value: listMarkerColor, range: safeRange(markerRange, limit: storage.length))
 
         case .horizontalRule:
             storage.addAttribute(.foregroundColor, value: textMuted, range: range)
@@ -96,14 +191,14 @@ enum LiveMarkdownStyler {
                 .font: codeFont,
                 .foregroundColor: textMuted,
                 .paragraphStyle: makeParagraphStyle(lineSpacing: 4, headIndent: 10, firstLineHeadIndent: 10),
-            ], range: range)
+            ], range: fullRange)
 
         case .codeBody:
             storage.addAttributes([
                 .font: codeFont,
                 .foregroundColor: codeColor,
                 .paragraphStyle: makeParagraphStyle(lineSpacing: 4, headIndent: 10, firstLineHeadIndent: 10),
-            ], range: range)
+            ], range: fullRange)
 
         case .paragraph:
             break
@@ -120,43 +215,44 @@ enum LiveMarkdownStyler {
         selection: NSRange,
         to storage: NSTextStorage
     ) {
-        let range = line.lineRange
+        let range = safeRange(line.lineRange, limit: storage.length)
+        let fullRange = safeRange(line.fullLineRange, limit: storage.length)
         var lineBaseFont = bodyFont
 
         switch line.kind {
         case .heading(let level, let markerRange):
-            let size: CGFloat = level == 1 ? 18.5 : (level == 2 ? 15.8 : (level == 3 ? 14.0 : 13.2))
-            let weight: NSFont.Weight = level <= 2 ? .bold : .semibold
-            let hFont = NSFont.systemFont(ofSize: size, weight: weight)
+            let hFont = headingFont(level: level)
             lineBaseFont = hFont
-            let spacingBefore: CGFloat = line.lineIndex == 0 ? 0 : (level == 1 ? 10 : (level == 2 ? 8 : 5))
-            let p = makeParagraphStyle(lineSpacing: 4, spacingBefore: spacingBefore, spacingAfter: level == 1 ? 3 : 2)
+            let p = headingParagraphStyle(level: level, lineIndex: line.lineIndex)
             storage.addAttributes([
                 .font: hFont,
                 .foregroundColor: headingColor,
                 .paragraphStyle: p,
-            ], range: range)
+            ], range: fullRange)
             if isActiveLine {
-                storage.addAttribute(.foregroundColor, value: syntaxReveal, range: markerRange)
+                storage.addAttribute(.foregroundColor, value: syntaxReveal, range: safeRange(markerRange, limit: storage.length))
             } else {
-                hideRange(markerRange, in: storage)
+                hideRange(markerRange, isStructuralPrefix: true, in: storage)
             }
 
         case .bulletList(let indent, let markerRange, _):
             let level = min(4, indent / 2)
             let leftMargin = CGFloat(level) * 14 + 20
             let p = makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin)
-            storage.addAttribute(.paragraphStyle, value: p, range: range)
-            hideRange(markerRange, in: storage)
+            storage.addAttribute(.paragraphStyle, value: p, range: fullRange)
+            hideRange(markerRange, isStructuralPrefix: true, in: storage)
 
         case .taskList(let indent, let markerRange, _, let checked):
             let level = min(4, indent / 2)
             let leftMargin = CGFloat(level) * 14 + 24
             let p = makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin)
-            storage.addAttribute(.paragraphStyle, value: p, range: range)
-            hideRange(markerRange, in: storage)
+            storage.addAttribute(.paragraphStyle, value: p, range: fullRange)
+            hideRange(markerRange, isStructuralPrefix: true, in: storage)
             if checked {
-                let contentRange = NSRange(location: line.contentStart, length: max(0, NSMaxRange(range) - line.contentStart))
+                let contentRange = safeRange(
+                    NSRange(location: line.contentStart, length: max(0, NSMaxRange(range) - line.contentStart)),
+                    limit: storage.length
+                )
                 if contentRange.length > 0 {
                     storage.addAttributes([
                         .foregroundColor: textMuted,
@@ -166,31 +262,29 @@ enum LiveMarkdownStyler {
                 }
             }
 
-        case .orderedList(let indent, _, let markerRange):
-            let level = min(4, indent / 2)
-            let leftMargin = CGFloat(level) * 14 + 4
-            let p = makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin + 18, firstLineHeadIndent: leftMargin)
-            storage.addAttribute(.paragraphStyle, value: p, range: range)
+        case .orderedList(let indent, let number, let markerRange):
+            let p = orderedListParagraphStyle(indent: indent, number: number)
+            storage.addAttribute(.paragraphStyle, value: p, range: fullRange)
             storage.addAttributes([
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium),
+                .font: orderedMarkerFont,
                 .foregroundColor: listMarkerColor,
-            ], range: markerRange)
+            ], range: safeRange(markerRange, limit: storage.length))
 
         case .blockquote(let markerRange):
             let p = makeParagraphStyle(lineSpacing: 5, spacingBefore: 2, spacingAfter: 2, headIndent: 16, firstLineHeadIndent: 16)
             storage.addAttributes([
                 .foregroundColor: textSecondary,
                 .paragraphStyle: p,
-            ], range: range)
-            hideRange(markerRange, in: storage)
+            ], range: fullRange)
+            hideRange(markerRange, isStructuralPrefix: true, in: storage)
 
         case .horizontalRule:
             let p = makeParagraphStyle(lineSpacing: 2, spacingBefore: 4, spacingAfter: 4)
-            storage.addAttribute(.paragraphStyle, value: p, range: range)
+            storage.addAttribute(.paragraphStyle, value: p, range: fullRange)
             if isActiveLine {
                 storage.addAttribute(.foregroundColor, value: syntaxReveal, range: range)
             } else {
-                hideRange(range, in: storage)
+                hideRange(range, isStructuralPrefix: false, in: storage)
             }
 
         case .codeFenceOpen:
@@ -198,11 +292,11 @@ enum LiveMarkdownStyler {
             storage.addAttributes([
                 .font: codeFont,
                 .paragraphStyle: p,
-            ], range: range)
+            ], range: fullRange)
             if isActiveLine {
                 storage.addAttribute(.foregroundColor, value: syntaxReveal, range: range)
             } else {
-                hideRange(range, in: storage)
+                hideRange(range, isStructuralPrefix: false, in: storage)
             }
 
         case .codeFenceClose:
@@ -210,11 +304,11 @@ enum LiveMarkdownStyler {
             storage.addAttributes([
                 .font: codeFont,
                 .paragraphStyle: p,
-            ], range: range)
+            ], range: fullRange)
             if isActiveLine {
                 storage.addAttribute(.foregroundColor, value: syntaxReveal, range: range)
             } else {
-                hideRange(range, in: storage)
+                hideRange(range, isStructuralPrefix: false, in: storage)
             }
 
         case .codeBody:
@@ -223,14 +317,14 @@ enum LiveMarkdownStyler {
                 .font: codeFont,
                 .foregroundColor: codeColor,
                 .paragraphStyle: p,
-            ], range: range)
+            ], range: fullRange)
 
         case .paragraph:
             break
         }
 
         for span in line.inlineSpans {
-            let reveal = spanContainsSelection(span.fullRange, selection: selection)
+            let reveal = MarkdownSelectionResolver.spanContains(span.fullRange, selection: selection)
             applyInlineContentStyle(span, baseFont: lineBaseFont, revealMarkers: reveal, to: storage)
         }
     }
@@ -241,53 +335,89 @@ enum LiveMarkdownStyler {
         revealMarkers: Bool,
         to storage: NSTextStorage
     ) {
+        let contentRange = safeRange(span.contentRange, limit: storage.length)
+        guard contentRange.length > 0 else { return }
+
         switch span.kind {
         case .bold:
             let font = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
-            storage.addAttribute(.font, value: font, range: span.contentRange)
+            storage.addAttribute(.font, value: font, range: contentRange)
         case .italic:
-            let font = NSFontManager.shared.convert(baseFont, toHaveTrait: .italicFontMask)
-            storage.addAttribute(.font, value: font, range: span.contentRange)
+            // 支持在粗体内部叠加斜体，保留现有粗体 trait
+            let existing = (storage.attribute(.font, at: contentRange.location, effectiveRange: nil) as? NSFont) ?? baseFont
+            let font = NSFontManager.shared.convert(existing, toHaveTrait: .italicFontMask)
+            storage.addAttribute(.font, value: font, range: contentRange)
         case .boldItalic:
             let bold = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
             let font = NSFontManager.shared.convert(bold, toHaveTrait: .italicFontMask)
-            storage.addAttribute(.font, value: font, range: span.contentRange)
+            storage.addAttribute(.font, value: font, range: contentRange)
         case .strikethrough:
             storage.addAttributes([
                 .foregroundColor: textMuted,
                 .strikethroughStyle: NSUnderlineStyle.single.rawValue,
                 .strikethroughColor: textMuted,
-            ], range: span.contentRange)
+            ], range: contentRange)
         case .inlineCode:
+            let scaledSize = max(12.0, round(baseFont.pointSize * 0.90 * 10) / 10)
             storage.addAttributes([
-                .font: inlineCodeFont,
+                .font: NSFont.monospacedSystemFont(ofSize: scaledSize, weight: .regular),
                 .foregroundColor: codeColor,
                 .liveMarkdownInlineCode: true,
-            ], range: span.contentRange)
+            ], range: contentRange)
         case .link(let url):
             storage.addAttributes([
                 .foregroundColor: linkColor,
                 .underlineStyle: NSUnderlineStyle.single.rawValue,
                 .underlineColor: linkColor.withAlphaComponent(0.50),
                 .liveMarkdownLinkURL: url,
-            ], range: span.contentRange)
+            ], range: contentRange)
         }
 
         for hidden in span.hiddenRanges {
+            let safeHidden = safeRange(hidden, limit: storage.length)
+            guard safeHidden.length > 0 else { continue }
             if revealMarkers {
-                storage.addAttribute(.foregroundColor, value: syntaxReveal, range: hidden)
+                storage.addAttribute(.foregroundColor, value: syntaxReveal, range: safeHidden)
             } else {
-                hideRange(hidden, in: storage)
+                hideRange(safeHidden, isStructuralPrefix: false, in: storage)
             }
         }
     }
 
-    private static func hideRange(_ range: NSRange, in storage: NSTextStorage) {
-        guard range.length > 0, NSMaxRange(range) <= storage.length else { return }
-        storage.addAttributes([
+    private static func hideRange(_ range: NSRange, isStructuralPrefix: Bool, in storage: NSTextStorage) {
+        let safe = safeRange(range, limit: storage.length)
+        guard safe.length > 0 else { return }
+        var attrs: [NSAttributedString.Key: Any] = [
             .liveMarkdownHidden: true,
             .foregroundColor: NSColor.clear,
-        ], range: range)
+        ]
+        if isStructuralPrefix {
+            attrs[.liveMarkdownPrefixHidden] = true
+        }
+        storage.addAttributes(attrs, range: safe)
+    }
+
+    private static func headingFont(level: Int) -> NSFont {
+        let size: CGFloat = level == 1 ? 18.5 : (level == 2 ? 15.8 : (level == 3 ? 14.0 : 13.2))
+        let weight: NSFont.Weight = level <= 2 ? .bold : .semibold
+        return NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    private static func headingParagraphStyle(level: Int, lineIndex: Int) -> NSMutableParagraphStyle {
+        let spacingBefore: CGFloat = lineIndex == 0 ? 0 : (level == 1 ? 10 : (level == 2 ? 8 : 5))
+        return makeParagraphStyle(lineSpacing: 4, spacingBefore: spacingBefore, spacingAfter: level == 1 ? 3 : 2)
+    }
+
+    private static func orderedListParagraphStyle(indent: Int, number: Int) -> NSMutableParagraphStyle {
+        let level = min(4, indent / 2)
+        let leftMargin = CGFloat(level) * 14 + 4
+        let markerWidth = ceil(("\(number). " as NSString).size(withAttributes: [.font: orderedMarkerFont]).width)
+        return makeParagraphStyle(
+            lineSpacing: 5,
+            spacingAfter: 2,
+            headIndent: leftMargin + max(18, markerWidth + 2),
+            firstLineHeadIndent: leftMargin
+        )
     }
 
     private static func makeParagraphStyle(
@@ -306,17 +436,7 @@ enum LiveMarkdownStyler {
         return style
     }
 
-    private static func lineContainsSelection(_ line: MarkdownLineInfo, selection: NSRange) -> Bool {
-        if selection.length == 0 {
-            return selection.location >= line.lineRange.location && selection.location <= NSMaxRange(line.lineRange)
-        }
-        return NSIntersectionRange(selection, line.lineRange).length > 0
-    }
-
-    private static func spanContainsSelection(_ range: NSRange, selection: NSRange) -> Bool {
-        if selection.length == 0 {
-            return selection.location >= range.location && selection.location <= NSMaxRange(range)
-        }
-        return NSIntersectionRange(selection, range).length > 0
+    private static func safeRange(_ range: NSRange, limit: Int) -> NSRange {
+        MarkdownSelectionResolver.clampedSelection(range, maxLength: limit)
     }
 }
