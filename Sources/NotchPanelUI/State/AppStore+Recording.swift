@@ -228,7 +228,7 @@ extension AppStore {
 
     public func renameRecordingSmartly(id: UUID) {
         guard settings.naming.enabled, hasNamingKey else {
-            showNotice("请先在 API 配置中开启智能命名并配置密钥")
+            showNotice("请先在「设置 → 录音与音频」中开启智能命名并配置密钥")
             return
         }
         guard let idx = recordings.firstIndex(where: { $0.id == id }) else { return }

@@ -232,12 +232,12 @@ public struct SettingsWorkspaceView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("实时转写与智能命名 API")
                             .font(.system(size: 12.5, weight: .semibold))
-                        Text("转写：\(store.settings.asr.enabled ? "已开启" : "已关闭") · 智能命名：\(store.settings.naming.enabled ? "已开启" : "已关闭")")
+                        Text(apiConfigSummaryText)
                             .font(.system(size: 11))
                             .foregroundStyle(NotchTheme.textSecondary)
                     }
                     Spacer()
-                    Button("配置与测试连接") {
+                    Button("配置 API Key") {
                         onOpenAPIConfig()
                     }
                     .buttonStyle(NotchPillButtonStyle(prominent: false))
@@ -246,6 +246,16 @@ public struct SettingsWorkspaceView: View {
 
             audioPermissionsCard
         }
+    }
+
+    private var apiConfigSummaryText: String {
+        let asrPart = store.settings.asr.enabled
+            ? (store.hasASRKey ? "转写：已开启（已存密钥）" : "转写：已开启（未填密钥）")
+            : "转写：已关闭"
+        let namingPart = store.settings.naming.enabled
+            ? (store.hasNamingKey ? "智能命名：已开启（已存密钥）" : "智能命名：已开启（未填密钥）")
+            : "智能命名：已关闭"
+        return "\(asrPart) · \(namingPart)"
     }
 
     private var permissionsCard: some View {

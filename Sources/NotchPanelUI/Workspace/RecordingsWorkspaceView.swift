@@ -8,19 +8,14 @@ import SwiftUI
 /// - 去除厚重堆叠灰块，直接以 #111214 近黑石墨为底，靠清晰层级、留白与 0.5pt 细线区分控制区、列表与详情
 public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
-    public let onOpenAPIConfig: () -> Void
 
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var playingRecordingID: UUID?
     @ViewState private var playbackProgress: Double = 0
     @ViewState private var playbackTimerTask: Task<Void, Never>?
 
-    public init(
-        store: AppStore,
-        onOpenAPIConfig: @escaping () -> Void
-    ) {
+    public init(store: AppStore) {
         self.store = store
-        self.onOpenAPIConfig = onOpenAPIConfig
     }
 
     public var body: some View {
@@ -34,8 +29,7 @@ public struct RecordingsWorkspaceView: View {
                 store: store,
                 playingRecordingID: playingRecordingID,
                 playbackProgress: playbackProgress,
-                onTogglePlayback: { togglePlayback(for: $0) },
-                onOpenAPIConfig: onOpenAPIConfig
+                onTogglePlayback: { togglePlayback(for: $0) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

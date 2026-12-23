@@ -276,10 +276,7 @@ public struct WorkspaceRootView: View {
         case .todo:
             TodoWorkspaceView(store: store)
         case .recordings:
-            RecordingsWorkspaceView(
-                store: store,
-                onOpenAPIConfig: { store.isAPIConfigSheetPresented = true }
-            )
+            RecordingsWorkspaceView(store: store)
         case .notes:
             NotesWorkspaceView(store: store)
         case .clipboard:

@@ -7,7 +7,6 @@ struct RecordingDetailStageView: View {
     let playingRecordingID: UUID?
     let playbackProgress: Double
     let onTogglePlayback: (RecordingItem) -> Void
-    let onOpenAPIConfig: () -> Void
 
     var body: some View {
         if store.isRecording {
@@ -20,42 +19,17 @@ struct RecordingDetailStageView: View {
     }
 
     private var emptyRecordingStage: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                quietIconAction("key.horizontal", title: "API 配置") {
-                    onOpenAPIConfig()
-                }
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 14)
-
-            Spacer()
-
-            VStack(spacing: 9) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 24, weight: .light))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                Text(store.recordings.isEmpty
-                    ? "还没有录音记录，点击左侧「开始录音」或按快捷键后台录制"
-                    : "选择左侧一条录音查看转写与回放")
-                    .font(.system(size: 12))
-                    .foregroundStyle(NotchTheme.textSecondary)
-                Button {
-                    onOpenAPIConfig()
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "key.horizontal")
-                            .font(.system(size: 10.5))
-                        Text("配置转写与命名 API Key")
-                    }
-                }
-                .buttonStyle(NotchPillButtonStyle(prominent: false))
-                .padding(.top, 3)
-            }
-
-            Spacer()
+        VStack(spacing: 8) {
+            Image(systemName: "waveform")
+                .font(.system(size: 24, weight: .light))
+                .foregroundStyle(NotchTheme.textTertiary)
+            Text(store.recordings.isEmpty
+                ? "还没有录音记录，点击左侧「开始录音」或按快捷键后台录制"
+                : "选择左侧一条录音查看转写与回放")
+                .font(.system(size: 12))
+                .foregroundStyle(NotchTheme.textSecondary)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var liveTranscriptStage: some View {
@@ -70,12 +44,8 @@ struct RecordingDetailStageView: View {
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
                 Spacer()
-                HStack(spacing: 10) {
-                    liveLevelStrip
-                    quietIconAction("key.horizontal", title: "API 配置") {
-                        onOpenAPIConfig()
-                    }
-                }
+                liveLevelStrip
+                    .frame(height: 22)
             }
 
             Rectangle()
@@ -160,7 +130,7 @@ struct RecordingDetailStageView: View {
             return "已关闭实时转写，停止后将保存本地 M4A 音频。"
         }
         if !store.hasASRKey {
-            return "未配置百炼 API Key，当前仅录制本地 M4A 音频；点击右上角「API 配置」填入密钥后即可开启实时转写。"
+            return "未配置百炼 API Key，当前仅录制本地 M4A 音频，可在「设置 → 录音与音频」中配置密钥。"
         }
         return "正在监听语音，文字将在此实时出现..."
     }
@@ -198,9 +168,6 @@ struct RecordingDetailStageView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(item.transcript, forType: .string)
                         store.showNotice("已复制转写文本")
-                    }
-                    quietIconAction("key.horizontal", title: "API 配置") {
-                        onOpenAPIConfig()
                     }
                 }
             }
