@@ -88,11 +88,10 @@ public struct SettingsWorkspaceView: View {
 
     private var generalSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("本机与唤出", subtitle: "配置全局快捷键、系统权限、默认展开页与登录自启")
+            sectionTitle("本机与唤出")
 
             HotkeyRecorderControl(
                 title: "面板唤出快捷键",
-                subtitle: "在任意应用下快速展开或收起工作台",
                 binding: store.settings.summonShortcut,
                 allowFnModes: false,
                 onUpdate: { newBinding in
@@ -104,7 +103,6 @@ public struct SettingsWorkspaceView: View {
 
             HotkeyRecorderControl(
                 title: "后台录音快捷键",
-                subtitle: "直接开始或停止并保存 M4A，不打断当前工作",
                 binding: store.settings.recordingShortcut,
                 allowFnModes: true,
                 status: store.hotkeyStatus,
@@ -122,13 +120,8 @@ public struct SettingsWorkspaceView: View {
 
             settingsCard {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("默认展开页")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("点击刘海或按快捷键展开时默认进入的标签页")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
+                    Text("默认展开页")
+                        .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     NotchDropdownPicker(
                         options: WorkspaceTab.defaultLandingCandidates.map {
@@ -149,13 +142,8 @@ public struct SettingsWorkspaceView: View {
 
             settingsCard {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("开机自动启动")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("使用 macOS 原生登录项服务随系统静默启动")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
+                    Text("开机自动启动")
+                        .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     Toggle("", isOn: Binding(
                         get: { store.isLaunchAtLoginEnabled },
@@ -170,23 +158,18 @@ public struct SettingsWorkspaceView: View {
 
     private var audioSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("录音与防降音音频管线", subtitle: "原生双轨采集并禁用系统自动闪避，确保电脑播放与麦克风音轨互不压低")
+            sectionTitle("录音与音频")
 
             settingsCard {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("录音音源模式")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("切换仅麦克风、系统声音或双音源录制，录音页将直接以此模式开录")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
+                    Text("录音音源模式")
+                        .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     NotchDropdownPicker(
                         options: [
-                            NotchDropdownOption(value: .microphone, title: "仅麦克风", subtitle: "只采集本地麦克风"),
-                            NotchDropdownOption(value: .systemAudio, title: "系统声音", subtitle: "只采集电脑播放声音"),
-                            NotchDropdownOption(value: .dual, title: "双音源", subtitle: "麦克风 + 系统声音同步录制"),
+                            NotchDropdownOption(value: .microphone, title: "仅麦克风"),
+                            NotchDropdownOption(value: .systemAudio, title: "系统声音"),
+                            NotchDropdownOption(value: .dual, title: "双音源"),
                         ],
                         selection: Binding(
                             get: { store.settings.audio.defaultSourceMode },
@@ -202,35 +185,30 @@ public struct SettingsWorkspaceView: View {
             }
 
             settingsCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("麦克风输入设备")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        NotchDropdownPicker(
-                            options: [NotchDropdownOption<String>(value: "", title: "跟随系统默认")]
-                                + store.inputDevices.map { NotchDropdownOption(value: $0.uid, title: $0.name) },
-                            selection: Binding<String>(
-                                get: { store.settings.audio.preferredInputDeviceUID ?? "" },
-                                set: { uid in
-                                    var next = store.settings
-                                    next.audio.preferredInputDeviceUID = uid.isEmpty ? nil : uid
-                                    store.saveSettings(next)
-                                }
-                            ),
-                            width: 236
-                        )
-                    }
-                    Text("提示：佩戴蓝牙耳机播放系统声音时，选择 MacBook 内置麦克风收音可避免蓝牙切入低音质通话模式。")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                HStack {
+                    Text("麦克风输入设备")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    NotchDropdownPicker(
+                        options: [NotchDropdownOption<String>(value: "", title: "跟随系统默认")]
+                            + store.inputDevices.map { NotchDropdownOption(value: $0.uid, title: $0.name) },
+                        selection: Binding<String>(
+                            get: { store.settings.audio.preferredInputDeviceUID ?? "" },
+                            set: { uid in
+                                var next = store.settings
+                                next.audio.preferredInputDeviceUID = uid.isEmpty ? nil : uid
+                                store.saveSettings(next)
+                            }
+                        ),
+                        width: 236
+                    )
                 }
             }
 
             settingsCard {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("实时转写与智能命名 API")
+                        Text("语音转写与命名 API")
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(apiConfigSummaryText)
                             .font(.system(size: 11))
@@ -250,35 +228,33 @@ public struct SettingsWorkspaceView: View {
 
     private var apiConfigSummaryText: String {
         let asrPart = store.settings.asr.enabled
-            ? (store.hasASRKey ? "转写：已开启（已存密钥）" : "转写：已开启（未填密钥）")
-            : "转写：已关闭"
+            ? (store.hasASRKey ? "转写 已开启" : "转写 未填密钥")
+            : "转写 已关闭"
         let namingPart = store.settings.naming.enabled
-            ? (store.hasNamingKey ? "智能命名：已开启（已存密钥）" : "智能命名：已开启（未填密钥）")
-            : "智能命名：已关闭"
+            ? (store.hasNamingKey ? "命名 已开启" : "命名 未填密钥")
+            : "命名 已关闭"
         return "\(asrPart) · \(namingPart)"
     }
 
     private var permissionsCard: some View {
         let axGranted = store.hotkeyStatus == .listening || SystemPermissionHelper.isAccessibilityGranted
         return settingsCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("辅助功能权限")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("用于全局组合键、Fn 快捷键及点击剪贴板卡片直接粘贴")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("辅助功能权限")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text("全局快捷键与直接粘贴需要")
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchTheme.textSecondary)
+                }
+                Spacer()
+                if axGranted {
+                    permissionStatusBadge(granted: true, label: "已开启")
+                } else {
+                    Button("打开系统设置") {
+                        openAccessibilityPermissionSettings()
                     }
-                    Spacer()
-                    if axGranted {
-                        permissionStatusBadge(granted: true, label: "已开启")
-                    } else {
-                        Button("打开系统设置") {
-                            openAccessibilityPermissionSettings()
-                        }
-                        .buttonStyle(NotchPillButtonStyle(prominent: false))
-                    }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
                 }
             }
         }
@@ -289,13 +265,8 @@ public struct SettingsWorkspaceView: View {
         return settingsCard {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("麦克风权限")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Text("用于本地收音与双音源人声录制")
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
+                    Text("麦克风权限")
+                        .font(.system(size: 12.5, weight: .semibold))
                     Spacer()
                     if micState == .granted {
                         permissionStatusBadge(granted: true, label: "已开启")
@@ -318,7 +289,7 @@ public struct SettingsWorkspaceView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("系统音频录制权限")
                             .font(.system(size: 12.5, weight: .semibold))
-                        Text("仅采集电脑播放声音以实现双音源防降音，可在「仅系统音频录制」中勾选 NotchPanel")
+                        Text("录制电脑播放声音需要")
                             .font(.system(size: 11))
                             .foregroundStyle(NotchTheme.textSecondary)
                     }
@@ -356,16 +327,11 @@ public struct SettingsWorkspaceView: View {
         store.collapseWorkspace()
     }
 
-    private func sectionTitle(_ title: String, subtitle: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.system(size: 14.5, weight: .semibold))
-                .foregroundStyle(NotchTheme.textPrimary)
-            Text(subtitle)
-                .font(.system(size: 11))
-                .foregroundStyle(NotchTheme.textSecondary)
-        }
-        .padding(.bottom, 2)
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 14.5, weight: .semibold))
+            .foregroundStyle(NotchTheme.textPrimary)
+            .padding(.bottom, 2)
     }
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {

@@ -46,9 +46,7 @@ public struct ClipboardWorkspaceView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 24, weight: .light))
                         .foregroundStyle(NotchTheme.textTertiary)
-                    Text(store.settings.clipboard.autoPasteOnSelect
-                        ? "复制文本或图片后会自动出现在这里，点击卡片直接粘贴"
-                        : "复制文本或图片后会自动出现在这里，点击卡片复制到剪贴板")
+                    Text("暂无剪贴板记录")
                         .font(.system(size: 12))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }

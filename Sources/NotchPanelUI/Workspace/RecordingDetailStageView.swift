@@ -23,9 +23,7 @@ struct RecordingDetailStageView: View {
             Image(systemName: "waveform")
                 .font(.system(size: 24, weight: .light))
                 .foregroundStyle(NotchTheme.textTertiary)
-            Text(store.recordings.isEmpty
-                ? "还没有录音记录，点击左侧「开始录音」或按快捷键后台录制"
-                : "选择左侧一条录音查看转写与回放")
+            Text(store.recordings.isEmpty ? "点击左侧开始录音" : "选择一条录音查看")
                 .font(.system(size: 12))
                 .foregroundStyle(NotchTheme.textSecondary)
         }
@@ -127,12 +125,12 @@ struct RecordingDetailStageView: View {
 
     private var liveTranscriptEmptyHint: String {
         if !store.settings.asr.enabled {
-            return "已关闭实时转写，停止后将保存本地 M4A 音频。"
+            return "实时转写已关闭"
         }
         if !store.hasASRKey {
-            return "未配置百炼 API Key，当前仅录制本地 M4A 音频，可在「设置 → 录音与音频」中配置密钥。"
+            return "未配置转写密钥，仅保存本地音频"
         }
-        return "正在监听语音，文字将在此实时出现..."
+        return "正在转写..."
     }
 
     private func selectedRecordingStage(_ item: RecordingItem) -> some View {
@@ -207,7 +205,7 @@ struct RecordingDetailStageView: View {
             .obsidianCard(cornerRadius: 9)
 
             ScrollView(.vertical, showsIndicators: false) {
-                Text(item.transcript.isEmpty ? "本条录音暂无转写正文" : item.transcript)
+                Text(item.transcript.isEmpty ? "暂无转写内容" : item.transcript)
                     .font(.system(size: 13))
                     .lineSpacing(6)
                     .foregroundStyle(item.transcript.isEmpty ? NotchTheme.textTertiary : NotchTheme.textPrimary.opacity(0.90))

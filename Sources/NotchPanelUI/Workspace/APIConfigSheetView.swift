@@ -66,14 +66,9 @@ public struct APIConfigSheetView: View {
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("语音转写与智能命名 API")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textPrimary)
-                Text("两项服务独立开关，未开启时不会发起任何外部网络请求")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchTheme.textSecondary)
-            }
+            Text("语音转写与智能命名 API")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(NotchTheme.textPrimary)
             Spacer()
             Button {
                 onClose()
@@ -91,16 +86,12 @@ public struct APIConfigSheetView: View {
 
     private var asrSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(
-                title: "通义百炼实时转写",
-                subtitle: "录音过程中流式输出文字",
-                isOn: $asrConfig.enabled
-            )
+            sectionHeader(title: "通义百炼实时转写", isOn: $asrConfig.enabled)
 
             VStack(alignment: .leading, spacing: 9) {
                 labeledField(
                     label: "服务区域",
-                    hint: "需与百炼控制台所属地域一致",
+                    hint: nil,
                     badge: nil,
                     isOptional: false
                 ) {
@@ -117,14 +108,14 @@ public struct APIConfigSheetView: View {
                 labeledField(
                     label: "DashScope API Key",
                     hint: nil,
-                    badge: store.hasASRKey ? "已存 Keychain" : nil,
+                    badge: store.hasASRKey ? "已保存" : nil,
                     isOptional: false,
                     linkTitle: "管理百炼 API Key ↗",
                     onOpenLink: { openURL(asrConsoleURL) }
                 ) {
                     HStack(spacing: 7) {
                         ObsidianAPISecretField(
-                            emptyPlaceholder: "输入 sk- 开头的百炼密钥",
+                            emptyPlaceholder: "输入 sk- 开头的密钥",
                             text: $asrKeyInput,
                             hasSavedSecret: store.hasASRKey,
                             disabled: !asrConfig.enabled
@@ -141,7 +132,7 @@ public struct APIConfigSheetView: View {
 
                 labeledField(label: "工作空间 ID", hint: nil, badge: nil, isOptional: true) {
                     ObsidianAPITextField(
-                        placeholder: "仅企业或子空间账号需要填写",
+                        placeholder: "选填",
                         text: $asrConfig.workspaceID,
                         disabled: !asrConfig.enabled
                     )
@@ -160,11 +151,7 @@ public struct APIConfigSheetView: View {
 
     private var namingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(
-                title: "智能命名与分组模型",
-                subtitle: "兼容 OpenAI Chat Completions 协议",
-                isOn: $namingConfig.enabled
-            )
+            sectionHeader(title: "智能命名与总结模型", isOn: $namingConfig.enabled)
 
             VStack(alignment: .leading, spacing: 9) {
                 labeledField(label: "接口 Base URL", hint: nil, badge: nil, isOptional: false) {
@@ -186,14 +173,14 @@ public struct APIConfigSheetView: View {
                 labeledField(
                     label: "模型 API Key",
                     hint: nil,
-                    badge: store.hasNamingKey ? "已存 Keychain" : nil,
+                    badge: store.hasNamingKey ? "已保存" : nil,
                     isOptional: false,
                     linkTitle: namingConsoleLink.title,
                     onOpenLink: { openURL(namingConsoleLink.url) }
                 ) {
                     HStack(spacing: 7) {
                         ObsidianAPISecretField(
-                            emptyPlaceholder: "输入模型服务 API Key",
+                            emptyPlaceholder: "输入模型 API Key",
                             text: $namingKeyInput,
                             hasSavedSecret: store.hasNamingKey,
                             disabled: !namingConfig.enabled
@@ -236,7 +223,7 @@ public struct APIConfigSheetView: View {
                     Image(systemName: "key.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(NotchTheme.contextNormal.opacity(0.88))
-                    Text("密钥仅存入系统 Keychain，不写入本地配置文件")
+                    Text("密钥存于系统 Keychain")
                         .font(.system(size: 11))
                         .foregroundStyle(NotchTheme.textSecondary)
                         .lineLimit(1)
@@ -266,17 +253,11 @@ public struct APIConfigSheetView: View {
         }
     }
 
-    private func sectionHeader(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+    private func sectionHeader(title: String, isOn: Binding<Bool>) -> some View {
         HStack(alignment: .center, spacing: 6) {
-            VStack(alignment: .leading, spacing: 1.5) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textPrimary)
-                Text(subtitle)
-                    .font(.system(size: 10))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                    .lineLimit(1)
-            }
+            Text(title)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(NotchTheme.textPrimary)
 
             Spacer(minLength: 4)
 

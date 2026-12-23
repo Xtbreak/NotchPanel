@@ -47,7 +47,6 @@ public struct RecordingSummarySheetView: View {
     private var isBuiltInModified: Bool {
         guard let original = builtInOriginal else { return false }
         return original.name != selectedPreset.name
-            || original.summary != selectedPreset.summary
             || original.systemPrompt != selectedPreset.systemPrompt
     }
 
@@ -84,15 +83,13 @@ public struct RecordingSummarySheetView: View {
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("总结录音到笔记")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textPrimary)
-                Text("来源：\(recording.title) · 共 \(recording.transcript.count) 字")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchTheme.textSecondary)
-                    .lineLimit(1)
-            }
+            Text("总结录音到笔记")
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(NotchTheme.textPrimary)
+            Text(recording.title)
+                .font(.system(size: 11))
+                .foregroundStyle(NotchTheme.textTertiary)
+                .lineLimit(1)
             Spacer()
             Button {
                 if !isGenerating {
@@ -155,23 +152,10 @@ public struct RecordingSummarySheetView: View {
         let selected = preset.id == selectedID
         let hovered = hoveredPresetID == preset.id
         return HStack(spacing: 6) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(preset.name.isEmpty ? "未命名样式" : preset.name)
-                        .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                        .lineLimit(1)
-                    if !preset.isBuiltIn {
-                        Text("自定义")
-                            .font(.system(size: 9))
-                            .foregroundStyle(NotchTheme.textTertiary)
-                    }
-                }
-                Text(preset.summary.isEmpty ? "自定义总结提示词" : preset.summary)
-                    .font(.system(size: 10))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                    .lineLimit(1)
-            }
+            Text(preset.name.isEmpty ? "未命名样式" : preset.name)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                .lineLimit(1)
             Spacer(minLength: 2)
             if !preset.isBuiltIn && presets.count > 1 && hovered && !isGenerating {
                 Button {
@@ -180,14 +164,14 @@ public struct RecordingSummarySheetView: View {
                     Image(systemName: "trash")
                         .font(.system(size: 10))
                         .foregroundStyle(NotchTheme.criticalCoral.opacity(0.85))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 18, height: 18)
                 }
                 .buttonStyle(.plain)
-                .help("删除自定义样式")
+                .help("删除样式")
             }
         }
-        .padding(.horizontal, 8.5)
-        .padding(.vertical, 6.5)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7.5)
         .background(
             selected ? NotchTheme.surfaceSelected : (hovered ? Color.white.opacity(0.04) : Color.clear),
             in: RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -211,45 +195,25 @@ public struct RecordingSummarySheetView: View {
     private var presetEditorPane: some View {
         let idx = selectedIndex
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 3.5) {
-                    Text("样式名称")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textSecondary)
-                    ObsidianAPITextField(
-                        placeholder: "例如：周会纪要",
-                        text: Binding(
-                            get: { presets[idx].name },
-                            set: { presets[idx].name = $0 }
-                        ),
-                        disabled: isGenerating
-                    )
-                }
-                .frame(width: 152)
-
-                VStack(alignment: .leading, spacing: 3.5) {
-                    Text("适用场景说明")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textSecondary)
-                    ObsidianAPITextField(
-                        placeholder: "一句话说明这个样式的输出侧重",
-                        text: Binding(
-                            get: { presets[idx].summary },
-                            set: { presets[idx].summary = $0 }
-                        ),
-                        disabled: isGenerating
-                    )
-                }
+            VStack(alignment: .leading, spacing: 3.5) {
+                Text("样式名称")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(NotchTheme.textSecondary)
+                ObsidianAPITextField(
+                    placeholder: "例如：周会纪要",
+                    text: Binding(
+                        get: { presets[idx].name },
+                        set: { presets[idx].name = $0 }
+                    ),
+                    disabled: isGenerating
+                )
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text("提示词内容")
+                    Text("提示词")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(NotchTheme.textSecondary)
-                    Text("可直接修改，生成时自动保存")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
                     Spacer()
                     if isBuiltInModified {
                         Button("恢复默认") {
@@ -317,7 +281,7 @@ public struct RecordingSummarySheetView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 10))
                         .foregroundStyle(NotchTheme.contextNormal.opacity(0.88))
-                    Text("模型 \(store.settings.naming.model) · 生成后自动写入「笔记」并跳转查看")
+                    Text("模型：\(store.settings.naming.model)")
                         .font(.system(size: 11))
                         .foregroundStyle(NotchTheme.textSecondary)
                         .lineLimit(1)

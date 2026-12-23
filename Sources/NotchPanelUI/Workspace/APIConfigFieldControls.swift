@@ -48,7 +48,7 @@ struct ObsidianAPISecretField: View {
 
     private var activePrompt: String {
         if showSavedMask { return "" }
-        return hasSavedSecret ? "输入新密钥以替换，留空保留原密钥" : emptyPlaceholder
+        return hasSavedSecret ? "输入新密钥，留空保持不变" : emptyPlaceholder
     }
 
     var body: some View {

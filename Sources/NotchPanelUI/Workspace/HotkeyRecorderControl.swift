@@ -5,7 +5,7 @@ import SwiftUI
 /// 原生快捷键录制控件：黑曜石玻璃卡片风格，支持组合键录制、可选 Fn 单击 / 双击、录入内清除
 public struct HotkeyRecorderControl: View {
     public let title: String
-    public let subtitle: String
+    public let subtitle: String?
     public let binding: HotkeyBinding?
     public let allowFnModes: Bool
     public let status: HotkeyListenerStatus?
@@ -17,7 +17,7 @@ public struct HotkeyRecorderControl: View {
 
     public init(
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         binding: HotkeyBinding?,
         allowFnModes: Bool,
         status: HotkeyListenerStatus? = nil,
@@ -40,9 +40,11 @@ public struct HotkeyRecorderControl: View {
                     Text(title)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundStyle(NotchTheme.textSecondary)
+                    }
                 }
 
                 Spacer()

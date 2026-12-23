@@ -166,7 +166,7 @@ public struct RecordingsWorkspaceView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 3) {
                 if store.recordings.isEmpty {
-                    Text("按录音快捷键或点击上方按钮开始录制")
+                    Text("暂无录音")
                         .font(.system(size: 11.5))
                         .foregroundStyle(NotchTheme.textTertiary)
                         .padding(16)
@@ -196,7 +196,7 @@ public struct RecordingsWorkspaceView: View {
         stopPlayback()
         let url = store.services.recordingStore.audioFileURL(for: item.relativeAudioPath)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            store.showNotice(store.services.isMockMode ? "Mock 模式无真实音频文件，接入后端 B3 后可直接回放" : "音频文件不存在")
+            store.showNotice("音频文件不可用")
             return
         }
         do {

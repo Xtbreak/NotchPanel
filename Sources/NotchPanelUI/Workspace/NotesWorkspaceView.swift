@@ -178,7 +178,7 @@ public struct NotesWorkspaceView: View {
                 Image(systemName: "doc.text")
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(NotchTheme.textTertiary)
-                Text("选择或新建一篇纯原生 Markdown 笔记")
+                Text("选择或新建笔记")
                     .font(.system(size: 12))
                     .foregroundStyle(NotchTheme.textSecondary)
                 Button("新建笔记") { store.createNote() }

@@ -48,23 +48,17 @@ public struct NotchHoverPopoverView: View {
             }
 
             if !isAIMonitorEnabled {
-                Text("AI 监控已关闭 · 点击刘海打开工作台")
+                Text("AI 监控已关闭")
                     .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else if snapshot.sessions.isEmpty {
-                Text("暂无活跃 AI 会话 · 点击刘海打开工作台")
+                Text("暂无活跃会话")
                     .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else {
-                HStack {
-                    Text("AI 活跃会话")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textSecondary)
-                    Spacer()
-                    Text("左条: 额度 · 右条: 上下文")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.textTertiary)
-                }
+                Text("AI 活跃会话")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(NotchTheme.textSecondary)
 
                 VStack(spacing: 6) {
                     ForEach(snapshot.sessions) { session in
