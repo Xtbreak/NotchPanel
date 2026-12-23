@@ -225,6 +225,79 @@ public struct AudioSettings: Codable, Sendable, Equatable {
     }
 }
 
+public struct SummaryPromptPreset: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public var name: String
+    public var summary: String
+    public var systemPrompt: String
+    public var isBuiltIn: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        name: String,
+        summary: String,
+        systemPrompt: String,
+        isBuiltIn: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.summary = summary
+        self.systemPrompt = systemPrompt
+        self.isBuiltIn = isBuiltIn
+    }
+
+    public static let builtInDefaults: [SummaryPromptPreset] = [
+        SummaryPromptPreset(
+            id: "meeting-minutes",
+            name: "会议纪要",
+            summary: "提炼背景、核心议题、结论决策与待办跟进",
+            systemPrompt: """
+            请将下面这段录音转写整理为清晰专业的中文 Markdown 会议纪要，去除口语废话与重复表达：
+            1. 开头用一级标题（# 标题）拟定精炼准确的主题标题；
+            2. 分节输出：## 核心结论、## 讨论要点、## 行动项（使用列表列出事项、负责人与时间点，未提及的标明待确认）；
+            3. 忠实于原意，不编造录音中未出现的信息。
+            """,
+            isBuiltIn: true
+        ),
+        SummaryPromptPreset(
+            id: "structured-notes",
+            name: "结构化要点",
+            summary: "按主题层次提炼观点、论据与待解问题",
+            systemPrompt: """
+            请将下面这段录音转写整理为结构化的中文 Markdown 笔记：
+            1. 第一行使用一级标题（# 标题）概括主题；
+            2. 按逻辑主题拆分为 2-4 个二级标题（##），每节用简明要点提炼核心观点、关键事实或数据；
+            3. 如有未决疑问或风险，在末尾增加 ## 待进一步确认。
+            """,
+            isBuiltIn: true
+        ),
+        SummaryPromptPreset(
+            id: "action-checklist",
+            name: "行动清单",
+            summary: "聚焦可执行任务、优先级与推进节奏",
+            systemPrompt: """
+            请从下面这段录音转写中提取所有可落地的行动项，输出为中文 Markdown 任务清单：
+            1. 第一行使用一级标题（# 标题）说明任务主题；
+            2. 使用 ## 立即跟进 与 ## 后续安排 分组，条目采用 `- [ ] 事项说明` 格式；
+            3. 如存在依赖或截止要求，在对应条目后简要注明。
+            """,
+            isBuiltIn: true
+        ),
+        SummaryPromptPreset(
+            id: "executive-brief",
+            name: "精简摘要",
+            summary: "三五句话快速回顾核心结论与下一步",
+            systemPrompt: """
+            请将下面这段录音转写压缩为一份高密度的中文 Markdown 精简摘要：
+            1. 第一行使用一级标题（# 标题）点明主旨；
+            2. 用一段 3-5 句的导语概括核心背景与结论；
+            3. 用 ## 关键要点 列出不超过 4 条最核心的信息。
+            """,
+            isBuiltIn: true
+        ),
+    ]
+}
+
 public enum SecretAccount: String, Codable, Sendable, Equatable {
     case asrAPIKey = "notchpanel.asr.apiKey"
     case namingAPIKey = "notchpanel.naming.apiKey"
@@ -239,6 +312,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var naming: NamingAPIConfig
     public var agentMonitor: AgentMonitorSettings
     public var clipboard: ClipboardSettings
+    public var summaryPresets: [SummaryPromptPreset]
+    public var selectedSummaryPresetID: String
     public var dataDirectoryPath: String
 
     public init(
@@ -250,6 +325,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         naming: NamingAPIConfig = NamingAPIConfig(),
         agentMonitor: AgentMonitorSettings = AgentMonitorSettings(),
         clipboard: ClipboardSettings = ClipboardSettings(),
+        summaryPresets: [SummaryPromptPreset] = SummaryPromptPreset.builtInDefaults,
+        selectedSummaryPresetID: String = SummaryPromptPreset.builtInDefaults[0].id,
         dataDirectoryPath: String = AppSettings.defaultDataDirectoryPath
     ) {
         self.defaultTab = defaultTab
@@ -260,7 +337,27 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.naming = naming
         self.agentMonitor = agentMonitor
         self.clipboard = clipboard
+        self.summaryPresets = summaryPresets.isEmpty ? SummaryPromptPreset.builtInDefaults : summaryPresets
+        self.selectedSummaryPresetID = selectedSummaryPresetID
         self.dataDirectoryPath = dataDirectoryPath
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.defaultTab = try c.decodeIfPresent(WorkspaceTab.self, forKey: .defaultTab) ?? .todo
+        self.summonShortcut = try c.decodeIfPresent(HotkeyBinding.self, forKey: .summonShortcut)
+        self.recordingShortcut = try c.decodeIfPresent(HotkeyBinding.self, forKey: .recordingShortcut)
+        self.audio = try c.decodeIfPresent(AudioSettings.self, forKey: .audio) ?? AudioSettings()
+        self.asr = try c.decodeIfPresent(ASRConfig.self, forKey: .asr) ?? ASRConfig()
+        self.naming = try c.decodeIfPresent(NamingAPIConfig.self, forKey: .naming) ?? NamingAPIConfig()
+        self.agentMonitor = try c.decodeIfPresent(AgentMonitorSettings.self, forKey: .agentMonitor) ?? AgentMonitorSettings()
+        self.clipboard = try c.decodeIfPresent(ClipboardSettings.self, forKey: .clipboard) ?? ClipboardSettings()
+        let loadedPresets = try c.decodeIfPresent([SummaryPromptPreset].self, forKey: .summaryPresets) ?? []
+        self.summaryPresets = loadedPresets.isEmpty ? SummaryPromptPreset.builtInDefaults : loadedPresets
+        self.selectedSummaryPresetID = try c.decodeIfPresent(String.self, forKey: .selectedSummaryPresetID)
+            ?? self.summaryPresets[0].id
+        self.dataDirectoryPath = try c.decodeIfPresent(String.self, forKey: .dataDirectoryPath)
+            ?? AppSettings.defaultDataDirectoryPath
     }
 
     public static var defaultDataDirectoryPath: String {

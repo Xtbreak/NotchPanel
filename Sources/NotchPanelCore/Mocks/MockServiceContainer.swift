@@ -193,6 +193,26 @@ public actor MockCloudAIService: CloudAIServiceProtocol {
         )
     }
 
+    public func summarizeRecordingToNote(
+        transcript: String,
+        recordingTitle: String,
+        prompt: SummaryPromptPreset,
+        config: NamingAPIConfig
+    ) async throws -> RecordingSummaryResult {
+        try? await Task.sleep(for: .milliseconds(450))
+        let excerpt = String(transcript.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        let title = "\(recordingTitle) · \(prompt.name)"
+        let body = """
+        # \(title)
+
+        ## 核心要点
+
+        - 摘要模板：**\(prompt.name)**
+        - 原始摘录：\(excerpt.isEmpty ? "暂无转写正文" : excerpt)
+        """
+        return RecordingSummaryResult(title: title, groupName: prompt.name, markdownBody: body)
+    }
+
     public func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult {
         guard config.enabled else { return .failure(.disabled) }
         try? await Task.sleep(for: .milliseconds(350))

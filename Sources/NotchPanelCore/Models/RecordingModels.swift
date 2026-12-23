@@ -165,6 +165,18 @@ public struct SmartMetadataResult: Codable, Sendable, Equatable {
     }
 }
 
+public struct RecordingSummaryResult: Codable, Sendable, Equatable {
+    public let title: String
+    public let groupName: String
+    public let markdownBody: String
+
+    public init(title: String, groupName: String, markdownBody: String) {
+        self.title = title
+        self.groupName = groupName
+        self.markdownBody = markdownBody
+    }
+}
+
 public enum APIConnectionErrorCode: String, Codable, Sendable, Equatable {
     case auth
     case quota

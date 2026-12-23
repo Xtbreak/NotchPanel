@@ -58,6 +58,12 @@ public protocol AudioRecordingServiceProtocol: Sendable {
 public protocol CloudAIServiceProtocol: Sendable {
     func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>, config: ASRConfig) -> AsyncStream<ASREvent>
     func generateSmartMetadata(text: String, kind: SmartMetadataKind, config: NamingAPIConfig) async throws -> SmartMetadataResult
+    func summarizeRecordingToNote(
+        transcript: String,
+        recordingTitle: String,
+        prompt: SummaryPromptPreset,
+        config: NamingAPIConfig
+    ) async throws -> RecordingSummaryResult
     func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult
     func testNamingConnection(overrideKey: String?, config: NamingAPIConfig) async -> APIConnectionTestResult
 }
