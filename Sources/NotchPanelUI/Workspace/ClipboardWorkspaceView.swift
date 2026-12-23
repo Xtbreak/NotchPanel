@@ -120,18 +120,19 @@ public struct ClipboardWorkspaceView: View {
             HStack(spacing: 2) {
                 ForEach(ClipboardFilter.allCases) { f in
                     let active = filterKind == f
-                    Button(f.rawValue) {
+                    let chipShape = RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    Button {
                         filterKind = f
+                    } label: {
+                        Text(f.rawValue)
+                            .font(.system(size: 11, weight: active ? .semibold : .regular))
+                            .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(active ? NotchTheme.surfaceSelected : Color.clear, in: chipShape)
+                            .contentShape(chipShape)
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: active ? .semibold : .regular))
-                    .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(
-                        active ? NotchTheme.surfaceSelected : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    )
                 }
             }
             .padding(2.5)
@@ -173,11 +174,6 @@ public struct ClipboardWorkspaceView: View {
                 .font(.system(size: 11))
                 .monospacedDigit()
                 .foregroundStyle(NotchTheme.textTertiary)
-
-            Button("清空") {
-                store.clearUnpinnedClipboard()
-            }
-            .buttonStyle(NotchPillButtonStyle(prominent: false))
         }
     }
 }

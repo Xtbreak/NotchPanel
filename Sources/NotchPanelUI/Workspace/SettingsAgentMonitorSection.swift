@@ -60,7 +60,7 @@ struct SettingsAgentMonitorSection: View {
             card {
                 VStack(alignment: .leading, spacing: 9) {
                     HStack {
-                        Text("额度监控来源与连接检测")
+                        Text("监控来源")
                             .font(.system(size: 12.5, weight: .semibold))
                         Spacer()
                         Button {
@@ -145,21 +145,6 @@ struct SettingsAgentMonitorSection: View {
                         } else {
                             singleRingPickerRow(monitor: monitor)
                         }
-                    } else if let only = enabledQuota.first {
-                        Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-                        HStack {
-                            Text("当前单环")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(NotchTheme.textSecondary)
-                            Spacer()
-                            Text(only.displayName)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(NotchTheme.textPrimary)
-                        }
-                    } else {
-                        Text("至少开启一个来源后将在刘海左侧显示额度环")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(NotchTheme.textTertiary)
                     }
                 }
                 .disabled(!monitor.enabled)
@@ -244,47 +229,58 @@ struct SettingsAgentMonitorSection: View {
     @ViewBuilder
     private func ringVisualLegend(slots: [AgentQuotaBarSlot]) -> some View {
         HStack(spacing: 8) {
-            // 同心额度环微缩预览（有色弧代表剩余额度）
-            ZStack {
-                if slots.count == 1, let single = slots.first {
-                    miniRing(remainingPercent: single.remainingPercent, diameter: 12, lineWidth: 2.4)
-                } else if slots.count >= 2 {
-                    miniRing(remainingPercent: slots[0].remainingPercent, diameter: 15, lineWidth: 2.0)
-                    miniRing(remainingPercent: slots[1].remainingPercent, diameter: 9.2, lineWidth: 1.9)
+            // 同心额度环微缩预览（单环点击可直接预览 2 秒闪烁）
+            Button {
+                if let first = slots.first {
+                    store.triggerTestBarBlink(for: first.source)
                 }
-                Circle()
-                    .fill(NotchTheme.recordingAmber.opacity(0.75))
-                    .frame(width: 3.6, height: 3.6)
-            }
-            .frame(width: 20, height: 20)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
-            )
-
-            ForEach(slots) { slot in
-                let label = "\(slot.position.shortLabel)：\(slot.source.displayName)"
-                let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
-                Button {
-                    store.triggerTestBarBlink(for: slot.source)
-                } label: {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(dotColor)
-                            .frame(width: 5.5, height: 5.5)
-                        Text(label)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(NotchTheme.textPrimary)
+            } label: {
+                ZStack {
+                    if slots.count == 1, let single = slots.first {
+                        miniRing(remainingPercent: single.remainingPercent, diameter: 12, lineWidth: 2.4)
+                    } else if slots.count >= 2 {
+                        miniRing(remainingPercent: slots[0].remainingPercent, diameter: 15, lineWidth: 2.0)
+                        miniRing(remainingPercent: slots[1].remainingPercent, diameter: 9.2, lineWidth: 1.9)
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.05), in: Capsule())
-                    .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
-                    .contentShape(Capsule())
+                    Circle()
+                        .fill(NotchTheme.recordingAmber.opacity(0.75))
+                        .frame(width: 3.6, height: 3.6)
                 }
-                .buttonStyle(.plain)
-                .help("点击预览\(label) 2 秒闪烁")
+                .frame(width: 20, height: 20)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .help("点击预览 2 秒闪烁")
+
+            if slots.count > 1 {
+                ForEach(slots) { slot in
+                    let label = "\(slot.position.shortLabel)：\(slot.source.displayName)"
+                    let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
+                    Button {
+                        store.triggerTestBarBlink(for: slot.source)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(dotColor)
+                                .frame(width: 5.5, height: 5.5)
+                            Text(label)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(NotchTheme.textPrimary)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.05), in: Capsule())
+                        .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("点击预览\(label) 2 秒闪烁")
+                }
             }
         }
     }
@@ -381,7 +377,7 @@ struct SettingsAgentMonitorSection: View {
         ]
 
         return HStack {
-            Text("单环来源")
+            Text("显示来源")
                 .font(.system(size: 12, weight: .medium))
             Spacer()
             NotchDropdownPicker(

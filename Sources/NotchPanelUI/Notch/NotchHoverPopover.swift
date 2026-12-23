@@ -110,7 +110,7 @@ public struct NotchHoverPopoverView: View {
                 HStack(spacing: 6) {
                     ringSlotGlyph(slot: slot, color: tierColor)
 
-                    Text("\(slot.position.shortLabel)：\(slot.source.displayName)")
+                    Text(barSlots.count > 1 ? "\(slot.position.shortLabel)：\(slot.source.displayName)" : slot.source.displayName)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
@@ -166,7 +166,9 @@ public struct NotchHoverPopoverView: View {
     @ViewBuilder
     private func sourceStatusCard(_ status: AgentSourceConnectionStatus) -> some View {
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
-        let ringTag = barSlots.first(where: { $0.source == status.source })?.position.shortLabel
+        let ringTag: String? = barSlots.count > 1
+            ? barSlots.first(where: { $0.source == status.source })?.position.shortLabel
+            : nil
         let remainingPercent = status.latestQuotaPercent.map { max(0, min(100, 100 - $0)) }
         let tier = remainingPercent.map { AgentQuotaTier.from(remainingPercent: $0) }
         let displaySummary: String = {

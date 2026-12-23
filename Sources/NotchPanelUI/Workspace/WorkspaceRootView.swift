@@ -134,38 +134,10 @@ public struct WorkspaceRootView: View {
 
     private var unifiedNotchHeader: some View {
         HStack(spacing: 0) {
-            // 刘海左侧：紧凑 Tab 导航 + 平滑滑动胶囊
+            // 刘海左侧：主业务 Tab 导航
             HStack(spacing: 2) {
-                ForEach(WorkspaceTab.allCases) { tab in
-                    let isSelected = store.selectedTab == tab
-                    Button {
-                        if reduceMotion {
-                            store.selectedTab = tab
-                        } else {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                                store.selectedTab = tab
-                            }
-                        }
-                    } label: {
-                        Text(tab.title)
-                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                            .padding(.horizontal, 9.5)
-                            .padding(.vertical, 5)
-                            .background {
-                                if isSelected {
-                                    Capsule(style: .continuous)
-                                        .fill(NotchTheme.surfaceGraphite)
-                                        .overlay(
-                                            Capsule(style: .continuous)
-                                                .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
-                                        )
-                                        .matchedGeometryEffect(id: "activeTabPill", in: tabNamespace)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
+                ForEach(WorkspaceTab.defaultLandingCandidates) { tab in
+                    tabButton(tab)
                 }
             }
             .padding(.leading, 12)
@@ -176,8 +148,13 @@ public struct WorkspaceRootView: View {
                 .frame(width: centerNotchReserveWidth, height: headerHeight)
                 .allowsHitTesting(false)
 
-            // 刘海右侧：精简录音态 / AI 额度与上下文微胶囊 / 调试入口 / 收起按钮
+            // 刘海右侧：紧贴刘海的 AI 额度胶囊 + 右侧录音态 / 设置 / 调试 / 收起
             HStack(spacing: 7) {
+                if store.settings.agentMonitor.enabled && !store.quotaBarSlots.isEmpty {
+                    aiMicroCapsule
+                        .padding(.leading, 8)
+                }
+
                 Spacer(minLength: 4)
 
                 if store.isRecording {
@@ -206,9 +183,7 @@ public struct WorkspaceRootView: View {
                     .help("切换到录音页")
                 }
 
-                if store.settings.agentMonitor.enabled && !store.quotaBarSlots.isEmpty {
-                    aiMicroCapsule
-                }
+                tabButton(.settings)
 
                 if store.services.isMockMode {
                     Button {
@@ -245,8 +220,43 @@ public struct WorkspaceRootView: View {
                 .help("收起面板 (Esc)")
             }
             .padding(.trailing, 12)
-            .frame(width: rightWingWidth, alignment: .trailing)
+            .frame(width: rightWingWidth, alignment: .leading)
         }
+    }
+
+    @ViewBuilder
+    private func tabButton(_ tab: WorkspaceTab) -> some View {
+        let isSelected = store.selectedTab == tab
+        Button {
+            if reduceMotion {
+                store.selectedTab = tab
+            } else {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                    store.selectedTab = tab
+                }
+            }
+        } label: {
+            Text(tab.title)
+                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 9.5)
+                .padding(.vertical, 5)
+                .background {
+                    if isSelected {
+                        Capsule(style: .continuous)
+                            .fill(NotchTheme.surfaceGraphite)
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
+                            )
+                            .matchedGeometryEffect(id: "activeTabPill", in: tabNamespace)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var aiMicroCapsule: some View {
@@ -267,7 +277,7 @@ public struct WorkspaceRootView: View {
                     return NotchTheme.textTertiary.opacity(0.6)
                 }()
 
-                HStack(spacing: 3.5) {
+                HStack(spacing: 4) {
                     Circle()
                         .fill(dotColor)
                         .frame(width: 4.5, height: 4.5)
@@ -278,26 +288,28 @@ public struct WorkspaceRootView: View {
                             .foregroundStyle(NotchTheme.textTertiary)
                     }
 
-                    Text(slot.source.shortTag)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                    Text(slot.source.displayName)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(NotchTheme.textSecondary)
+                        .lineLimit(1)
 
                     Text(remaining.map { "\(Int($0.rounded()))%" } ?? "—")
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(remaining == nil ? NotchTheme.textTertiary : NotchTheme.textSecondary)
+                        .foregroundStyle(remaining == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
                 }
-                .help(quotaSlotTooltip(slot))
+                .fixedSize(horizontal: true, vertical: false)
+                .help(quotaSlotTooltip(slot, isDual: slots.count > 1))
             }
         }
-        .padding(.horizontal, 8.5)
+        .padding(.horizontal, 9)
         .padding(.vertical, 4)
         .background(NotchTheme.surfaceGraphite.opacity(0.85), in: Capsule())
         .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
     }
 
-    private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot) -> String {
-        let prefix = "\(slot.position.shortLabel) · "
+    private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot, isDual: Bool) -> String {
+        let prefix = isDual ? "\(slot.position.shortLabel) · " : ""
         if let remaining = slot.remainingPercent {
             let label = slot.quotaLabel ?? "额度"
             let tier = AgentQuotaTier.from(remainingPercent: remaining).displayLabel
