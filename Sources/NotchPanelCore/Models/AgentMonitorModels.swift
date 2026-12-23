@@ -84,12 +84,14 @@ public struct AgentSourceConnectionStatus: Identifiable, Codable, Sendable, Equa
 }
 
 public enum AgentQuotaTier: String, Codable, Sendable, Equatable {
+    case full
     case sufficient
     case moderate
     case low
 
     public var displayLabel: String {
         switch self {
+        case .full: return "充裕"
         case .sufficient: return "充足"
         case .moderate: return "一般"
         case .low: return "不足"
@@ -100,7 +102,8 @@ public enum AgentQuotaTier: String, Codable, Sendable, Equatable {
         let clamped = min(max(remainingPercent, 0), 100)
         if clamped < 20 { return .low }
         if clamped < 50 { return .moderate }
-        return .sufficient
+        if clamped < 75 { return .sufficient }
+        return .full
     }
 
     public static func from(usedPercent: Double) -> AgentQuotaTier {

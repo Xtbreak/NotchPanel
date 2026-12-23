@@ -50,6 +50,7 @@ public enum NotchTheme {
     public static let warningAmber = Color(red: 0.92, green: 0.67, blue: 0.28)
     public static let criticalCoral = Color(red: 0.92, green: 0.39, blue: 0.43)
     public static let completionPulse = Color(red: 0.74, green: 0.94, blue: 1.0)
+    public static let quotaFull = Color(red: 0.28, green: 0.66, blue: 1.0)
     public static let quotaSufficient = Color(red: 0.24, green: 0.82, blue: 0.54)
     public static let quotaModerate = Color(red: 0.96, green: 0.72, blue: 0.24)
     public static let quotaLow = Color(red: 0.95, green: 0.36, blue: 0.40)
@@ -66,6 +67,7 @@ public enum NotchTheme {
 
     public static func quotaTierColor(for tier: AgentQuotaTier) -> Color {
         switch tier {
+        case .full: return quotaFull
         case .sufficient: return quotaSufficient
         case .moderate: return quotaModerate
         case .low: return quotaLow

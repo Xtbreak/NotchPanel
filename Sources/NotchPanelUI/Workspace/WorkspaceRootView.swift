@@ -143,10 +143,28 @@ public struct WorkspaceRootView: View {
             .padding(.leading, 12)
             .frame(width: leftWingWidth, alignment: .leading)
 
-            // 物理刘海 + 22pt 常驻指示区精确留白
-            Color.clear
-                .frame(width: centerNotchReserveWidth, height: headerHeight)
-                .allowsHitTesting(false)
+            // 物理刘海 + 22pt 常驻指示区精确留白 + 展开态开口 U 型刘海细描边（避开顶部 y=0，底缘留 2pt 清晰可见）
+            ZStack(alignment: .top) {
+                Color.clear
+                    .frame(width: centerNotchReserveWidth, height: headerHeight)
+
+                OpenTopPanelBorderShape(bottomRadius: 11)
+                    .stroke(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color.white.opacity(0.0), location: 0.0),
+                                .init(color: Color.white.opacity(0.11), location: 0.22),
+                                .init(color: Color.white.opacity(0.18), location: 1.0),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.85
+                    )
+                    .frame(width: centerNotchReserveWidth, height: min(headerHeight, geometry.notchHeight + 2))
+            }
+            .frame(width: centerNotchReserveWidth, height: headerHeight)
+            .allowsHitTesting(false)
 
             // 刘海右侧：紧贴刘海的 AI 额度胶囊 + 右侧录音态 / 设置 / 调试 / 收起
             HStack(spacing: 7) {
@@ -277,10 +295,10 @@ public struct WorkspaceRootView: View {
                     return NotchTheme.textTertiary.opacity(0.6)
                 }()
 
-                HStack(spacing: 4) {
+                HStack(spacing: 4.5) {
                     Circle()
-                        .fill(dotColor)
-                        .frame(width: 4.5, height: 4.5)
+                        .stroke(dotColor, lineWidth: 1.7)
+                        .frame(width: 7, height: 7)
 
                     if slots.count > 1 {
                         Text(slot.position.compactTag)

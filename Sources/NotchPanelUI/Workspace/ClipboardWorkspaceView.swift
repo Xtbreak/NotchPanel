@@ -161,13 +161,6 @@ public struct ClipboardWorkspaceView: View {
                 .controlSize(.mini)
                 .tint(NotchTheme.contextNormal)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(NotchTheme.surfaceGraphite.opacity(0.75), in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                    .strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6)
-            )
             .help("开启：点击卡片自动粘贴到原应用；关闭：点击仅复制到剪贴板")
 
             Text("\(store.clipboardItems.count)/\(store.settings.clipboard.maxItems)")

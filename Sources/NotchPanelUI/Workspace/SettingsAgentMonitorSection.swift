@@ -155,7 +155,8 @@ struct SettingsAgentMonitorSection: View {
 
     private var tierLegendRow: some View {
         HStack(spacing: 12) {
-            tierChip(label: "充足 ≥50%", color: NotchTheme.quotaSufficient)
+            tierChip(label: "充裕 ≥75%", color: NotchTheme.quotaFull)
+            tierChip(label: "充足 50–74%", color: NotchTheme.quotaSufficient)
             tierChip(label: "一般 20–49%", color: NotchTheme.quotaModerate)
             tierChip(label: "不足 <20%", color: NotchTheme.quotaLow)
             Spacer()
@@ -163,10 +164,10 @@ struct SettingsAgentMonitorSection: View {
     }
 
     private func tierChip(label: String, color: Color) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 5) {
             Circle()
-                .fill(color)
-                .frame(width: 5.5, height: 5.5)
+                .stroke(color, lineWidth: 1.9)
+                .frame(width: 8, height: 8)
             Text(label)
                 .font(.system(size: 10.5))
                 .foregroundStyle(NotchTheme.textTertiary)
@@ -288,22 +289,9 @@ struct SettingsAgentMonitorSection: View {
     @ViewBuilder
     private func miniRing(remainingPercent: Double?, diameter: CGFloat, lineWidth: CGFloat) -> some View {
         let color = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? Color.white.opacity(0.36)
-        let progress: CGFloat = {
-            guard let remainingPercent else { return 0.14 }
-            if remainingPercent <= 0.5 { return 0 }
-            return CGFloat(max(0.08, min(1.0, remainingPercent / 100.0)))
-        }()
-        ZStack {
-            Circle()
-                .stroke(Color.white.opacity(0.20), lineWidth: lineWidth)
-            if progress > 0 {
-                Circle()
-                    .trim(from: 1 - progress, to: 1)
-                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-        }
-        .frame(width: diameter, height: diameter)
+        Circle()
+            .stroke(color, lineWidth: lineWidth)
+            .frame(width: diameter, height: diameter)
     }
 
     private func dualRingAssignmentRow(monitor: AgentMonitorSettings) -> some View {

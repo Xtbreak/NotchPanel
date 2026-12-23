@@ -33,75 +33,20 @@ public struct HotkeyRecorderControl: View {
         self.onRequestPermission = onRequestPermission
     }
 
+    private var isFnBinding: Bool {
+        binding == .fnSingle || binding == .fnDouble
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 7) {
                     Text(title)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(NotchTheme.textSecondary)
-                    }
-                }
-
-                Spacer()
-
-                if isRecordingCombo {
-                    HStack(spacing: 6) {
-                        Text("按下组合键...")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(NotchTheme.recordingAmber)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(NotchTheme.recordingAmber.opacity(0.14), in: Capsule())
-
-                        if binding != nil {
-                            Button("清除") {
-                                stopCapturing()
-                                onUpdate(nil)
-                            }
-                            .buttonStyle(NotchPillButtonStyle(prominent: false))
-                        }
-
-                        Button("取消") {
-                            stopCapturing()
-                        }
-                        .buttonStyle(NotchPillButtonStyle(prominent: false))
-                    }
-                } else {
-                    HStack(spacing: 6) {
-                        Text(binding?.displayLabel ?? "未设置")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(binding == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4.5)
-                            .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6)
-                            )
-
-                        Button(binding == nil ? "录制" : "重新录制") {
-                            startCapturing()
-                        }
-                        .buttonStyle(NotchPillButtonStyle(prominent: false))
-                    }
-                }
-            }
-
-            if allowFnModes {
-                HStack(spacing: 6) {
-                    fnChip("Fn 单击", target: .fnSingle)
-                    fnChip("Fn 双击", target: .fnDouble)
-
-                    Spacer()
 
                     if let status {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             Circle()
                                 .fill(statusColor(status))
                                 .frame(width: 5.5, height: 5.5)
@@ -117,6 +62,64 @@ public struct HotkeyRecorderControl: View {
                         }
                     }
                 }
+
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchTheme.textSecondary)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if isRecordingCombo {
+                HStack(spacing: 6) {
+                    Text("按下组合键...")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(NotchTheme.recordingAmber)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(NotchTheme.recordingAmber.opacity(0.14), in: Capsule())
+
+                    if binding != nil {
+                        Button("清除") {
+                            stopCapturing()
+                            onUpdate(nil)
+                        }
+                        .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    }
+
+                    Button("取消") {
+                        stopCapturing()
+                    }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                }
+            } else {
+                HStack(spacing: 6) {
+                    if allowFnModes {
+                        fnChip("Fn 单击", target: .fnSingle)
+                        fnChip("Fn 双击", target: .fnDouble)
+                    }
+
+                    if !allowFnModes || !isFnBinding {
+                        Text(binding?.displayLabel ?? "未设置")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(binding == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4.5)
+                            .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6)
+                            )
+                    }
+
+                    Button(binding == nil ? "录制" : "重新录制") {
+                        startCapturing()
+                    }
+                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                }
             }
         }
         .padding(11)
@@ -126,19 +129,22 @@ public struct HotkeyRecorderControl: View {
 
     private func fnChip(_ label: String, target: HotkeyBinding) -> some View {
         let selected = binding == target
-        return Button(label) {
+        return Button {
             stopCapturing()
             onUpdate(target)
+        } label: {
+            Text(label)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.black.opacity(0.88) : NotchTheme.textSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    selected ? NotchTheme.quotaFull : Color.white.opacity(0.055),
+                    in: Capsule()
+                )
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .font(.system(size: 11, weight: selected ? .semibold : .regular))
-        .foregroundStyle(selected ? Color.black.opacity(0.88) : NotchTheme.textSecondary)
-        .padding(.horizontal, 9)
-        .padding(.vertical, 3.5)
-        .background(
-            selected ? NotchTheme.quotaNormal : Color.white.opacity(0.055),
-            in: Capsule()
-        )
     }
 
     private func statusColor(_ status: HotkeyListenerStatus) -> Color {

@@ -22,7 +22,8 @@ public struct NotchBarView: View {
     @ViewState private var recordingDotScale: CGFloat = 1.0
     @ViewState private var recordingDotGlow: Double = 0
     @ViewState private var recordingFlashTask: Task<Void, Never>?
-    @ViewState private var blinkIntensities: [AgentSource: Double] = [:]
+    @ViewState private var notifyingSources: Set<AgentSource> = []
+    @ViewState private var blinkBrightness: [AgentSource: Double] = [:]
     @ViewState private var blinkTasks: [AgentSource: Task<Void, Never>] = [:]
 
     public init(
@@ -143,9 +144,8 @@ public struct NotchBarView: View {
 
     @ViewBuilder
     private func quotaRing(slot: AgentQuotaBarSlot, pathDiameter: CGFloat, lineWidth: CGFloat) -> some View {
-        let blink = blinkIntensities[slot.source] ?? 0
-        let isBlinking = blink > 0.001
-        let isBrightPeak = isBlinking && blink > 0.35
+        let isNotifying = notifyingSources.contains(slot.source)
+        let brightness = blinkBrightness[slot.source] ?? 1.0
         let remaining = slot.remainingPercent
         let isExhausted = (remaining ?? 1) <= 0.5 && remaining != nil
 
@@ -156,18 +156,18 @@ public struct NotchBarView: View {
             return Color.white.opacity(0.36)
         }()
 
-        // 有色圆弧代表剩余用量（100% 满环，随消耗递减，底轨代表已用部分）
+        // 有色圆弧代表剩余用量（100% 满环，从右侧顺时针消耗，剩余保留在左侧）
         let normalProgress: CGFloat = {
             guard let remaining else { return 0.12 }
             if remaining <= 0.5 { return 0 }
             return max(0.06, min(1.0, CGFloat(remaining / 100.0)))
         }()
 
-        let ringProgress: CGFloat = isBrightPeak ? 1.0 : normalProgress
-        let strokeColor: Color = isBrightPeak ? Color.white : tierColor
-        let ringOpacity: Double = isBlinking ? (0.18 + 0.82 * blink) : 1.0
-        let glowColor: Color = remaining == nil ? NotchTheme.completionPulse : tierColor
-        let trackColor: Color = isExhausted
+        let ringProgress: CGFloat = isNotifying ? 1.0 : normalProgress
+        let strokeColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
+        let ringOpacity: Double = isNotifying ? (0.16 + 0.84 * brightness) : 1.0
+        let glowColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
+        let trackColor: Color = isExhausted && !isNotifying
             ? NotchTheme.quotaLow.opacity(0.32)
             : Color.white.opacity(remaining == nil ? 0.14 : 0.18)
 
@@ -183,15 +183,15 @@ public struct NotchBarView: View {
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.24), value: normalProgress)
+                    .animation(.easeInOut(duration: 0.24), value: ringProgress)
             }
         }
         .frame(width: pathDiameter, height: pathDiameter)
         .opacity(ringOpacity)
         .overlay {
-            if isBrightPeak {
+            if isNotifying && brightness > 0.55 {
                 Circle()
-                    .stroke(glowColor.opacity(0.85 * blink), lineWidth: lineWidth + 1.0)
+                    .stroke(glowColor.opacity(0.85 * brightness), lineWidth: lineWidth + 1.0)
                     .frame(width: pathDiameter, height: pathDiameter)
                     .blur(radius: 2.0)
                     .allowsHitTesting(false)
@@ -287,7 +287,7 @@ public struct NotchBarView: View {
         }
     }
 
-    /// 对应来源环持续 2 秒清晰闪烁（外环 / 内环互不干扰）
+    /// 对应来源环消息通知：平滑拉满至 100% 满环 → 满环清晰闪烁约 2 秒 → 平滑收回原剩余弧度
     private func triggerCorrespondingBlink(for source: AgentSource) {
         let targetSource: AgentSource
         if activeSlots.contains(where: { $0.source == source }) {
@@ -304,40 +304,38 @@ public struct NotchBarView: View {
                 blinkTasks.removeValue(forKey: targetSource)
             }
 
-            if reduceMotion {
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    blinkIntensities[targetSource] = 1.0
-                }
-                try? await Task.sleep(for: .milliseconds(1700))
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.15)) {
-                    blinkIntensities[targetSource] = 0
-                }
-                return
+            // 1. 拉满至 100% 满环
+            blinkBrightness[targetSource] = 1.0
+            withAnimation(.easeOut(duration: 0.22)) {
+                notifyingSources.insert(targetSource)
             }
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
 
-            // 5 次高对比明暗闪烁 + 柔和收尾，总时长约 2.0 秒
-            for cycle in 0..<5 {
-                guard !Task.isCancelled else { return }
-                withAnimation(.easeOut(duration: 0.08)) {
-                    blinkIntensities[targetSource] = 1.0
-                }
-                try? await Task.sleep(for: .milliseconds(210))
-                guard !Task.isCancelled else { return }
-                if cycle < 4 {
+            if reduceMotion {
+                try? await Task.sleep(for: .milliseconds(1550))
+            } else {
+                // 2. 满环保持 100% 状态清晰闪烁 4 次
+                for cycle in 0..<4 {
+                    guard !Task.isCancelled else { return }
                     withAnimation(.easeIn(duration: 0.08)) {
-                        blinkIntensities[targetSource] = 0.08
+                        blinkBrightness[targetSource] = 0.14
                     }
                     try? await Task.sleep(for: .milliseconds(180))
-                } else {
-                    withAnimation(.easeOut(duration: 0.23)) {
-                        blinkIntensities[targetSource] = 0
+                    guard !Task.isCancelled else { return }
+
+                    withAnimation(.easeOut(duration: 0.08)) {
+                        blinkBrightness[targetSource] = 1.0
                     }
-                    try? await Task.sleep(for: .milliseconds(230))
+                    try? await Task.sleep(for: .milliseconds(cycle < 3 ? 200 : 220))
                 }
             }
-            if !Task.isCancelled {
-                blinkIntensities[targetSource] = 0
+
+            guard !Task.isCancelled else { return }
+            // 3. 平滑收回至原本剩余额度弧度与颜色
+            withAnimation(.easeInOut(duration: 0.28)) {
+                notifyingSources.remove(targetSource)
+                blinkBrightness[targetSource] = 1.0
             }
         }
     }
