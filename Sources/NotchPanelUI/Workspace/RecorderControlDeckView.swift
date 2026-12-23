@@ -1,8 +1,8 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 参考 TO-DO Panel 录音卡片的纯原生三键控制舱与实时声波丝带动画：
-/// - 顶部状态呼吸灯 + 等宽计时，底部固定三枚圆形玻璃控制键（录 / 停 / 完），切换零位移
+/// 参考 TO-DO Panel 录音卡片的纯原生双键控制舱与实时声波丝带动画：
+/// - 待机仅展示主录音圆键；开录后红圆点平滑形变为红方块（停止并保存），右侧滑出暂停/继续键，切换零位移
 /// - 录音期间由纯 SwiftUI Canvas 绘制五层流光声波丝带，闲置态完全卸载 TimelineView 保持 0% CPU
 struct RecorderControlDeckView: View {
     @Bindable var store: AppStore
@@ -128,70 +128,98 @@ struct RecorderControlDeckView: View {
     }
 
     private var controlsRow: some View {
-        HStack(spacing: 8) {
-            // 1. 录音主圆键（带音量联动红晕与呼吸环）
+        HStack(spacing: 10) {
+            // 1. 主圆键：待机为红圆点（开始录音），开录后平滑形变为圆角红方块（停止并保存）
             Button {
-                if !store.isRecording {
+                if store.isRecording {
+                    Task { await store.stopRecording() }
+                } else {
                     Task { await store.startRecording() }
-                } else if store.isRecordingPaused {
-                    Task { await store.toggleRecordingPause() }
                 }
             } label: {
                 ZStack {
                     if isActivelyRecording && !reduceMotion {
                         Circle()
-                            .stroke(NotchTheme.recordingCrimson.opacity(dotPulsing ? 0.05 : 0.42), lineWidth: 1.2)
-                            .frame(width: dotPulsing ? 26 : 16, height: dotPulsing ? 26 : 16)
+                            .stroke(
+                                NotchTheme.recordingCrimson.opacity(dotPulsing ? 0.05 : 0.40),
+                                lineWidth: 1.2
+                            )
+                            .frame(width: dotPulsing ? 28 : 17, height: dotPulsing ? 28 : 17)
                     }
-                    Circle()
-                        .fill(NotchTheme.recordingCrimson)
-                        .frame(width: 10, height: 10)
-                        .scaleEffect(isActivelyRecording ? (0.94 + smoothedLevel * 0.18) : 1.0)
-                        .shadow(
-                            color: store.isRecording
-                                ? NotchTheme.recordingCrimson.opacity(store.isRecordingPaused ? 0.35 : (0.65 + smoothedLevel * 0.3))
-                                : .clear,
-                            radius: store.isRecording ? (7 + smoothedLevel * 10) : 0
-                        )
+
+                    RoundedRectangle(
+                        cornerRadius: store.isRecording ? 2.5 : 6,
+                        style: .continuous
+                    )
+                    .fill(NotchTheme.recordingCrimson)
+                    .frame(
+                        width: store.isRecording ? 10 : 12,
+                        height: store.isRecording ? 10 : 12
+                    )
+                    .scaleEffect(isActivelyRecording ? (0.96 + smoothedLevel * 0.14) : 1.0)
+                    .shadow(
+                        color: store.isRecording
+                            ? NotchTheme.recordingCrimson.opacity(
+                                store.isRecordingPaused ? 0.32 : (0.58 + smoothedLevel * 0.30)
+                            )
+                            : .clear,
+                        radius: store.isRecording ? (7 + smoothedLevel * 9) : 0
+                    )
+                    .animation(
+                        reduceMotion ? .easeInOut(duration: 0.16) : .spring(response: 0.28, dampingFraction: 0.72),
+                        value: store.isRecording
+                    )
                 }
             }
             .buttonStyle(
                 RecorderGlassCircleButtonStyle(
-                    size: 32,
-                    isEnabled: !store.isSavingRecording && (!store.isRecording || store.isRecordingPaused),
-                    dimWhenDisabled: store.isSavingRecording
+                    size: 34,
+                    isEnabled: !store.isSavingRecording,
+                    accentRing: store.isRecording
                 )
             )
-            .disabled(store.isSavingRecording || (store.isRecording && !store.isRecordingPaused))
-            .help(store.isRecordingPaused ? "继续录音" : "开始录音")
+            .disabled(store.isSavingRecording)
+            .help(store.isRecording ? "停止并保存" : "开始录音")
 
-            // 2. 暂停 / 继续键
-            Button {
-                Task { await store.toggleRecordingPause() }
-            } label: {
-                Image(systemName: store.isRecordingPaused ? "play.fill" : "pause.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(store.isRecordingPaused ? NotchTheme.warningAmber : NotchTheme.textPrimary.opacity(0.9))
-                    .contentTransition(.symbolEffect(.replace))
+            // 2. 暂停 / 继续键：待机隐藏，开录后从主圆键右侧平滑滑出
+            if store.isRecording {
+                Button {
+                    Task { await store.toggleRecordingPause() }
+                } label: {
+                    Image(systemName: store.isRecordingPaused ? "play.fill" : "pause.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(
+                            store.isRecordingPaused
+                                ? NotchTheme.warningAmber
+                                : NotchTheme.textPrimary.opacity(0.92)
+                        )
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .buttonStyle(
+                    RecorderGlassCircleButtonStyle(
+                        size: 30,
+                        isEnabled: !store.isSavingRecording
+                    )
+                )
+                .disabled(store.isSavingRecording)
+                .help(store.isRecordingPaused ? "继续录音" : "暂停录音")
+                .transition(
+                    reduceMotion
+                        ? .opacity
+                        : .asymmetric(
+                            insertion: .offset(x: -14).combined(with: .opacity).combined(with: .scale(scale: 0.82)),
+                            removal: .offset(x: -10).combined(with: .opacity).combined(with: .scale(scale: 0.86))
+                        )
+                )
             }
-            .buttonStyle(RecorderGlassCircleButtonStyle(size: 29, isEnabled: store.isRecording))
-            .disabled(!store.isRecording)
-            .help(store.isRecordingPaused ? "继续录音" : "暂停录音")
-
-            // 3. 停止并保存键
-            Button {
-                Task { await store.stopRecording() }
-            } label: {
-                RoundedRectangle(cornerRadius: 2.2, style: .continuous)
-                    .fill(store.isRecording ? NotchTheme.textPrimary.opacity(0.92) : NotchTheme.textSecondary)
-                    .frame(width: 9, height: 9)
-            }
-            .buttonStyle(RecorderGlassCircleButtonStyle(size: 29, isEnabled: store.isRecording))
-            .disabled(!store.isRecording)
-            .help("停止并保存")
 
             Spacer()
         }
+        .frame(height: 34)
+        .animation(
+            reduceMotion ? .easeInOut(duration: 0.18) : .spring(response: 0.30, dampingFraction: 0.78),
+            value: store.isRecording
+        )
     }
 
     private func syncDotPulse(_ active: Bool) {
@@ -242,7 +270,7 @@ struct RecorderControlDeckView: View {
 private struct RecorderGlassCircleButtonStyle: ButtonStyle {
     let size: CGFloat
     let isEnabled: Bool
-    var dimWhenDisabled: Bool = true
+    var accentRing: Bool = false
     @ViewState private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -263,16 +291,18 @@ private struct RecorderGlassCircleButtonStyle: ButtonStyle {
                 Circle()
                     .strokeBorder(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.16), Color.white.opacity(0.05)],
+                            colors: accentRing
+                                ? [NotchTheme.recordingCrimson.opacity(0.34), Color.white.opacity(0.06)]
+                                : [Color.white.opacity(0.16), Color.white.opacity(0.05)],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: 0.7
+                        lineWidth: 0.75
                     )
             )
             .shadow(color: Color.black.opacity(0.28), radius: 7, x: 0, y: 3)
             .scaleEffect(configuration.isPressed && isEnabled ? 0.88 : 1.0)
-            .opacity(isEnabled || !dimWhenDisabled ? 1.0 : 0.30)
+            .opacity(isEnabled ? 1.0 : 0.30)
             .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
             .animation(.easeOut(duration: 0.14), value: isHovered)
             .onHover { isHovered = $0 }
