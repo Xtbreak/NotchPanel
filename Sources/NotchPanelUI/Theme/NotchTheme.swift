@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 
@@ -226,7 +227,65 @@ public struct ObsidianCardModifier: ViewModifier {
     }
 }
 
+/// 在非激活悬浮面板（`.nonactivatingPanel`）下同步原生文本光标，避免系统跳过未激活应用的 cursorRect。
+@MainActor
+public final class InputCursorCoordinator {
+    public static let shared = InputCursorCoordinator()
+    private var iBeamCount = 0
+
+    public var hasActiveIBeam: Bool { iBeamCount > 0 }
+
+    public func enterIBeam() {
+        iBeamCount += 1
+        NSCursor.iBeam.set()
+    }
+
+    public func leaveIBeam() {
+        iBeamCount = max(0, iBeamCount - 1)
+        if iBeamCount == 0 {
+            NSCursor.arrow.set()
+        }
+    }
+
+    public func reset() {
+        iBeamCount = 0
+        NSCursor.arrow.set()
+    }
+}
+
+private struct IBeamCursorModifier: ViewModifier {
+    let enabled: Bool
+    @ViewState private var isHolding = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering in
+                updateHold(hovering && enabled)
+            }
+            .onChange(of: enabled) { _, newValue in
+                if !newValue { updateHold(false) }
+            }
+            .onDisappear {
+                updateHold(false)
+            }
+    }
+
+    private func updateHold(_ shouldHold: Bool) {
+        guard shouldHold != isHolding else { return }
+        isHolding = shouldHold
+        if shouldHold {
+            InputCursorCoordinator.shared.enterIBeam()
+        } else {
+            InputCursorCoordinator.shared.leaveIBeam()
+        }
+    }
+}
+
 extension View {
+    public func iBeamCursor(enabled: Bool = true) -> some View {
+        modifier(IBeamCursorModifier(enabled: enabled))
+    }
+
     public func obsidianCard(
         cornerRadius: CGFloat = NotchTheme.cardCornerRadius,
         isHovered: Bool = false,

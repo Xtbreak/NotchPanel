@@ -71,6 +71,7 @@ public struct NotesWorkspaceView: View {
                         .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isSearchFocused), lineWidth: 0.65)
                 )
                 .onHover { isSearchHovered = $0 }
+                .iBeamCursor()
 
                 Button {
                     searchQuery = ""

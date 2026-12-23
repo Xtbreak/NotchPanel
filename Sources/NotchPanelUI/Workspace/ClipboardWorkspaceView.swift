@@ -117,6 +117,7 @@ public struct ClipboardWorkspaceView: View {
                     .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isSearchFocused), lineWidth: 0.65)
             )
             .onHover { isSearchHovered = $0 }
+            .iBeamCursor()
 
             HStack(spacing: 2) {
                 ForEach(ClipboardFilter.allCases) { f in

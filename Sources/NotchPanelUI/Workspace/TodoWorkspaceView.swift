@@ -251,6 +251,7 @@ private struct TodoQuadrantCard: View {
                 .foregroundStyle(NotchTheme.textPrimary)
                 .focused($isInputFocused)
                 .onSubmit { submitNewItem() }
+                .iBeamCursor()
 
                 if showElevatedInputChrome {
                     Button {

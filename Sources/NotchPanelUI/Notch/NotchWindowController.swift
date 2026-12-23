@@ -2,12 +2,48 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// 无焦点悬浮面板基类：点击不抢占前台应用焦点，允许键盘输入时由子类按需开启
+/// 无焦点悬浮面板基类：点击不抢占前台应用焦点，允许键盘输入时由子类按需开启，并补齐非激活窗内的标准编辑快捷键。
 final class NonActivatingPanel: NSPanel {
     var allowsKeyWindow: Bool = false
 
     override var canBecomeKey: Bool { allowsKeyWindow }
     override var canBecomeMain: Bool { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handleStandardEditingKeyEquivalent(event) {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func handleStandardEditingKeyEquivalent(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              let chars = event.charactersIgnoringModifiers?.lowercased() else {
+            return false
+        }
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let selector: Selector?
+        if flags == .command {
+            switch chars {
+            case "v": selector = #selector(NSText.paste(_:))
+            case "c": selector = #selector(NSText.copy(_:))
+            case "x": selector = #selector(NSText.cut(_:))
+            case "a": selector = #selector(NSText.selectAll(_:))
+            case "z": selector = Selector(("undo:"))
+            default: selector = nil
+            }
+        } else if flags == [.command, .shift], chars == "z" {
+            selector = Selector(("redo:"))
+        } else {
+            selector = nil
+        }
+
+        guard let selector else { return false }
+        if let responder = firstResponder, responder.tryToPerform(selector, with: self) {
+            return true
+        }
+        return NSApp.sendAction(selector, to: nil, from: self)
+    }
 }
 
 /// 负责常驻刘海条、悬停状态气泡、待办提醒浮窗三个无焦点 AppKit 窗口。

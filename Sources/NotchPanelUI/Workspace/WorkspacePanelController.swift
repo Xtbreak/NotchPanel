@@ -6,6 +6,8 @@ import SwiftUI
 
 /// 顶部锚定的根容器视图：保证整个工作台（毛玻璃背景 + 顶栏 + 四象限卡片）作为单一刚体图层统一缩放
 private final class TopAnchoredAnimationView: NSView {
+    private var cursorTrackingArea: NSTrackingArea?
+
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -14,6 +16,50 @@ private final class TopAnchoredAnimationView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area = cursorTrackingArea {
+            removeTrackingArea(area)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        cursorTrackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        let point = convert(event.locationInWindow, from: nil)
+        if InputCursorCoordinator.shared.hasActiveIBeam || isTextInput(at: point) {
+            NSCursor.iBeam.set()
+        } else {
+            NSCursor.arrow.set()
+        }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        InputCursorCoordinator.shared.reset()
+    }
+
+    private func isTextInput(at point: NSPoint) -> Bool {
+        var current = hitTest(point)
+        while let view = current {
+            if let textView = view as? NSTextView, textView.isEditable || textView.isSelectable {
+                return true
+            }
+            if let textField = view as? NSTextField, textField.isEditable && textField.isEnabled {
+                return true
+            }
+            current = view.superview
+        }
+        return false
     }
 
     override func layout() {
@@ -90,6 +136,7 @@ public final class WorkspacePanelController {
             defer: false
         )
         window.allowsKeyWindow = true
+        window.acceptsMouseMovedEvents = true
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
@@ -223,7 +270,8 @@ public final class WorkspacePanelController {
         removeDismissMonitors()
         guard let panel, let animContainer = animationContainer else { return }
 
-        // 收起瞬间立刻释放键盘焦点，确保快捷键/直接粘贴不会误落回悬浮面板
+        // 收起瞬间立刻释放键盘焦点与文本光标，确保快捷键/直接粘贴不会误落回悬浮面板
+        InputCursorCoordinator.shared.reset()
         panel.makeFirstResponder(nil)
         panel.allowsKeyWindow = false
         panel.resignKey()

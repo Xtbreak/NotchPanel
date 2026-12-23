@@ -367,6 +367,7 @@ public struct APIConfigSheetView: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(Color.white.opacity(disabled ? 0.04 : 0.08), lineWidth: 0.7)
             )
+            .iBeamCursor(enabled: !disabled)
             .disabled(disabled)
     }
 
