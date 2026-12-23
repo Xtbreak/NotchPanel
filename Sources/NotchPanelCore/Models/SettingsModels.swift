@@ -155,14 +155,20 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
     public var claudeEnabled: Bool
     public var antigravityEnabled: Bool
     public var barDisplayPreference: AgentBarDisplayPreference
+    public var showDualBars: Bool
+    public var leftBarSource: AgentSource
+    public var rightBarSource: AgentSource
 
     public init(
         enabled: Bool = true,
         hoverPopoverEnabled: Bool = true,
         codexEnabled: Bool = true,
         claudeEnabled: Bool = true,
-        antigravityEnabled: Bool = true,
-        barDisplayPreference: AgentBarDisplayPreference = .autoLatest
+        antigravityEnabled: Bool = false,
+        barDisplayPreference: AgentBarDisplayPreference = .autoLatest,
+        showDualBars: Bool = true,
+        leftBarSource: AgentSource = .codex,
+        rightBarSource: AgentSource = .claude
     ) {
         self.enabled = enabled
         self.hoverPopoverEnabled = hoverPopoverEnabled
@@ -170,6 +176,16 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         self.claudeEnabled = claudeEnabled
         self.antigravityEnabled = antigravityEnabled
         self.barDisplayPreference = barDisplayPreference
+        self.showDualBars = showDualBars
+        let resolvedLeft = leftBarSource.supportsLocalQuota ? leftBarSource : .codex
+        let resolvedRight: AgentSource = {
+            if rightBarSource.supportsLocalQuota && rightBarSource != resolvedLeft {
+                return rightBarSource
+            }
+            return resolvedLeft == .codex ? .claude : .codex
+        }()
+        self.leftBarSource = resolvedLeft
+        self.rightBarSource = resolvedRight
     }
 
     public init(from decoder: Decoder) throws {
@@ -178,8 +194,23 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         self.hoverPopoverEnabled = try c.decodeIfPresent(Bool.self, forKey: .hoverPopoverEnabled) ?? true
         self.codexEnabled = try c.decodeIfPresent(Bool.self, forKey: .codexEnabled) ?? true
         self.claudeEnabled = try c.decodeIfPresent(Bool.self, forKey: .claudeEnabled) ?? true
-        self.antigravityEnabled = try c.decodeIfPresent(Bool.self, forKey: .antigravityEnabled) ?? true
+        self.antigravityEnabled = try c.decodeIfPresent(Bool.self, forKey: .antigravityEnabled) ?? false
         self.barDisplayPreference = try c.decodeIfPresent(AgentBarDisplayPreference.self, forKey: .barDisplayPreference) ?? .autoLatest
+        self.showDualBars = try c.decodeIfPresent(Bool.self, forKey: .showDualBars) ?? true
+        let decodedLeft = try c.decodeIfPresent(AgentSource.self, forKey: .leftBarSource) ?? .codex
+        let decodedRight = try c.decodeIfPresent(AgentSource.self, forKey: .rightBarSource) ?? .claude
+        self.leftBarSource = decodedLeft.supportsLocalQuota ? decodedLeft : .codex
+        self.rightBarSource = (decodedRight.supportsLocalQuota && decodedRight != self.leftBarSource)
+            ? decodedRight
+            : (self.leftBarSource == .codex ? .claude : .codex)
+    }
+
+    public var enabledQuotaSources: [AgentSource] {
+        guard enabled else { return [] }
+        var sources: [AgentSource] = []
+        if codexEnabled { sources.append(.codex) }
+        if claudeEnabled { sources.append(.claude) }
+        return sources
     }
 
     public func isSourceEnabled(_ source: AgentSource) -> Bool {

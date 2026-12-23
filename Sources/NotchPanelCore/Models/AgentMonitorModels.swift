@@ -22,6 +22,102 @@ public enum AgentSource: String, CaseIterable, Identifiable, Codable, Sendable, 
         case .antigravity: return "AGY"
         }
     }
+
+    public static let quotaSupportedSources: [AgentSource] = [.codex, .claude]
+
+    public var supportsLocalQuota: Bool {
+        self == .codex || self == .claude
+    }
+}
+
+public enum AgentConnectionState: String, Codable, Sendable, Equatable {
+    case disabled
+    case connected
+    case waitingQuota
+    case waitingSession
+    case missingData
+
+    public var displayLabel: String {
+        switch self {
+        case .disabled: return "未启用"
+        case .connected: return "已连接"
+        case .waitingQuota: return "待同步额度"
+        case .waitingSession: return "已就绪"
+        case .missingData: return "未检测到"
+        }
+    }
+}
+
+public struct AgentSourceConnectionStatus: Identifiable, Codable, Sendable, Equatable {
+    public var id: String { source.rawValue }
+    public let source: AgentSource
+    public let state: AgentConnectionState
+    public let summary: String
+    public let activeSessionCount: Int
+    public let latestQuotaPercent: Double?
+    public let latestQuotaLabel: String?
+    public let lastUpdatedAt: Date?
+    public let statuslineListening: Bool
+    public let statuslineConfigured: Bool
+
+    public init(
+        source: AgentSource,
+        state: AgentConnectionState,
+        summary: String,
+        activeSessionCount: Int = 0,
+        latestQuotaPercent: Double? = nil,
+        latestQuotaLabel: String? = nil,
+        lastUpdatedAt: Date? = nil,
+        statuslineListening: Bool = false,
+        statuslineConfigured: Bool = false
+    ) {
+        self.source = source
+        self.state = state
+        self.summary = summary
+        self.activeSessionCount = activeSessionCount
+        self.latestQuotaPercent = latestQuotaPercent.map { min(max($0, 0), 100) }
+        self.latestQuotaLabel = latestQuotaLabel
+        self.lastUpdatedAt = lastUpdatedAt
+        self.statuslineListening = statuslineListening
+        self.statuslineConfigured = statuslineConfigured
+    }
+}
+
+public enum AgentBarSlotPosition: String, Codable, Sendable, Equatable {
+    case single
+    case left
+    case right
+
+    public var shortLabel: String {
+        switch self {
+        case .single: return "竖条"
+        case .left: return "左"
+        case .right: return "右"
+        }
+    }
+}
+
+public struct AgentQuotaBarSlot: Identifiable, Sendable, Equatable {
+    public var id: String { "\(position.rawValue)-\(source.rawValue)" }
+    public let position: AgentBarSlotPosition
+    public let source: AgentSource
+    public let usedPercent: Double?
+    public let quotaLabel: String?
+    public let connectionState: AgentConnectionState
+
+    public init(
+        position: AgentBarSlotPosition,
+        source: AgentSource,
+        usedPercent: Double?,
+        quotaLabel: String?,
+        connectionState: AgentConnectionState
+    ) {
+        self.position = position
+        self.source = source
+        self.usedPercent = usedPercent.map { min(max($0, 0), 100) }
+        self.quotaLabel = quotaLabel
+        self.connectionState = connectionState
+    }
 }
 
 public enum AgentSessionState: String, Codable, Sendable, Equatable {
@@ -113,6 +209,7 @@ public struct AgentSessionSnapshot: Identifiable, Codable, Sendable, Equatable {
 
 public struct AgentMonitorSnapshot: Codable, Sendable, Equatable {
     public let sessions: [AgentSessionSnapshot]
+    public let sourceStatuses: [AgentSourceConnectionStatus]
     public let primarySessionID: String?
     public let displayedQuotaPercent: Double?
     public let displayedQuotaLabel: String?
@@ -121,6 +218,7 @@ public struct AgentMonitorSnapshot: Codable, Sendable, Equatable {
 
     public init(
         sessions: [AgentSessionSnapshot] = [],
+        sourceStatuses: [AgentSourceConnectionStatus] = [],
         primarySessionID: String? = nil,
         displayedQuotaPercent: Double? = nil,
         displayedQuotaLabel: String? = nil,
@@ -128,6 +226,7 @@ public struct AgentMonitorSnapshot: Codable, Sendable, Equatable {
         updatedAt: Date = Date()
     ) {
         self.sessions = sessions
+        self.sourceStatuses = sourceStatuses
         self.primarySessionID = primarySessionID
         self.displayedQuotaPercent = displayedQuotaPercent.map { min(max($0, 0), 100) }
         self.displayedQuotaLabel = displayedQuotaLabel
@@ -136,6 +235,72 @@ public struct AgentMonitorSnapshot: Codable, Sendable, Equatable {
     }
 
     public static let empty = AgentMonitorSnapshot()
+
+    public func status(for source: AgentSource) -> AgentSourceConnectionStatus? {
+        sourceStatuses.first(where: { $0.source == source })
+    }
+
+    public func latestQuota(for source: AgentSource) -> (percent: Double, label: String?)? {
+        if let status = status(for: source), let percent = status.latestQuotaPercent {
+            return (percent, status.latestQuotaLabel)
+        }
+        let matching = sessions
+            .filter { $0.source == source }
+            .sorted { $0.updatedAt > $1.updatedAt }
+        if let quota = matching.compactMap(\.primaryQuota).first {
+            return (quota.usedPercent, quota.kind.displayLabel)
+        }
+        return nil
+    }
+
+    public func resolvedQuotaBarSlots(using settings: AgentMonitorSettings) -> [AgentQuotaBarSlot] {
+        guard settings.enabled else { return [] }
+        let enabled = settings.enabledQuotaSources
+        guard !enabled.isEmpty else { return [] }
+
+        func makeSlot(_ position: AgentBarSlotPosition, _ source: AgentSource) -> AgentQuotaBarSlot {
+            let quota = latestQuota(for: source)
+            let conn = status(for: source)?.state ?? (quota != nil ? .connected : .waitingSession)
+            return AgentQuotaBarSlot(
+                position: position,
+                source: source,
+                usedPercent: quota?.percent,
+                quotaLabel: quota?.label,
+                connectionState: conn
+            )
+        }
+
+        if enabled.count == 1 {
+            return [makeSlot(.single, enabled[0])]
+        }
+
+        if settings.showDualBars {
+            let left = enabled.contains(settings.leftBarSource) ? settings.leftBarSource : enabled[0]
+            let right = (enabled.contains(settings.rightBarSource) && settings.rightBarSource != left)
+                ? settings.rightBarSource
+                : (enabled.first(where: { $0 != left }) ?? enabled[1])
+            return [makeSlot(.left, left), makeSlot(.right, right)]
+        }
+
+        let chosen: AgentSource = {
+            switch settings.barDisplayPreference {
+            case .codex where enabled.contains(.codex):
+                return .codex
+            case .claude where enabled.contains(.claude):
+                return .claude
+            default:
+                let latestWithQuota = sessions
+                    .filter { enabled.contains($0.source) && $0.primaryQuota != nil }
+                    .max(by: { $0.updatedAt < $1.updatedAt })?.source
+                if let latestWithQuota { return latestWithQuota }
+                let latestAny = sessions
+                    .filter { enabled.contains($0.source) }
+                    .max(by: { $0.updatedAt < $1.updatedAt })?.source
+                return latestAny ?? enabled[0]
+            }
+        }()
+        return [makeSlot(.single, chosen)]
+    }
 }
 
 public struct AgentCompletionEvent: Identifiable, Codable, Sendable, Equatable {

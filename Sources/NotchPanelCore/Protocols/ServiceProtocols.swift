@@ -81,6 +81,11 @@ public protocol AgentMonitorServiceProtocol: Sendable {
     func updateSettings(_ settings: AgentMonitorSettings) async
     func start() async
     func stop() async
+    func refreshNow() async
+}
+
+public extension AgentMonitorServiceProtocol {
+    func refreshNow() async {}
 }
 
 public protocol FrontendSimulationDriver: Sendable {
