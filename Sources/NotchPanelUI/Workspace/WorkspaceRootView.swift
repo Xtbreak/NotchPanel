@@ -201,8 +201,6 @@ public struct WorkspaceRootView: View {
                     .help("切换到录音页")
                 }
 
-                tabButton(.settings)
-
                 if store.services.isMockMode {
                     Button {
                         store.isPreviewDrawerOpen = true
@@ -225,17 +223,7 @@ public struct WorkspaceRootView: View {
                     .help("Mock 调试面板")
                 }
 
-                Button {
-                    store.collapseWorkspace()
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textTertiary)
-                        .frame(width: 24, height: 24)
-                        .background(NotchTheme.surfaceGraphite.opacity(0.65), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("收起面板 (Esc)")
+                tabButton(.settings)
             }
             .padding(.trailing, 12)
             .frame(width: rightWingWidth, alignment: .leading)
