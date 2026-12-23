@@ -195,10 +195,23 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
 public struct ClipboardSettings: Codable, Sendable, Equatable {
     public var maxItems: Int
     public var ignoreConcealedPasswords: Bool
+    public var autoPasteOnSelect: Bool
 
-    public init(maxItems: Int = 100, ignoreConcealedPasswords: Bool = true) {
+    public init(
+        maxItems: Int = 100,
+        ignoreConcealedPasswords: Bool = true,
+        autoPasteOnSelect: Bool = true
+    ) {
         self.maxItems = maxItems
         self.ignoreConcealedPasswords = ignoreConcealedPasswords
+        self.autoPasteOnSelect = autoPasteOnSelect
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.maxItems = try c.decodeIfPresent(Int.self, forKey: .maxItems) ?? 100
+        self.ignoreConcealedPasswords = try c.decodeIfPresent(Bool.self, forKey: .ignoreConcealedPasswords) ?? true
+        self.autoPasteOnSelect = try c.decodeIfPresent(Bool.self, forKey: .autoPasteOnSelect) ?? true
     }
 }
 

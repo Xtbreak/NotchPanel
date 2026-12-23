@@ -150,6 +150,26 @@ extension AppStore {
 
     // MARK: - Clipboard
 
+    public func handleClipboardTileSelection(_ item: ClipboardItem) {
+        if settings.clipboard.autoPasteOnSelect {
+            pasteClipboardItem(item)
+        } else {
+            copyClipboardItemOnly(item)
+        }
+    }
+
+    public func copyClipboardItemOnly(_ item: ClipboardItem) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await self.services.clipboardMonitor.pasteItem(item, targetAppPID: nil)
+                self.showNotice(item.kind == .image ? "已复制图片到剪贴板" : "已复制到剪贴板")
+            } catch {
+                self.showNotice("复制失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
     public func pasteClipboardItem(_ item: ClipboardItem) {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         let fallbackPID = NSWorkspace.shared.frontmostApplication.flatMap {

@@ -46,7 +46,9 @@ public struct ClipboardWorkspaceView: View {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 24, weight: .light))
                         .foregroundStyle(NotchTheme.textTertiary)
-                    Text("复制文本或图片后会自动出现在这里，点击卡片直接粘贴")
+                    Text(store.settings.clipboard.autoPasteOnSelect
+                        ? "复制文本或图片后会自动出现在这里，点击卡片直接粘贴"
+                        : "复制文本或图片后会自动出现在这里，点击卡片复制到剪贴板")
                         .font(.system(size: 12))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
@@ -63,9 +65,8 @@ public struct ClipboardWorkspaceView: View {
                                 imageURL: item.imageRelativePath.map {
                                     store.services.clipboardStore.imageFileURL(for: $0)
                                 },
-                                onPaste: { store.pasteClipboardItem(item) },
+                                onSelect: { store.handleClipboardTileSelection(item) },
                                 onPreview: { previewingItem = item },
-                                onCopyOnly: { copyOnly(item) },
                                 onTogglePin: { store.togglePinClipboardItem(id: item.id) },
                                 onDelete: { store.deleteClipboardItem(id: item.id) }
                             )
@@ -82,7 +83,7 @@ public struct ClipboardWorkspaceView: View {
             ClipboardFullPreviewSheet(
                 item: item,
                 imageURL: item.imageRelativePath.map { store.services.clipboardStore.imageFileURL(for: $0) },
-                onCopy: { copyOnly(item) },
+                onCopy: { store.copyClipboardItemOnly(item) },
                 onPaste: {
                     previewingItem = nil
                     store.pasteClipboardItem(item)
@@ -143,6 +144,32 @@ public struct ClipboardWorkspaceView: View {
 
             Spacer()
 
+            HStack(spacing: 6) {
+                Text("直接粘贴")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(store.settings.clipboard.autoPasteOnSelect ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                Toggle("", isOn: Binding(
+                    get: { store.settings.clipboard.autoPasteOnSelect },
+                    set: { enabled in
+                        var next = store.settings
+                        next.clipboard.autoPasteOnSelect = enabled
+                        store.saveSettings(next)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(NotchTheme.contextNormal)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(NotchTheme.surfaceGraphite.opacity(0.75), in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                    .strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6)
+            )
+            .help("开启：点击卡片自动粘贴到原应用；关闭：点击仅复制到剪贴板")
+
             Text("\(store.clipboardItems.count)/\(store.settings.clipboard.maxItems)")
                 .font(.system(size: 11))
                 .monospacedDigit()
@@ -154,30 +181,13 @@ public struct ClipboardWorkspaceView: View {
             .buttonStyle(NotchPillButtonStyle(prominent: false))
         }
     }
-
-    private func copyOnly(_ item: ClipboardItem) {
-        if item.kind == .text, let text = item.textContent {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            store.showNotice("已复制到剪贴板")
-        } else if item.kind == .image,
-                  let path = item.imageRelativePath,
-                  let img = NSImage(contentsOf: store.services.clipboardStore.imageFileURL(for: path)) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([img])
-            store.showNotice("已复制图片到剪贴板")
-        } else {
-            store.showNotice("已复制条目")
-        }
-    }
 }
 
 private struct ClipboardGridTile: View {
     let item: ClipboardItem
     let imageURL: URL?
-    let onPaste: () -> Void
+    let onSelect: () -> Void
     let onPreview: () -> Void
-    let onCopyOnly: () -> Void
     let onTogglePin: () -> Void
     let onDelete: () -> Void
 
@@ -208,7 +218,7 @@ private struct ClipboardGridTile: View {
         }
         .shadow(color: Color.black.opacity(0.24), radius: 5, x: 0, y: 2)
         .contentShape(RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous))
-        .onTapGesture { onPaste() }
+        .onTapGesture { onSelect() }
         .onHover { isHovering = $0 }
         .task(id: imageURL) {
             guard item.kind == .image, let url = imageURL else { return }
@@ -284,7 +294,6 @@ private struct ClipboardGridTile: View {
             if isHovering {
                 tileIconButton("eye", help: "查看完整内容", action: onPreview)
                 tileIconButton(item.isPinned ? "pin.slash" : "pin", tint: item.isPinned ? NotchTheme.warningAmber : nil, help: item.isPinned ? "取消置顶" : "置顶", action: onTogglePin)
-                tileIconButton("doc.on.doc", help: "仅复制", action: onCopyOnly)
                 Spacer()
                 tileIconButton("trash", tint: NotchTheme.criticalCoral, help: "删除", action: onDelete)
             } else {

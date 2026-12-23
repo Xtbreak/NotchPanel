@@ -166,6 +166,30 @@ struct SettingsMonitorAndDataSections: View {
 
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
+                            Text("点击卡片直接粘贴到原应用")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Text("开启后点击卡片自动收起并粘贴；关闭后点击仅复制到剪贴板")
+                                .font(.system(size: 11))
+                                .foregroundStyle(NotchTheme.textSecondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { store.settings.clipboard.autoPasteOnSelect },
+                            set: { val in
+                                var next = store.settings
+                                next.clipboard.autoPasteOnSelect = val
+                                store.saveSettings(next)
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(NotchTheme.contextNormal)
+                    }
+
+                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("跳过密码管理器敏感内容")
                                 .font(.system(size: 12.5, weight: .semibold))
                             Text("自动忽略系统标记的隐私 / 临时剪贴板类型")
