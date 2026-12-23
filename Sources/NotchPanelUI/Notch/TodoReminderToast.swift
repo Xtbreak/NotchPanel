@@ -81,6 +81,7 @@ public struct TodoReminderToastView: View {
 
 public struct NotchPillButtonStyle: ButtonStyle {
     public let prominent: Bool
+    @ViewState private var isHovered = false
 
     public init(prominent: Bool = false) {
         self.prominent = prominent
@@ -88,23 +89,31 @@ public struct NotchPillButtonStyle: ButtonStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(prominent ? Color.black.opacity(0.90) : NotchTheme.textPrimary.opacity(0.88))
-            .padding(.horizontal, 9.5)
-            .padding(.vertical, 4.5)
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(prominent ? Color.black.opacity(0.90) : NotchTheme.textPrimary.opacity(0.90))
+            .padding(.horizontal, 11)
+            .frame(height: NotchTheme.controlHeight)
             .background(
                 prominent
-                    ? NotchTheme.textPrimary.opacity(configuration.isPressed ? 0.78 : 0.94)
-                    : NotchTheme.surfaceGraphite.opacity(configuration.isPressed ? 1.0 : 0.9),
-                in: Capsule()
+                    ? NotchTheme.textPrimary.opacity(configuration.isPressed ? 0.78 : (isHovered ? 0.98 : 0.92))
+                    : (configuration.isPressed
+                        ? NotchTheme.surfaceSelected
+                        : (isHovered ? NotchTheme.surfaceHover : NotchTheme.surfaceGraphite)),
+                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
             )
             .overlay {
                 if !prominent {
-                    Capsule()
-                        .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: configuration.isPressed), lineWidth: 0.65)
+                    RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                        .strokeBorder(
+                            NotchTheme.cardSpecularStroke(highlighted: configuration.isPressed || isHovered),
+                            lineWidth: 0.7
+                        )
                 }
             }
+            .contentShape(RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
             .animation(.easeOut(duration: 0.11), value: configuration.isPressed)
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+            .onHover { isHovered = $0 }
     }
 }

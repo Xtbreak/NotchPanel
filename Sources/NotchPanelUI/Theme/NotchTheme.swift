@@ -16,6 +16,12 @@ public enum NotchTheme {
     public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 10pt
     public static let cardPadding: CGFloat = 10
     public static let controlCornerRadius: CGFloat = 7
+    /// 统一交互控件标准尺寸（按钮、下拉框、徽章高度完全对齐）
+    public static let controlHeight: CGFloat = 26
+    public static let settingsDropdownWidth: CGFloat = 180
+    public static let settingsCompactDropdownWidth: CGFloat = 128
+    /// 全应用统一交互强调色（开关、选中态芯片统一使用）
+    public static let controlAccent = Color(red: 0.28, green: 0.66, blue: 1.0)
 
     // MARK: - 近黑石墨主底与柔和浮层层级
     public static let notchBlack = Color.black
@@ -321,6 +327,14 @@ private struct IBeamCursorModifier: ViewModifier {
 }
 
 extension View {
+    public func notchSwitchStyle() -> some View {
+        self
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .tint(NotchTheme.controlAccent)
+    }
+
     public func iBeamCursor(enabled: Bool = true) -> some View {
         modifier(IBeamCursorModifier(enabled: enabled))
     }

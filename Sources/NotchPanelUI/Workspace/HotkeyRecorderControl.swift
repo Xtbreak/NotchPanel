@@ -84,11 +84,14 @@ public struct HotkeyRecorderControl: View {
             if isRecordingCombo {
                 HStack(spacing: 6) {
                     Text("按下组合键...")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(NotchTheme.recordingAmber)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(NotchTheme.recordingAmber.opacity(0.14), in: Capsule())
+                        .padding(.horizontal, 10)
+                        .frame(height: NotchTheme.controlHeight)
+                        .background(
+                            NotchTheme.recordingAmber.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                        )
 
                     if binding != nil {
                         Button("清除") {
@@ -116,11 +119,14 @@ public struct HotkeyRecorderControl: View {
                             .monospacedDigit()
                             .foregroundStyle(binding == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 4.5)
-                            .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .frame(height: NotchTheme.controlHeight)
+                            .background(
+                                Color.white.opacity(0.065),
+                                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                            )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.6)
+                                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.7)
                             )
                     }
 
@@ -131,24 +137,31 @@ public struct HotkeyRecorderControl: View {
                 }
             }
         }
+        .frame(minHeight: NotchTheme.controlHeight)
     }
 
     private func fnChip(_ label: String, target: HotkeyBinding) -> some View {
         let selected = binding == target
+        let shape = RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
         return Button {
             stopCapturing()
             onUpdate(target)
         } label: {
             Text(label)
-                .font(.system(size: 11, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Color.black.opacity(0.88) : NotchTheme.textSecondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4)
+                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.white : NotchTheme.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: NotchTheme.controlHeight)
                 .background(
-                    selected ? NotchTheme.quotaFull : Color.white.opacity(0.055),
-                    in: Capsule()
+                    selected ? NotchTheme.controlAccent : NotchTheme.surfaceGraphite,
+                    in: shape
                 )
-                .contentShape(Capsule())
+                .overlay {
+                    if !selected {
+                        shape.strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.7)
+                    }
+                }
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
     }

@@ -272,10 +272,7 @@ public struct APIConfigSheetView: View {
                 )
 
             Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .tint(NotchTheme.contextNormal)
+                .notchSwitchStyle()
         }
     }
 

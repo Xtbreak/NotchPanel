@@ -46,16 +46,16 @@ struct SettingsMonitorAndDataSections: View {
                                         store.saveSettings(next)
                                     }
                                 ),
-                                width: 116
+                                width: NotchTheme.settingsDropdownWidth
                             )
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
 
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                         SettingsHintToggleRow(
                             title: "快捷粘贴",
                             hint: "开启后点击卡片直接粘贴到原应用；关闭则仅复制到剪贴板",
-                            tint: NotchTheme.contextNormal,
                             isOn: Binding(
                                 get: { store.settings.clipboard.autoPasteOnSelect },
                                 set: { val in
@@ -220,14 +220,14 @@ struct SettingsMonitorAndDataSections: View {
                 .fill(granted ? NotchTheme.contextNormal : NotchTheme.warningAmber)
                 .frame(width: 6, height: 6)
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(granted ? NotchTheme.contextNormal : NotchTheme.textSecondary)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 11)
+        .frame(height: NotchTheme.controlHeight)
         .background(
             granted ? NotchTheme.contextNormal.opacity(0.12) : Color.white.opacity(0.05),
-            in: Capsule()
+            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
         )
     }
 
@@ -260,7 +260,6 @@ struct SettingsMonitorAndDataSections: View {
 private struct SettingsHintToggleRow: View {
     let title: String
     let hint: String
-    var tint: Color? = nil
     @Binding var isOn: Bool
 
     @ViewState private var isHovering = false
@@ -284,18 +283,10 @@ private struct SettingsHintToggleRow: View {
 
             Spacer(minLength: 8)
 
-            if let tint {
-                Toggle("", isOn: $isOn)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(tint)
-            } else {
-                Toggle("", isOn: $isOn)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
+            Toggle("", isOn: $isOn)
+                .notchSwitchStyle()
         }
-        .frame(height: 22)
+        .frame(height: NotchTheme.controlHeight)
         .contentShape(Rectangle())
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {
@@ -334,7 +325,7 @@ private struct SettingsPermissionRow<Trailing: View>: View {
 
             trailing()
         }
-        .frame(height: 24)
+        .frame(height: NotchTheme.controlHeight)
         .contentShape(Rectangle())
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.14)) {

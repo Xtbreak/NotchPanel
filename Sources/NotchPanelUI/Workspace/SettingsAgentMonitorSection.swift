@@ -13,142 +13,152 @@ struct SettingsAgentMonitorSection: View {
         let enabledQuota = monitor.enabledQuotaSources
         let slots = store.quotaBarSlots
 
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("AI 监控")
                 .font(.system(size: 14.5, weight: .semibold))
                 .foregroundStyle(NotchTheme.textPrimary)
                 .padding(.bottom, 2)
 
-            card {
-                VStack(spacing: 10) {
-                    HStack {
-                        Text("启用 AI 监控")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { monitor.enabled },
-                            set: { enabled in
-                                var next = store.settings
-                                next.agentMonitor.enabled = enabled
-                                store.saveSettings(next)
-                            }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-
-                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-
-                    HStack {
-                        Text("悬停刘海显示详情")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { monitor.hoverPopoverEnabled },
-                            set: { enabled in
-                                var next = store.settings
-                                next.agentMonitor.hoverPopoverEnabled = enabled
-                                store.saveSettings(next)
-                            }
-                        ))
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                    }
-                }
-            }
-
-            card {
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack {
-                        Text("监控来源")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        Button {
-                            Task { await store.refreshAgentConnectionStatus() }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(store.isRefreshingAgentStatus ? "检测中" : "重新检测")
-                            }
-                        }
-                        .buttonStyle(NotchPillButtonStyle(prominent: false))
-                        .disabled(!monitor.enabled || store.isRefreshingAgentStatus)
-                    }
-
-                    sourceConnectionRow(
-                        source: .codex,
-                        isOn: Binding(
-                            get: { monitor.codexEnabled },
-                            set: { val in
-                                var next = store.settings
-                                next.agentMonitor.codexEnabled = val
-                                store.saveSettings(next)
-                            }
-                        )
-                    )
-
-                    Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-
-                    sourceConnectionRow(
-                        source: .claude,
-                        isOn: Binding(
-                            get: { monitor.claudeEnabled },
-                            set: { val in
-                                var next = store.settings
-                                next.agentMonitor.claudeEnabled = val
-                                store.saveSettings(next)
-                            }
-                        )
-                    )
-                }
-                .disabled(!monitor.enabled)
-                .opacity(monitor.enabled ? 1 : 0.45)
-            }
-
-            card {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("刘海额度环")
-                            .font(.system(size: 12.5, weight: .semibold))
-                        Spacer()
-                        if !slots.isEmpty {
-                            ringVisualLegend(slots: slots)
-                        }
-                    }
-
-                    tierLegendRow
-
-                    if enabledQuota.count >= 2 {
-                        Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
-
+            groupBlock("基础") {
+                card {
+                    VStack(spacing: 10) {
                         HStack {
-                            Text("双环同时显示")
-                                .font(.system(size: 12, weight: .medium))
+                            Text("启用 AI 监控")
+                                .font(.system(size: 12.5, weight: .semibold))
                             Spacer()
                             Toggle("", isOn: Binding(
-                                get: { monitor.showDualBars },
-                                set: { dual in
+                                get: { monitor.enabled },
+                                set: { enabled in
                                     var next = store.settings
-                                    next.agentMonitor.showDualBars = dual
+                                    next.agentMonitor.enabled = enabled
                                     store.saveSettings(next)
                                 }
                             ))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                            .notchSwitchStyle()
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
 
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
-                        if monitor.showDualBars {
-                            dualRingAssignmentRow(monitor: monitor)
-                        } else {
-                            singleRingPickerRow(monitor: monitor)
+                        HStack {
+                            Text("悬停刘海显示详情")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { monitor.hoverPopoverEnabled },
+                                set: { enabled in
+                                    var next = store.settings
+                                    next.agentMonitor.hoverPopoverEnabled = enabled
+                                    store.saveSettings(next)
+                                }
+                            ))
+                            .notchSwitchStyle()
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
                     }
                 }
-                .disabled(!monitor.enabled)
-                .opacity(monitor.enabled ? 1 : 0.45)
+            }
+
+            groupBlock("监控来源") {
+                card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("本地连接状态")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Spacer()
+                            Button {
+                                Task { await store.refreshAgentConnectionStatus() }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 10, weight: .semibold))
+                                    Text(store.isRefreshingAgentStatus ? "检测中" : "重新检测")
+                                }
+                            }
+                            .buttonStyle(NotchPillButtonStyle(prominent: false))
+                            .disabled(!monitor.enabled || store.isRefreshingAgentStatus)
+                        }
+                        .frame(minHeight: NotchTheme.controlHeight)
+
+                        Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                        sourceConnectionRow(
+                            source: .codex,
+                            isOn: Binding(
+                                get: { monitor.codexEnabled },
+                                set: { val in
+                                    var next = store.settings
+                                    next.agentMonitor.codexEnabled = val
+                                    store.saveSettings(next)
+                                }
+                            )
+                        )
+
+                        Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                        sourceConnectionRow(
+                            source: .claude,
+                            isOn: Binding(
+                                get: { monitor.claudeEnabled },
+                                set: { val in
+                                    var next = store.settings
+                                    next.agentMonitor.claudeEnabled = val
+                                    store.saveSettings(next)
+                                }
+                            )
+                        )
+                    }
+                    .disabled(!monitor.enabled)
+                    .opacity(monitor.enabled ? 1 : 0.45)
+                }
+            }
+
+            groupBlock("刘海显示") {
+                card {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("刘海额度环")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Spacer()
+                            if !slots.isEmpty {
+                                ringVisualLegend(slots: slots)
+                            }
+                        }
+                        .frame(minHeight: NotchTheme.controlHeight)
+
+                        tierLegendRow
+
+                        if enabledQuota.count >= 2 {
+                            Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                            HStack {
+                                Text("双环同时显示")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { monitor.showDualBars },
+                                    set: { dual in
+                                        var next = store.settings
+                                        next.agentMonitor.showDualBars = dual
+                                        store.saveSettings(next)
+                                    }
+                                ))
+                                .notchSwitchStyle()
+                            }
+                            .frame(minHeight: NotchTheme.controlHeight)
+
+                            Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                            if monitor.showDualBars {
+                                dualRingAssignmentRow(monitor: monitor)
+                            } else {
+                                singleRingPickerRow(monitor: monitor)
+                            }
+                        }
+                    }
+                    .disabled(!monitor.enabled)
+                    .opacity(monitor.enabled ? 1 : 0.45)
+                }
             }
         }
     }
@@ -222,9 +232,9 @@ struct SettingsAgentMonitorSection: View {
             }
 
             Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
+                .notchSwitchStyle()
         }
+        .frame(minHeight: NotchTheme.controlHeight)
     }
 
     @ViewBuilder
@@ -317,7 +327,7 @@ struct SettingsAgentMonitorSection: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: 122
+                width: NotchTheme.settingsCompactDropdownWidth
             )
 
             Button {
@@ -352,9 +362,10 @@ struct SettingsAgentMonitorSection: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: 122
+                width: NotchTheme.settingsCompactDropdownWidth
             )
         }
+        .frame(minHeight: NotchTheme.controlHeight)
     }
 
     private func singleRingPickerRow(monitor: AgentMonitorSettings) -> some View {
@@ -366,7 +377,7 @@ struct SettingsAgentMonitorSection: View {
 
         return HStack {
             Text("显示来源")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12.5, weight: .semibold))
             Spacer()
             NotchDropdownPicker(
                 options: singleOptions,
@@ -378,8 +389,19 @@ struct SettingsAgentMonitorSection: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: 164
+                width: NotchTheme.settingsDropdownWidth
             )
+        }
+        .frame(minHeight: NotchTheme.controlHeight)
+    }
+
+    private func groupBlock<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(NotchTheme.textTertiary)
+                .padding(.leading, 2)
+            content()
         }
     }
 

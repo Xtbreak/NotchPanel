@@ -208,9 +208,10 @@ public struct SettingsWorkspaceView: View {
                                         store.saveSettings(next)
                                     }
                                 ),
-                                width: 124
+                                width: NotchTheme.settingsDropdownWidth
                             )
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
 
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
@@ -222,9 +223,9 @@ public struct SettingsWorkspaceView: View {
                                 get: { store.isLaunchAtLoginEnabled },
                                 set: { store.setLaunchAtLogin($0) }
                             ))
-                            .labelsHidden()
-                            .toggleStyle(.switch)
+                            .notchSwitchStyle()
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
                     }
                 }
             }
@@ -256,9 +257,10 @@ public struct SettingsWorkspaceView: View {
                                         store.saveSettings(next)
                                     }
                                 ),
-                                width: 148
+                                width: NotchTheme.settingsDropdownWidth
                             )
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
 
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
@@ -277,9 +279,10 @@ public struct SettingsWorkspaceView: View {
                                         store.saveSettings(next)
                                     }
                                 ),
-                                width: 236
+                                width: NotchTheme.settingsDropdownWidth
                             )
                         }
+                        .frame(minHeight: NotchTheme.controlHeight)
                     }
                 }
             }

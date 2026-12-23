@@ -62,8 +62,7 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                     .foregroundStyle(isOpen ? NotchTheme.textPrimary : NotchTheme.textSecondary)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5.5)
-            .frame(minWidth: width ?? 124, maxWidth: width)
+            .frame(minWidth: width ?? NotchTheme.settingsDropdownWidth, maxWidth: width, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
                 isOpen
                     ? NotchTheme.surfaceSelected
@@ -74,9 +73,10 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                 RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
                     .strokeBorder(
                         NotchTheme.cardSpecularStroke(highlighted: isOpen || isTriggerHovered),
-                        lineWidth: 0.75
+                        lineWidth: 0.7
                     )
             }
+            .contentShape(RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
             .background(AnchorViewFinder { view in
                 triggerAnchorView = view
             })
