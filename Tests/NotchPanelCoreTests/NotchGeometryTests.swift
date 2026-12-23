@@ -43,6 +43,25 @@ struct NotchGeometryTests {
         #expect(geom.physicalNotchWidth == NotchGeometrySnapshot.fallbackNotchWidth)
         #expect(geom.collapsedBarFrame.width == NotchGeometrySnapshot.fallbackNotchWidth + 28)
         #expect(geom.collapsedBarFrame.maxY == 1440)
+
+        // 验证负坐标偏移的副屏（如左侧外接 1080p 显示器）刘海条与工作台均精确落在该屏顶缘
+        let secondaryScreen = CGRect(x: -1920, y: 468, width: 1920, height: 1080)
+        let secondaryGeom = NotchGeometrySnapshot.calculate(
+            screenFrame: secondaryScreen,
+            auxiliaryTopLeft: nil,
+            auxiliaryTopRight: nil
+        )
+        #expect(secondaryGeom.collapsedBarFrame.maxY == secondaryScreen.maxY)
+        #expect(secondaryGeom.collapsedBarFrame.minX >= secondaryScreen.minX)
+        #expect(secondaryGeom.collapsedBarFrame.maxX <= secondaryScreen.maxX)
+
+        let secondaryPanel = secondaryGeom.workspacePanelFrame(
+            width: NotchTheme.panelWidth,
+            height: NotchTheme.panelHeight
+        )
+        #expect(secondaryPanel.maxY == secondaryScreen.maxY)
+        #expect(secondaryPanel.minX >= secondaryScreen.minX + 12)
+        #expect(secondaryPanel.maxX <= secondaryScreen.maxX - 12)
     }
 
     @Test("刘海下方提醒浮窗永不遮挡刘海点击热区")

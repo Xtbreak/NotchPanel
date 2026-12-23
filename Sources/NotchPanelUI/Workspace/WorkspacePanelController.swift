@@ -111,6 +111,12 @@ public final class WorkspacePanelController {
         panel?.orderOut(nil)
     }
 
+    /// 当用户在已展开状态下点击另一块屏幕的刘海条时，将工作台迁移到目标屏幕
+    public func repositionToActiveScreen() {
+        guard store.isWorkspaceExpanded else { return }
+        showPanel(useMouseScreen: false)
+    }
+
     private func paddedWindowFrame(for contentFrame: CGRect) -> CGRect {
         CGRect(
             x: contentFrame.minX - Self.shadowHorizontalPadding,
@@ -182,7 +188,7 @@ public final class WorkspacePanelController {
                 if expanded != lastExpanded {
                     lastExpanded = expanded
                     if expanded {
-                        self.showPanel()
+                        self.showPanel(useMouseScreen: true)
                     } else {
                         self.hidePanel()
                     }
@@ -198,7 +204,10 @@ public final class WorkspacePanelController {
         }
     }
 
-    private func showPanel() {
+    private func showPanel(useMouseScreen: Bool) {
+        if useMouseScreen {
+            _ = notchController.activateScreenUnderMouse()
+        }
         if panel == nil {
             setupPanel()
         }
@@ -332,8 +341,8 @@ public final class WorkspacePanelController {
                       panel.attachedSheet == nil,
                       (panel.childWindows?.isEmpty ?? true) else { return }
                 let mouseLocation = NSEvent.mouseLocation
-                let notchRect = self.notchController.currentGeometry.collapsedBarFrame
-                if !self.visiblePanelFrame.contains(mouseLocation) && !notchRect.contains(mouseLocation) {
+                if !self.visiblePanelFrame.contains(mouseLocation)
+                    && !self.notchController.isPointInsideAnyNotchBar(mouseLocation) {
                     self.store.collapseWorkspace()
                 }
             }
