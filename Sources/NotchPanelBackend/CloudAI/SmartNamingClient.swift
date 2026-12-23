@@ -32,7 +32,9 @@ struct SmartNamingClient: Sendable {
     func request(text: String?, kind: SmartMetadataKind, config: NamingAPIConfig,
                  key: String) async throws -> SmartMetadataResult {
         do {
-            var url = try PublicURLValidator.validate(config.baseURL)
+            let baseURL = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            var url = try PublicURLValidator.validate(baseURL)
             if !url.path.hasSuffix("/chat/completions") {
                 url.append(path: "chat/completions")
             }
@@ -40,7 +42,7 @@ struct SmartNamingClient: Sendable {
             request.httpMethod = "POST"
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            var body: [String: Any] = ["model": config.model, "response_format": ["type": "json_object"]]
+            var body: [String: Any] = ["model": model, "response_format": ["type": "json_object"]]
             if url.host()?.lowercased().hasSuffix(".deepseek.com") == true {
                 body["thinking"] = ["type": "disabled"]
             }

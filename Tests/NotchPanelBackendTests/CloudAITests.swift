@@ -64,7 +64,7 @@ private func response(_ content: String) throws -> (Data, Int) {
 @Suite("CloudAITests")
 struct CloudAITests {
     @Test func publicAddresses() throws {
-        for host in ["localhost", "a.local", "foo.localhost", "127.2.3.4", "127.1", "2130706433",
+        for host in ["198.18.0.108", "localhost", "a.local", "foo.localhost", "127.2.3.4", "127.1", "2130706433",
                      "0x7f000001", "010.0.0.1", "10.0.0.1", "172.16.1.1", "172.31.255.255",
                      "192.168.1.2", "169.254.169.254", "0.0.0.0", "100.64.0.1", "[::1]", "[::]",
                      "[fc00::1]", "[fd00::1]", "[fe80::1]", "[::ffff:127.0.0.1]", "a..com",
@@ -74,6 +74,19 @@ struct CloudAITests {
         #expect(throws: CloudFailure.self) { try PublicURLValidator.validate("http://api.example.com") }
         for host in ["api.deepseek.com", "8.8.8.8", "[2606:4700:4700::1111]", "172.32.0.1"] {
             _ = try PublicURLValidator.validate("https://\(host)/v1")
+        }
+    }
+
+    @Test func fakeIPResolution() {
+        let host = "api.deepseek.com"
+        for ip in ["198.18.0.108", "198.19.255.255"] {
+            #expect(PublicURLValidator.isAllowedResolvedAddress(ip, forHost: host))
+        }
+        for ip in ["127.0.0.1", "10.0.0.1", "172.31.0.1", "192.168.1.1", "169.254.169.254", "::1", "fe80::1"] {
+            #expect(!PublicURLValidator.isAllowedResolvedAddress(ip, forHost: host))
+        }
+        for literal in ["198.18.0.108", "8.8.8.8", "2606:4700:4700::1111", "a.local"] {
+            #expect(!PublicURLValidator.isAllowedResolvedAddress("198.18.0.108", forHost: literal))
         }
     }
 
@@ -189,6 +202,7 @@ struct CloudAITests {
                 #expect(request.timeoutInterval == 15)
                 #expect(request.url?.path == "/v1/chat/completions")
                 let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? Object
+                #expect(body?["model"] as? String == "deepseek-chat")
                 #expect((body?["response_format"] as? Object)?["type"] as? String == "json_object")
                 let thinking = (body?["thinking"] as? Object)?["type"] as? String
                 #expect(thinking == (deepSeek ? "disabled" : nil))
@@ -196,7 +210,9 @@ struct CloudAITests {
                 return try response(deepSeek ? "```json\n\(raw)\n```" : raw)
             }
             let url = deepSeek ? "https://api.deepseek.com/v1/" : "https://api.example.com/v1/chat/completions"
-            let result = try await service.generateSmartMetadata(text: "周会记录", kind: .recording, config: .init(baseURL: url))
+            let result = try await service.generateSmartMetadata(text: "周会记录", kind: .recording, config: .init(
+                baseURL: "  \(url) \n", model: " deepseek-chat\t"
+            ))
             #expect(result == SmartMetadataResult(title: "周会", groupName: "项目"))
         }
     }

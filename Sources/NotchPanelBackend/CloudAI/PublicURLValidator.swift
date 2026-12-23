@@ -48,7 +48,21 @@ enum PublicURLValidator {
         }
     }
 
-    // 仅真实传输执行 DNS 预检，任一候选地址不公开即拒绝。
+    static func isAllowedResolvedAddress(_ ip: String, forHost host: String) -> Bool {
+        var v4 = in_addr()
+        if inet_pton(AF_INET, ip, &v4) == 1 {
+            // 仅域名解析允许代理的 Fake-IP 地址段 198.18.0.0/15。
+            if v4.s_addr.bigEndian & 0xfffe0000 == 0xc6120000 {
+                var literal = in_addr()
+                return inet_aton(host, &literal) == 0 && !host.contains(":") && isPublic(host.lowercased())
+            }
+            return isPublic(ip)
+        }
+        var v6 = in6_addr()
+        return inet_pton(AF_INET6, ip, &v6) == 1 && isPublic(ip)
+    }
+
+    // 仅真实传输执行 DNS 预检，所有候选地址均须通过。
     static func checkResolution(_ url: URL) async throws {
         guard let host = url.host()?.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         else { throw CloudFailure(.endpoint) }
@@ -62,8 +76,9 @@ enum PublicURLValidator {
                 while let entry = list?.pointee {
                     var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     guard getnameinfo(entry.ai_addr, entry.ai_addrlen, &buffer, socklen_t(buffer.count),
-                                      nil, 0, NI_NUMERICHOST) == 0, isPublic(
-                                        String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                                      nil, 0, NI_NUMERICHOST) == 0, isAllowedResolvedAddress(
+                                        String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self),
+                                        forHost: host
                                       ) else {
                         return result.resume(throwing: CloudFailure(.endpoint))
                     }
