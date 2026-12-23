@@ -177,9 +177,10 @@ public actor KeychainAndSettingsStore: SettingsStoreProtocol {
 
     public func load() -> AppSettings {
         guard let data = try? Data(contentsOf: file),
-              let settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
+              var settings = try? JSONDecoder().decode(AppSettings.self, from: data) else {
             return AppSettings(dataDirectoryPath: baseDir.path)
         }
+        settings.dataDirectoryPath = baseDir.path
         return settings
     }
 
