@@ -1,3 +1,4 @@
+import AppKit
 import NotchPanelCore
 import SwiftUI
 
@@ -116,25 +117,23 @@ public struct APIConfigSheetView: View {
                     )
                 }
 
-                HStack(alignment: .bottom, spacing: 7) {
-                    labeledField(
-                        label: "DashScope API Key",
-                        hint: nil,
-                        badge: store.hasASRKey ? "已存 Keychain" : nil,
-                        isOptional: false
-                    ) {
+                labeledField(
+                    label: "DashScope API Key",
+                    hint: nil,
+                    badge: store.hasASRKey ? "已存 Keychain" : nil,
+                    isOptional: false,
+                    linkTitle: "管理百炼 API Key ↗",
+                    onOpenLink: { openURL(asrConsoleURL) }
+                ) {
+                    HStack(spacing: 7) {
                         obsidianSecureField(
                             placeholder: store.hasASRKey ? "留空沿用已保存密钥" : "输入 sk- 开头的百炼密钥",
                             text: $asrKeyInput,
                             disabled: !asrConfig.enabled
                         )
-                    }
-
-                    testButton(
-                        isTesting: isTestingASR,
-                        disabled: !asrConfig.enabled || isTestingASR
-                    ) {
-                        testASR()
+                        testButton(isTesting: isTestingASR, disabled: !asrConfig.enabled || isTestingASR) {
+                            testASR()
+                        }
                     }
                 }
 
@@ -150,8 +149,7 @@ public struct APIConfigSheetView: View {
                     testResultBanner(result)
                 }
             }
-            .opacity(asrConfig.enabled ? 1.0 : 0.42)
-            .allowsHitTesting(asrConfig.enabled)
+            .opacity(asrConfig.enabled ? 1.0 : 0.48)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(12)
@@ -187,25 +185,23 @@ public struct APIConfigSheetView: View {
                     )
                 }
 
-                HStack(alignment: .bottom, spacing: 7) {
-                    labeledField(
-                        label: "模型 API Key",
-                        hint: nil,
-                        badge: store.hasNamingKey ? "已存 Keychain" : nil,
-                        isOptional: false
-                    ) {
+                labeledField(
+                    label: "模型 API Key",
+                    hint: nil,
+                    badge: store.hasNamingKey ? "已存 Keychain" : nil,
+                    isOptional: false,
+                    linkTitle: namingConsoleLink.title,
+                    onOpenLink: { openURL(namingConsoleLink.url) }
+                ) {
+                    HStack(spacing: 7) {
                         obsidianSecureField(
                             placeholder: store.hasNamingKey ? "留空沿用已保存密钥" : "输入模型服务 API Key",
                             text: $namingKeyInput,
                             disabled: !namingConfig.enabled
                         )
-                    }
-
-                    testButton(
-                        isTesting: isTestingNaming,
-                        disabled: !namingConfig.enabled || isTestingNaming
-                    ) {
-                        testNaming()
+                        testButton(isTesting: isTestingNaming, disabled: !namingConfig.enabled || isTestingNaming) {
+                            testNaming()
+                        }
                     }
                 }
 
@@ -213,8 +209,7 @@ public struct APIConfigSheetView: View {
                     testResultBanner(result)
                 }
             }
-            .opacity(namingConfig.enabled ? 1.0 : 0.42)
-            .allowsHitTesting(namingConfig.enabled)
+            .opacity(namingConfig.enabled ? 1.0 : 0.48)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(12)
@@ -295,6 +290,8 @@ public struct APIConfigSheetView: View {
         hint: String?,
         badge: String?,
         isOptional: Bool,
+        linkTitle: String? = nil,
+        onOpenLink: (() -> Void)? = nil,
         @ViewBuilder field: () -> Field
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -312,8 +309,14 @@ public struct APIConfigSheetView: View {
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(NotchTheme.contextNormal)
                 }
-                Spacer(minLength: 0)
-                if let hint {
+                Spacer(minLength: 4)
+                if let linkTitle, let onOpenLink {
+                    Button(linkTitle, action: onOpenLink)
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(NotchTheme.quotaNormal)
+                        .lineLimit(1)
+                } else if let hint {
                     Text(hint)
                         .font(.system(size: 9.5))
                         .foregroundStyle(NotchTheme.textTertiary)
@@ -324,8 +327,36 @@ public struct APIConfigSheetView: View {
         }
     }
 
-    private func obsidianTextField(placeholder: String, text: Binding<String>, disabled: Bool) -> some View {
-        TextField(placeholder, text: text)
+    private var asrConsoleURL: URL {
+        switch asrConfig.region {
+        case .chinaMainland:
+            return URL(string: "https://bailian.console.aliyun.com/cn-beijing/?tab=app#/api-key")!
+        case .international:
+            return URL(string: "https://modelstudio.console.alibabacloud.com/?tab=app#/api-key")!
+        }
+    }
+
+    private var namingConsoleLink: (title: String, url: URL) {
+        let host = URL(string: namingConfig.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host()?.lowercased() ?? ""
+        if host.contains("openai.com") {
+            return ("管理 OpenAI API Key ↗", URL(string: "https://platform.openai.com/api-keys")!)
+        }
+        if host.contains("dashscope") || host.contains("aliyun") {
+            return ("管理百炼 API Key ↗", asrConsoleURL)
+        }
+        if host.isEmpty || host.contains("deepseek.com") {
+            return ("管理 DeepSeek API Key ↗", URL(string: "https://platform.deepseek.com/api_keys")!)
+        }
+        if let fallback = URL(string: "https://\(host)") {
+            return ("打开服务商网页 ↗", fallback)
+        }
+        return ("管理 DeepSeek API Key ↗", URL(string: "https://platform.deepseek.com/api_keys")!)
+    }
+
+    private func openURL(_ url: URL) { NSWorkspace.shared.open(url) }
+
+    private func obsidianInputShell<Content: View>(disabled: Bool, @ViewBuilder content: () -> Content) -> some View {
+        content()
             .textFieldStyle(.plain)
             .font(.system(size: 11.5))
             .foregroundStyle(NotchTheme.textPrimary)
@@ -339,19 +370,12 @@ public struct APIConfigSheetView: View {
             .disabled(disabled)
     }
 
+    private func obsidianTextField(placeholder: String, text: Binding<String>, disabled: Bool) -> some View {
+        obsidianInputShell(disabled: disabled) { TextField(placeholder, text: text) }
+    }
+
     private func obsidianSecureField(placeholder: String, text: Binding<String>, disabled: Bool) -> some View {
-        SecureField(placeholder, text: text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 11.5))
-            .foregroundStyle(NotchTheme.textPrimary)
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(inputSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(disabled ? 0.04 : 0.08), lineWidth: 0.7)
-            )
-            .disabled(disabled)
+        obsidianInputShell(disabled: disabled) { SecureField(placeholder, text: text) }
     }
 
     private func testButton(isTesting: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {

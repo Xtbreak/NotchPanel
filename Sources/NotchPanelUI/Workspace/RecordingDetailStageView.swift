@@ -15,17 +15,46 @@ struct RecordingDetailStageView: View {
         } else if let selected = store.recordings.first(where: { $0.id == store.selectedRecordingID }) {
             selectedRecordingStage(selected)
         } else {
-            VStack(spacing: 8) {
+            emptyRecordingStage
+        }
+    }
+
+    private var emptyRecordingStage: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                quietIconAction("key.horizontal", title: "API 配置") {
+                    onOpenAPIConfig()
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+
+            Spacer()
+
+            VStack(spacing: 9) {
                 Image(systemName: "waveform")
                     .font(.system(size: 24, weight: .light))
                     .foregroundStyle(NotchTheme.textTertiary)
-                Text("选择一条录音查看转写，或随时双击 Fn 后台录音")
+                Text(store.recordings.isEmpty
+                    ? "还没有录音记录，点击左侧「开始录音」或按快捷键后台录制"
+                    : "选择左侧一条录音查看转写与回放")
                     .font(.system(size: 12))
                     .foregroundStyle(NotchTheme.textSecondary)
-                Button("API 配置") { onOpenAPIConfig() }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
-                    .padding(.top, 4)
+                Button {
+                    onOpenAPIConfig()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "key.horizontal")
+                            .font(.system(size: 10.5))
+                        Text("配置转写与命名 API Key")
+                    }
+                }
+                .buttonStyle(NotchPillButtonStyle(prominent: false))
+                .padding(.top, 3)
             }
+
+            Spacer()
         }
     }
 
@@ -42,8 +71,9 @@ struct RecordingDetailStageView: View {
                 }
                 Spacer()
                 liveLevelStrip
-                Button("API 配置") { onOpenAPIConfig() }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                quietIconAction("key.horizontal", title: "API 配置") {
+                    onOpenAPIConfig()
+                }
             }
 
             if store.hadAudioGap {
@@ -169,7 +199,7 @@ struct RecordingDetailStageView: View {
                         NSPasteboard.general.setString(item.transcript, forType: .string)
                         store.showNotice("已复制转写文本")
                     }
-                    quietIconAction("key.horizontal", title: "API") {
+                    quietIconAction("key.horizontal", title: "API 配置") {
                         onOpenAPIConfig()
                     }
                 }
