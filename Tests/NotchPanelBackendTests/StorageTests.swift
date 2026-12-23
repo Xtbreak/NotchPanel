@@ -177,3 +177,128 @@ struct StorageTests {
         }
     }
 }
+
+private final class KeychainSpy: KeychainIO {
+    struct State {
+        var items: [String: (data: Data, comment: String)] = [:]
+        var attributeReads: [String] = []
+        var dataReads: [String] = []
+        var rejectWrites = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    var snapshot: State { state.withLock { $0 } }
+
+    init(legacy: [SecretAccount: String] = [:], rejectWrites: Bool = false) {
+        state.withLock { storage in
+            storage.rejectWrites = rejectWrites
+            for (account, value) in legacy {
+                storage.items[account.rawValue] = (Data(value.utf8), "")
+            }
+        }
+    }
+
+    func readAttributes(_ name: String) -> String? {
+        state.withLock {
+            $0.attributeReads.append(name)
+            return $0.items[name]?.comment
+        }
+    }
+
+    func readData(_ name: String) -> Data? {
+        state.withLock {
+            $0.dataReads.append(name)
+            return $0.items[name]?.data
+        }
+    }
+
+    func write(_ name: String, data: Data, comment: String) throws {
+        try state.withLock {
+            if $0.rejectWrites { throw StorageError.keychain }
+            $0.items[name] = (data, comment)
+        }
+    }
+
+    func delete(_ name: String) {
+        state.withLock { $0.items[name] = nil }
+    }
+}
+
+extension StorageTests {
+    private var bundleName: String { "notchpanel.secrets.bundle" }
+
+    private func settings(_ io: KeychainSpy) -> KeychainAndSettingsStore {
+        KeychainAndSettingsStore(baseDir: FileManager.default.temporaryDirectory,
+                                 secretBackend: SystemKeychain(io: io), launchAtLoginBackend: LoginSpy())
+    }
+
+    @Test func bundleMetadataAndColdReadCache() async throws {
+        let io = KeychainSpy()
+        let writer = settings(io)
+        let asr = UUID().uuidString
+        let naming = UUID().uuidString
+        try await writer.saveSecret(asr, for: .asrAPIKey)
+        try await writer.saveSecret(naming, for: .namingAPIKey)
+        let saved = io.snapshot
+        #expect(saved.items.count == 1)
+        let item = try #require(saved.items[bundleName])
+        #expect(item.comment == "notchpanel.asr.apiKey,notchpanel.naming.apiKey")
+        let values = try JSONDecoder().decode([String: String].self, from: item.data)
+        let matches = values == [SecretAccount.asrAPIKey.rawValue: asr, SecretAccount.namingAPIKey.rawValue: naming]
+        #expect(matches)
+
+        let reader = settings(io)
+        #expect(await reader.hasSecret(for: .asrAPIKey))
+        #expect(await reader.hasSecret(for: .namingAPIKey))
+        #expect(io.snapshot.attributeReads == [bundleName, bundleName])
+        #expect(io.snapshot.dataReads == saved.dataReads)
+        let first = await reader.readSecret(for: .asrAPIKey) == asr
+        #expect(first)
+        #expect(io.snapshot.dataReads == saved.dataReads + [bundleName])
+        let second = await reader.readSecret(for: .namingAPIKey) == naming
+        #expect(second)
+        #expect(io.snapshot.dataReads == saved.dataReads + [bundleName])
+    }
+
+    @Test func legacyMetadataMigrationAndDelete() async throws {
+        let asr = UUID().uuidString
+        let naming = UUID().uuidString
+        let io = KeychainSpy(legacy: [.asrAPIKey: asr, .namingAPIKey: naming])
+        let store = settings(io)
+        #expect(await store.hasSecret(for: .asrAPIKey))
+        #expect(await store.hasSecret(for: .namingAPIKey))
+        #expect(io.snapshot.attributeReads == [bundleName, SecretAccount.asrAPIKey.rawValue,
+                                               bundleName, SecretAccount.namingAPIKey.rawValue])
+        #expect(io.snapshot.dataReads.isEmpty)
+        let first = await store.readSecret(for: .asrAPIKey) == asr
+        #expect(first)
+        #expect(io.snapshot.items[SecretAccount.asrAPIKey.rawValue] == nil)
+        #expect(io.snapshot.items[SecretAccount.namingAPIKey.rawValue] != nil)
+        let second = await store.readSecret(for: .namingAPIKey) == naming
+        #expect(second)
+        #expect(Array(io.snapshot.items.keys) == [bundleName])
+        let reopened = settings(io)
+        let restored = await reopened.readSecret(for: .asrAPIKey) == asr
+        #expect(restored)
+        let other = await reopened.readSecret(for: .namingAPIKey) == naming
+        #expect(other)
+        try await reopened.deleteSecret(for: .asrAPIKey)
+        #expect(await !reopened.hasSecret(for: .asrAPIKey))
+        #expect(io.snapshot.items[bundleName]?.comment == SecretAccount.namingAPIKey.rawValue)
+        try await reopened.saveSecret("", for: .namingAPIKey)
+        #expect(await !reopened.hasSecret(for: .namingAPIKey))
+        #expect(io.snapshot.items.isEmpty)
+    }
+
+    @Test func failedMigrationPreservesLegacyAndCache() async {
+        let value = UUID().uuidString
+        let io = KeychainSpy(legacy: [.asrAPIKey: value], rejectWrites: true)
+        let store = settings(io)
+        for _ in 0..<2 {
+            let matches = await store.readSecret(for: .asrAPIKey) == value
+            #expect(matches)
+        }
+        #expect(io.snapshot.dataReads == [bundleName, SecretAccount.asrAPIKey.rawValue])
+        #expect(Array(io.snapshot.items.keys) == [SecretAccount.asrAPIKey.rawValue])
+    }
+}
