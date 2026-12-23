@@ -5,8 +5,8 @@ import Testing
 
 @Suite("NotchGeometryTests")
 struct NotchGeometryTests {
-    @Test("物理刘海右侧严格 0pt 贴合、左侧固定 22pt")
-    func macBookNotchStrictRightFlushAndFixed22ptLeft() {
+    @Test("物理刘海右侧严格 0pt 贴合、左侧固定 28pt")
+    func macBookNotchStrictRightFlushAndFixed28ptLeft() {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let leftAux = CGRect(x: 0, y: 945, width: 663, height: 37)
         let rightAux = CGRect(x: 848, y: 945, width: 664, height: 37)
@@ -20,17 +20,17 @@ struct NotchGeometryTests {
         #expect(geom.hasPhysicalNotch)
         #expect(geom.physicalNotchWidth == 185)
         #expect(geom.notchHeight == 37)
-        #expect(geom.leftStripWidth == 22)
+        #expect(geom.leftStripWidth == 28)
         #expect(geom.rightExtensionWidth == 0)
         // 右缘严格 0pt 贴合物理刘海右边缘 (1512 - 664 = 848)
         #expect(geom.collapsedBarFrame.maxX == 848)
-        // 总宽固定 185 + 22 = 207
-        #expect(geom.collapsedBarFrame.width == 207)
-        #expect(geom.collapsedBarFrame.minX == 641)
+        // 总宽固定 185 + 28 = 213
+        #expect(geom.collapsedBarFrame.width == 213)
+        #expect(geom.collapsedBarFrame.minX == 635)
         #expect(geom.collapsedBarFrame.maxY == 982)
     }
 
-    @Test("外接无刘海屏使用固定回退宽并保留 22pt 左侧条")
+    @Test("外接无刘海屏使用固定回退宽并保留 28pt 左侧条")
     func externalDisplayWithoutNotchUsesFallbackWidth() {
         let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
         let geom = NotchGeometrySnapshot.calculate(
@@ -41,7 +41,7 @@ struct NotchGeometryTests {
 
         #expect(!geom.hasPhysicalNotch)
         #expect(geom.physicalNotchWidth == NotchGeometrySnapshot.fallbackNotchWidth)
-        #expect(geom.collapsedBarFrame.width == NotchGeometrySnapshot.fallbackNotchWidth + 22)
+        #expect(geom.collapsedBarFrame.width == NotchGeometrySnapshot.fallbackNotchWidth + 28)
         #expect(geom.collapsedBarFrame.maxY == 1440)
     }
 

@@ -61,10 +61,19 @@ public struct NotchBarView: View {
             )
             .fill(NotchTheme.notchBlack)
 
-            // 左侧固定 22pt 指示区：同心额度环 + 环心录音黄灯
-            ZStack {
-                concentricRingsLayer
-                centerRecordingDot
+            // 左侧固定 28pt 指示区：左侧 6pt 纯黑留白 + 22pt 同心额度环与环心录音黄灯
+            HStack(spacing: 0) {
+                Color.clear
+                    .frame(width: NotchGeometrySnapshot.ringLeadingPadding)
+
+                ZStack {
+                    concentricRingsLayer
+                    centerRecordingDot
+                }
+                .frame(
+                    width: NotchGeometrySnapshot.fixedLeftExtension - NotchGeometrySnapshot.ringLeadingPadding,
+                    height: geometry.notchHeight
+                )
             }
             .frame(width: NotchGeometrySnapshot.fixedLeftExtension, height: geometry.notchHeight)
         }
@@ -307,7 +316,7 @@ public struct NotchBarView: View {
             // 1. 拉满至 100% 满环
             blinkBrightness[targetSource] = 1.0
             withAnimation(.easeOut(duration: 0.22)) {
-                notifyingSources.insert(targetSource)
+                _ = notifyingSources.insert(targetSource)
             }
             try? await Task.sleep(for: .milliseconds(220))
             guard !Task.isCancelled else { return }

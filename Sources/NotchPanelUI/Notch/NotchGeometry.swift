@@ -2,9 +2,10 @@ import AppKit
 import Foundation
 
 /// 纯原生刘海几何计算。
-/// 不可违背红线：右侧严格 0pt 贴合物理刘海，左侧永久固定 22pt 纯黑区域，总宽度永不随状态伸缩。
+/// 不可违背红线：右侧严格 0pt 贴合物理刘海，左侧永久固定 28pt 纯黑区域（含左侧 6pt 黑底留白 + 22pt 额度环区），总宽度永不随状态伸缩。
 public struct NotchGeometrySnapshot: Equatable, Sendable {
-    public static let fixedLeftExtension: CGFloat = 22
+    public static let fixedLeftExtension: CGFloat = 28
+    public static let ringLeadingPadding: CGFloat = 6
     public static let fixedRightExtension: CGFloat = 0
     public static let fallbackNotchWidth: CGFloat = 185
     public static let fallbackNotchHeight: CGFloat = 32
