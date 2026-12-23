@@ -3,9 +3,9 @@ import SwiftUI
 
 /// 刘海常驻微交互条：
 /// - 总宽度固定为 physicalNotchWidth + 22pt，右侧严格 0pt 贴合物理刘海
-/// - 左侧 22pt 固定黑底内精确排布：4pt + 6pt 录音呼吸黄灯 + 3pt + 7.5pt 额度竖条区 + 1.5pt
-/// - 竖条仅展示 AI 账号使用额度（单来源展示 1 条，多选开启双条时分别展示左 / 右来源）
-/// - 对应 AI 回复完成时，仅该来源所在竖条闪烁 2 秒，与录音慢速平滑呼吸一眼区分
+/// - 左侧 22pt 固定黑底内精确排布：3pt + 5.5pt 录音呼吸黄灯 + 2pt + 10pt 额度指示区 + 1.5pt
+/// - 单来源展示环形额度进度环，双来源并排展示左 / 右额度竖条
+/// - 对应 AI 回复完成时，仅该来源所在图形闪烁 2 秒，与录音慢速平滑呼吸一眼区分
 public struct NotchBarView: View {
     public let geometry: NotchGeometrySnapshot
     public let isRecording: Bool
@@ -51,15 +51,15 @@ public struct NotchBarView: View {
 
             // 左侧固定 22pt 指示区（总宽恒定，内部并排互不遮挡）
             HStack(spacing: 0) {
-                Color.clear.frame(width: 4)
-
-                recordingDot
-                    .frame(width: 6, height: 6)
-
                 Color.clear.frame(width: 3)
 
+                recordingDot
+                    .frame(width: 5.5, height: 5.5)
+
+                Color.clear.frame(width: 2)
+
                 quotaBarsArea
-                    .frame(width: 7.5, height: 16, alignment: .center)
+                    .frame(width: 10, height: 16, alignment: .center)
 
                 Color.clear.frame(width: 1.5)
             }
@@ -108,7 +108,7 @@ public struct NotchBarView: View {
         if !isAIMonitorEnabled || barSlots.isEmpty {
             Color.clear
         } else if barSlots.count == 1, let single = barSlots.first {
-            quotaMicroBar(slot: single, barWidth: 3.0)
+            quotaProgressRing(slot: single)
         } else {
             HStack(spacing: 2.5) {
                 ForEach(barSlots.prefix(2)) { slot in
@@ -116,6 +116,60 @@ public struct NotchBarView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func quotaProgressRing(slot: AgentQuotaBarSlot) -> some View {
+        let blink = blinkIntensities[slot.source] ?? 0
+        let isBlinking = blink > 0.001
+        let isBrightPeak = isBlinking && blink > 0.35
+        let accent = NotchTheme.agentAccentColor(for: slot.source)
+
+        let normalStrokeColor: Color = {
+            if let percent = slot.usedPercent {
+                return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
+            }
+            return accent.opacity(0.50)
+        }()
+
+        let normalProgress: CGFloat = {
+            guard let percent = slot.usedPercent else { return 0.14 }
+            let clamped = max(0, min(100, percent))
+            return max(0.08, CGFloat(clamped / 100.0))
+        }()
+
+        let ringProgress: CGFloat = isBrightPeak ? 1.0 : normalProgress
+        let strokeColor: Color = isBrightPeak ? Color.white : normalStrokeColor
+        let ringOpacity: Double = isBlinking ? (0.20 + 0.80 * blink) : 1.0
+
+        ZStack {
+            Circle()
+                .stroke(
+                    Color.white.opacity(slot.usedPercent == nil ? 0.16 : 0.24),
+                    lineWidth: 1.8
+                )
+
+            Circle()
+                .trim(from: 0, to: ringProgress)
+                .stroke(
+                    strokeColor,
+                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.easeOut(duration: 0.22), value: normalProgress)
+        }
+        .frame(width: 8.2, height: 8.2)
+        .opacity(ringOpacity)
+        .overlay {
+            if isBrightPeak {
+                Circle()
+                    .stroke(accent.opacity(0.90 * blink), lineWidth: 2.4)
+                    .frame(width: 9.2, height: 9.2)
+                    .blur(radius: 1.9)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: 10, height: 10)
     }
 
     @ViewBuilder

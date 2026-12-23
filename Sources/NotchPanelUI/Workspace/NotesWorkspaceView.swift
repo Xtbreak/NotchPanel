@@ -188,13 +188,16 @@ public struct NotesWorkspaceView: View {
     }
 
     private func modeChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
-            .font(.system(size: 10.5, weight: active ? .semibold : .regular))
-            .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 3)
-            .background(active ? NotchTheme.surfaceSelected : Color.clear, in: Capsule())
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 10.5, weight: active ? .semibold : .regular))
+                .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .background(active ? NotchTheme.surfaceSelected : Color.clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

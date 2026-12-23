@@ -296,7 +296,7 @@ public struct WorkspaceRootView: View {
     }
 
     private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot, isDual: Bool) -> String {
-        let side = isDual ? "\(slot.position.shortLabel)竖条 · " : "竖条 · "
+        let side = isDual ? "\(slot.position.shortLabel)竖条 · " : "环形 · "
         if let percent = slot.usedPercent {
             let label = slot.quotaLabel ?? "使用额度"
             return "\(side)\(slot.source.displayName) \(label) \(Int(percent.rounded()))%"

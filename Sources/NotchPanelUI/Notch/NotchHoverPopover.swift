@@ -109,11 +109,24 @@ public struct NotchHoverPopoverView: View {
                 } ?? NotchTheme.agentAccentColor(for: slot.source).opacity(0.55)
 
                 HStack(spacing: 5) {
-                    Capsule(style: .continuous)
-                        .fill(accent)
-                        .frame(width: 3, height: 11)
+                    if barSlots.count == 1 {
+                        let progress = CGFloat(max(0.14, min(1.0, (slot.usedPercent ?? 0) / 100.0)))
+                        ZStack {
+                            Circle()
+                                .stroke(Color.white.opacity(0.20), lineWidth: 1.6)
+                            Circle()
+                                .trim(from: 0, to: progress)
+                                .stroke(accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                                .rotationEffect(.degrees(-90))
+                        }
+                        .frame(width: 9, height: 9)
+                    } else {
+                        Capsule(style: .continuous)
+                            .fill(accent)
+                            .frame(width: 3, height: 11)
+                    }
 
-                    Text(barSlots.count > 1 ? "\(slot.position.shortLabel)：\(slot.source.displayName)" : "竖条：\(slot.source.displayName)")
+                    Text(barSlots.count > 1 ? "\(slot.position.shortLabel)：\(slot.source.displayName)" : "环形：\(slot.source.displayName)")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
@@ -138,7 +151,7 @@ public struct NotchHoverPopoverView: View {
     private func sourceStatusCard(_ status: AgentSourceConnectionStatus) -> some View {
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
         let sideTag = barSlots.first(where: { $0.source == status.source }).map { slot in
-            barSlots.count > 1 ? "\(slot.position.shortLabel)竖条" : "当前竖条"
+            barSlots.count > 1 ? "\(slot.position.shortLabel)竖条" : "环形"
         }
 
         VStack(alignment: .leading, spacing: 5) {

@@ -109,7 +109,7 @@ struct SettingsAgentMonitorSection: View {
             card {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("刘海额度竖条")
+                        Text("刘海额度指示")
                             .font(.system(size: 12.5, weight: .semibold))
                         Spacer()
                         if !slots.isEmpty {
@@ -146,7 +146,7 @@ struct SettingsAgentMonitorSection: View {
                     } else if let only = enabledQuota.first {
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
                         HStack {
-                            Text("当前竖条")
+                            Text("当前环形")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(NotchTheme.textSecondary)
                             Spacer()
@@ -155,7 +155,7 @@ struct SettingsAgentMonitorSection: View {
                                 .foregroundStyle(NotchTheme.agentAccentColor(for: only))
                         }
                     } else {
-                        Text("至少开启一个来源后将在刘海左侧显示额度竖条")
+                        Text("至少开启一个来源后将在刘海左侧显示额度指示")
                             .font(.system(size: 11.5))
                             .foregroundStyle(NotchTheme.textTertiary)
                     }
@@ -220,14 +220,32 @@ struct SettingsAgentMonitorSection: View {
     @ViewBuilder
     private func barVisualLegend(slots: [AgentQuotaBarSlot]) -> some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2.5) {
-                ForEach(slots) { slot in
-                    let fillColor = slot.usedPercent.map {
-                        NotchTheme.agentQuotaBarColor(source: slot.source, percent: $0)
-                    } ?? NotchTheme.agentAccentColor(for: slot.source)
-                    Capsule(style: .continuous)
-                        .fill(fillColor)
-                        .frame(width: slots.count == 1 ? 3 : 2.5, height: 12)
+            Group {
+                if slots.count == 1, let single = slots.first {
+                    let ringColor = single.usedPercent.map {
+                        NotchTheme.agentQuotaBarColor(source: single.source, percent: $0)
+                    } ?? NotchTheme.agentAccentColor(for: single.source)
+                    let progress = CGFloat(max(0.18, min(1.0, (single.usedPercent ?? 45) / 100.0)))
+                    ZStack {
+                        Circle()
+                            .stroke(Color.white.opacity(0.22), lineWidth: 1.8)
+                        Circle()
+                            .trim(from: 0, to: progress)
+                            .stroke(ringColor, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 9, height: 9)
+                } else {
+                    HStack(spacing: 2.5) {
+                        ForEach(slots) { slot in
+                            let fillColor = slot.usedPercent.map {
+                                NotchTheme.agentQuotaBarColor(source: slot.source, percent: $0)
+                            } ?? NotchTheme.agentAccentColor(for: slot.source)
+                            Capsule(style: .continuous)
+                                .fill(fillColor)
+                                .frame(width: 2.5, height: 12)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 6)
@@ -241,7 +259,7 @@ struct SettingsAgentMonitorSection: View {
             ForEach(slots) { slot in
                 let label = slots.count > 1
                     ? "\(slot.position.shortLabel)：\(slot.source.displayName)"
-                    : slot.source.displayName
+                    : "环形：\(slot.source.displayName)"
                 Button {
                     store.triggerTestBarBlink(for: slot.source)
                 } label: {
@@ -257,9 +275,10 @@ struct SettingsAgentMonitorSection: View {
                     .padding(.vertical, 3)
                     .background(Color.white.opacity(0.05), in: Capsule())
                     .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("点击预览\(label)对应竖条 2 秒闪烁")
+                .help("点击预览\(label) 2 秒闪烁")
             }
         }
     }
@@ -335,7 +354,7 @@ struct SettingsAgentMonitorSection: View {
         ]
 
         return HStack {
-            Text("单竖条来源")
+            Text("单环来源")
                 .font(.system(size: 12, weight: .medium))
             Spacer()
             NotchDropdownPicker(

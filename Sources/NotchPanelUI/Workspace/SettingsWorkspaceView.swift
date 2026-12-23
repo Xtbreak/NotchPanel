@@ -7,6 +7,7 @@ public struct SettingsWorkspaceView: View {
     public let onOpenAPIConfig: () -> Void
 
     @ViewState private var selectedSection: SettingsSection = .general
+    @ViewState private var hoveredSection: SettingsSection?
 
     public init(store: AppStore, onOpenAPIConfig: @escaping () -> Void) {
         self.store = store
@@ -35,6 +36,8 @@ public struct SettingsWorkspaceView: View {
             VStack(spacing: 3) {
                 ForEach(SettingsSection.allCases) { section in
                     let selected = selectedSection == section
+                    let hovered = hoveredSection == section
+                    let rowShape = RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
                     Button {
                         selectedSection = section
                     } label: {
@@ -44,23 +47,30 @@ public struct SettingsWorkspaceView: View {
                                 .frame(width: 16)
                             Text(section.rawValue)
                                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                            Spacer()
+                            Spacer(minLength: 0)
                         }
                         .foregroundStyle(selected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7.5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .background(
-                            selected ? NotchTheme.surfaceGraphite : Color.clear,
-                            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                            selected
+                                ? NotchTheme.surfaceGraphite
+                                : (hovered ? NotchTheme.surfaceHover.opacity(0.65) : Color.clear),
+                            in: rowShape
                         )
                         .overlay {
                             if selected {
-                                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                                rowShape
                                     .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.65)
                             }
                         }
+                        .contentShape(rowShape)
                     }
                     .buttonStyle(.plain)
+                    .onHover { inside in
+                        hoveredSection = inside ? section : (hoveredSection == section ? nil : hoveredSection)
+                    }
                 }
                 Spacer()
             }
