@@ -36,12 +36,12 @@ public struct RecordingsWorkspaceView: View {
         .onDisappear { stopPlayback() }
     }
 
-    // MARK: - 左侧：焦点录音控制区 + 极简无框历史列表
+    // MARK: - 左侧：三键声波录音控制舱 + 极简历史列表
     private var leftColumn: some View {
         VStack(spacing: 0) {
-            recorderFocalControl
-                .padding(.horizontal, 14)
-                .padding(.top, 11)
+            RecorderControlDeckView(store: store)
+                .padding(.horizontal, 10)
+                .padding(.top, 10)
                 .padding(.bottom, 10)
 
             Rectangle()
@@ -50,116 +50,6 @@ public struct RecordingsWorkspaceView: View {
 
             recordingsList
         }
-    }
-
-    private var recorderFocalControl: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // 仅保留纯净录音状态指示（音源切换完全归口到设置页）
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusDotColor)
-                    .frame(width: 6.5, height: 6.5)
-                Text(statusTitle)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(statusTextColor)
-                Spacer()
-            }
-
-            // 计时 + 主录音按钮焦点区
-            HStack(alignment: .center, spacing: 8) {
-                Text(NotchFormatters.clockDuration(store.isRecording ? store.recordingElapsed : 0))
-                    .font(.system(size: 24, weight: .light))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .foregroundStyle(store.isRecording ? NotchTheme.textPrimary : NotchTheme.textTertiary)
-
-                Spacer(minLength: 6)
-
-                if store.isRecording {
-                    HStack(spacing: 6) {
-                        Button {
-                            Task { await store.toggleRecordingPause() }
-                        } label: {
-                            Image(systemName: store.isRecordingPaused ? "play.fill" : "pause.fill")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundStyle(NotchTheme.textPrimary)
-                                .frame(width: 30, height: 30)
-                                .background(NotchTheme.surfaceGraphite, in: Circle())
-                                .overlay(Circle().strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.7))
-                        }
-                        .buttonStyle(.plain)
-                        .help(store.isRecordingPaused ? "继续录音" : "暂停录音")
-
-                        Button {
-                            Task { await store.stopRecording() }
-                        } label: {
-                            HStack(spacing: 5) {
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill(Color.black.opacity(0.88))
-                                    .frame(width: 7.5, height: 7.5)
-                                Text("完成")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                    .lineLimit(1)
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundStyle(Color.black.opacity(0.90))
-                            .padding(.horizontal, 12)
-                            .frame(height: 30)
-                            .background(NotchTheme.recordingAmber, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .help("停止并保存 M4A")
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                } else {
-                    Button {
-                        Task { await store.startRecording() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(NotchTheme.recordingCrimson)
-                                .frame(width: 8, height: 8)
-                            Text(store.isSavingRecording ? "保存中..." : "开始录音")
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(NotchTheme.textPrimary)
-                        .padding(.horizontal, 13)
-                        .frame(height: 30)
-                        .background(NotchTheme.surfaceGraphite, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.isSavingRecording)
-                }
-            }
-        }
-    }
-
-    private var statusDotColor: Color {
-        if store.isSavingRecording { return NotchTheme.quotaNormal }
-        if store.isRecording {
-            return store.isRecordingPaused ? NotchTheme.warningAmber : NotchTheme.recordingCrimson
-        }
-        return NotchTheme.textTertiary.opacity(0.6)
-    }
-
-    private var statusTextColor: Color {
-        if store.isSavingRecording { return NotchTheme.quotaNormal }
-        if store.isRecording {
-            return store.isRecordingPaused ? NotchTheme.warningAmber : NotchTheme.textPrimary
-        }
-        return NotchTheme.textSecondary
-    }
-
-    private var statusTitle: String {
-        if store.isSavingRecording { return "保存中" }
-        if store.isRecording {
-            return store.isRecordingPaused ? "已暂停" : "录音中"
-        }
-        return "准备就绪"
     }
 
     private var recordingsList: some View {
