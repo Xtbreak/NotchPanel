@@ -170,9 +170,9 @@ struct SettingsAgentMonitorSection: View {
 
     private var tierLegendRow: some View {
         HStack(spacing: 12) {
-            tierChip(label: "充足", color: NotchTheme.quotaSufficient)
-            tierChip(label: "一般", color: NotchTheme.quotaModerate)
-            tierChip(label: "不足", color: NotchTheme.quotaLow)
+            tierChip(label: "充足 ≥50%", color: NotchTheme.quotaSufficient)
+            tierChip(label: "一般 20–49%", color: NotchTheme.quotaModerate)
+            tierChip(label: "不足 <20%", color: NotchTheme.quotaLow)
             Spacer()
         }
     }
@@ -197,6 +197,13 @@ struct SettingsAgentMonitorSection: View {
                 summary: isOn.wrappedValue ? "检测中" : "未启用"
             )
         let color = NotchTheme.connectionColor(for: status.state)
+        let displaySummary: String = {
+            if status.state == .connected, let used = status.latestQuotaPercent {
+                let remaining = Int(max(0, min(100, 100 - used)).rounded())
+                return "已连接 · 剩 \(remaining)%"
+            }
+            return status.summary
+        }()
 
         HStack(spacing: 8) {
             Text(source.displayName)
@@ -207,7 +214,7 @@ struct SettingsAgentMonitorSection: View {
                 Circle()
                     .fill(color)
                     .frame(width: 5.5, height: 5.5)
-                Text(status.summary)
+                Text(displaySummary)
                     .font(.system(size: 11, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(color)
@@ -237,13 +244,13 @@ struct SettingsAgentMonitorSection: View {
     @ViewBuilder
     private func ringVisualLegend(slots: [AgentQuotaBarSlot]) -> some View {
         HStack(spacing: 8) {
-            // 同心额度环微缩预览
+            // 同心额度环微缩预览（有色弧代表剩余额度）
             ZStack {
                 if slots.count == 1, let single = slots.first {
-                    miniRing(percent: single.usedPercent, diameter: 12, lineWidth: 2.4)
+                    miniRing(remainingPercent: single.remainingPercent, diameter: 12, lineWidth: 2.4)
                 } else if slots.count >= 2 {
-                    miniRing(percent: slots[0].usedPercent, diameter: 15, lineWidth: 2.0)
-                    miniRing(percent: slots[1].usedPercent, diameter: 9.2, lineWidth: 1.9)
+                    miniRing(remainingPercent: slots[0].remainingPercent, diameter: 15, lineWidth: 2.0)
+                    miniRing(remainingPercent: slots[1].remainingPercent, diameter: 9.2, lineWidth: 1.9)
                 }
                 Circle()
                     .fill(NotchTheme.recordingAmber.opacity(0.75))
@@ -258,7 +265,7 @@ struct SettingsAgentMonitorSection: View {
 
             ForEach(slots) { slot in
                 let label = "\(slot.position.shortLabel)：\(slot.source.displayName)"
-                let dotColor = slot.usedPercent.map { NotchTheme.quotaColor(for: $0) } ?? NotchTheme.textTertiary
+                let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
                 Button {
                     store.triggerTestBarBlink(for: slot.source)
                 } label: {
@@ -283,16 +290,22 @@ struct SettingsAgentMonitorSection: View {
     }
 
     @ViewBuilder
-    private func miniRing(percent: Double?, diameter: CGFloat, lineWidth: CGFloat) -> some View {
-        let color = percent.map { NotchTheme.quotaColor(for: $0) } ?? Color.white.opacity(0.36)
-        let progress = CGFloat(max(0.14, min(1.0, (percent ?? 14) / 100.0)))
+    private func miniRing(remainingPercent: Double?, diameter: CGFloat, lineWidth: CGFloat) -> some View {
+        let color = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? Color.white.opacity(0.36)
+        let progress: CGFloat = {
+            guard let remainingPercent else { return 0.14 }
+            if remainingPercent <= 0.5 { return 0 }
+            return CGFloat(max(0.08, min(1.0, remainingPercent / 100.0)))
+        }()
         ZStack {
             Circle()
                 .stroke(Color.white.opacity(0.20), lineWidth: lineWidth)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            if progress > 0 {
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
         }
         .frame(width: diameter, height: diameter)
     }

@@ -259,9 +259,10 @@ public struct WorkspaceRootView: View {
                         .frame(width: 0.5, height: 9)
                 }
 
+                let remaining = slot.remainingPercent
                 let dotColor: Color = {
-                    if let percent = slot.usedPercent {
-                        return NotchTheme.quotaColor(for: percent)
+                    if let remaining {
+                        return NotchTheme.quotaColor(remainingPercent: remaining)
                     }
                     return NotchTheme.textTertiary.opacity(0.6)
                 }()
@@ -281,10 +282,10 @@ public struct WorkspaceRootView: View {
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.textTertiary)
 
-                    Text(slot.usedPercent.map { "\(Int($0.rounded()))%" } ?? "—")
+                    Text(remaining.map { "\(Int($0.rounded()))%" } ?? "—")
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : NotchTheme.textSecondary)
+                        .foregroundStyle(remaining == nil ? NotchTheme.textTertiary : NotchTheme.textSecondary)
                 }
                 .help(quotaSlotTooltip(slot))
             }
@@ -297,10 +298,10 @@ public struct WorkspaceRootView: View {
 
     private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot) -> String {
         let prefix = "\(slot.position.shortLabel) · "
-        if let percent = slot.usedPercent {
-            let label = slot.quotaLabel ?? "使用额度"
-            let tier = AgentQuotaTier.from(usedPercent: percent).displayLabel
-            return "\(prefix)\(slot.source.displayName) \(label) \(Int(percent.rounded()))%（\(tier)）"
+        if let remaining = slot.remainingPercent {
+            let label = slot.quotaLabel ?? "额度"
+            let tier = AgentQuotaTier.from(remainingPercent: remaining).displayLabel
+            return "\(prefix)\(slot.source.displayName) \(label)剩余 \(Int(remaining.rounded()))%（\(tier)）"
         }
         return "\(prefix)\(slot.source.displayName) \(slot.connectionState.displayLabel)"
     }

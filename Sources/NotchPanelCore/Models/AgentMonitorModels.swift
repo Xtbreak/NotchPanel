@@ -96,10 +96,15 @@ public enum AgentQuotaTier: String, Codable, Sendable, Equatable {
         }
     }
 
-    public static func from(usedPercent: Double) -> AgentQuotaTier {
-        if usedPercent >= 85 { return .low }
-        if usedPercent >= 60 { return .moderate }
+    public static func from(remainingPercent: Double) -> AgentQuotaTier {
+        let clamped = min(max(remainingPercent, 0), 100)
+        if clamped < 20 { return .low }
+        if clamped < 50 { return .moderate }
         return .sufficient
+    }
+
+    public static func from(usedPercent: Double) -> AgentQuotaTier {
+        from(remainingPercent: 100 - usedPercent)
     }
 }
 
@@ -132,6 +137,10 @@ public struct AgentQuotaBarSlot: Identifiable, Sendable, Equatable {
     public let usedPercent: Double?
     public let quotaLabel: String?
     public let connectionState: AgentConnectionState
+
+    public var remainingPercent: Double? {
+        usedPercent.map { min(max(100 - $0, 0), 100) }
+    }
 
     public init(
         position: AgentBarSlotPosition,
@@ -185,6 +194,10 @@ public struct QuotaWindow: Codable, Sendable, Equatable {
         self.kind = kind
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
+    }
+
+    public var remainingPercent: Double {
+        min(max(100 - usedPercent, 0), 100)
     }
 }
 

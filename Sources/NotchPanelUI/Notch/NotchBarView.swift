@@ -146,40 +146,45 @@ public struct NotchBarView: View {
         let blink = blinkIntensities[slot.source] ?? 0
         let isBlinking = blink > 0.001
         let isBrightPeak = isBlinking && blink > 0.35
+        let remaining = slot.remainingPercent
+        let isExhausted = (remaining ?? 1) <= 0.5 && remaining != nil
 
         let tierColor: Color = {
-            if let percent = slot.usedPercent {
-                return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
+            if let remaining {
+                return NotchTheme.quotaColor(remainingPercent: remaining)
             }
             return Color.white.opacity(0.36)
         }()
 
+        // 有色圆弧代表剩余用量（100% 满环，随消耗递减，底轨代表已用部分）
         let normalProgress: CGFloat = {
-            guard let percent = slot.usedPercent else { return 0.12 }
-            let clamped = max(0, min(100, percent))
-            return max(0.08, CGFloat(clamped / 100.0))
+            guard let remaining else { return 0.12 }
+            if remaining <= 0.5 { return 0 }
+            return max(0.06, min(1.0, CGFloat(remaining / 100.0)))
         }()
 
         let ringProgress: CGFloat = isBrightPeak ? 1.0 : normalProgress
         let strokeColor: Color = isBrightPeak ? Color.white : tierColor
         let ringOpacity: Double = isBlinking ? (0.18 + 0.82 * blink) : 1.0
-        let glowColor: Color = slot.usedPercent == nil ? NotchTheme.completionPulse : tierColor
+        let glowColor: Color = remaining == nil ? NotchTheme.completionPulse : tierColor
+        let trackColor: Color = isExhausted
+            ? NotchTheme.quotaLow.opacity(0.32)
+            : Color.white.opacity(remaining == nil ? 0.14 : 0.18)
 
         ZStack {
             Circle()
-                .stroke(
-                    Color.white.opacity(slot.usedPercent == nil ? 0.14 : 0.22),
-                    lineWidth: lineWidth
-                )
+                .stroke(trackColor, lineWidth: lineWidth)
 
-            Circle()
-                .trim(from: 0, to: ringProgress)
-                .stroke(
-                    strokeColor,
-                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.24), value: normalProgress)
+            if ringProgress > 0 {
+                Circle()
+                    .trim(from: 0, to: ringProgress)
+                    .stroke(
+                        strokeColor,
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeOut(duration: 0.24), value: normalProgress)
+            }
         }
         .frame(width: pathDiameter, height: pathDiameter)
         .opacity(ringOpacity)

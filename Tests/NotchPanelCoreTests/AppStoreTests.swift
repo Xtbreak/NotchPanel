@@ -76,7 +76,10 @@ struct AppStoreTests {
         #expect(store.quotaBarSlots.map(\.source) == [.codex, .claude])
         #expect(store.quotaBarSlots.map(\.position) == [.left, .right])
         #expect(store.quotaBarSlots.map(\.position.shortLabel) == ["外环", "内环"])
-        #expect(AgentQuotaTier.from(usedPercent: 59) == .sufficient)
+        #expect(AgentQuotaTier.from(remainingPercent: 50) == .sufficient)
+        #expect(AgentQuotaTier.from(remainingPercent: 49) == .moderate)
+        #expect(AgentQuotaTier.from(remainingPercent: 19) == .low)
+        #expect(AgentQuotaTier.from(usedPercent: 40) == .sufficient)
         #expect(AgentQuotaTier.from(usedPercent: 60) == .moderate)
         #expect(AgentQuotaTier.from(usedPercent: 85) == .low)
 

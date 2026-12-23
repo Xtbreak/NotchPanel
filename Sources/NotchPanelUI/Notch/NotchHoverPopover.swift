@@ -104,7 +104,8 @@ public struct NotchHoverPopoverView: View {
     private var ringLegendHeader: some View {
         HStack(spacing: 8) {
             ForEach(barSlots) { slot in
-                let tierColor = slot.usedPercent.map { NotchTheme.quotaColor(for: $0) } ?? NotchTheme.textTertiary
+                let remaining = slot.remainingPercent
+                let tierColor = remaining.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
 
                 HStack(spacing: 6) {
                     ringSlotGlyph(slot: slot, color: tierColor)
@@ -113,10 +114,10 @@ public struct NotchHoverPopoverView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
-                    Text(slot.usedPercent.map { "\(Int($0.rounded()))%" } ?? "—")
+                    Text(remaining.map { "剩 \(Int($0.rounded()))%" } ?? "—")
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : tierColor)
+                        .foregroundStyle(remaining == nil ? NotchTheme.textTertiary : tierColor)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
@@ -133,13 +134,19 @@ public struct NotchHoverPopoverView: View {
     @ViewBuilder
     private func ringSlotGlyph(slot: AgentQuotaBarSlot, color: Color) -> some View {
         if barSlots.count == 1 {
-            let progress = CGFloat(max(0.14, min(1.0, (slot.usedPercent ?? 14) / 100.0)))
+            let progress: CGFloat = {
+                guard let remaining = slot.remainingPercent else { return 0.14 }
+                if remaining <= 0.5 { return 0 }
+                return CGFloat(max(0.08, min(1.0, remaining / 100.0)))
+            }()
             ZStack {
                 Circle().stroke(Color.white.opacity(0.20), lineWidth: 1.8)
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                if progress > 0 {
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
             }
             .frame(width: 11, height: 11)
         } else {
@@ -160,7 +167,14 @@ public struct NotchHoverPopoverView: View {
     private func sourceStatusCard(_ status: AgentSourceConnectionStatus) -> some View {
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
         let ringTag = barSlots.first(where: { $0.source == status.source })?.position.shortLabel
-        let tier = status.latestQuotaPercent.map { AgentQuotaTier.from(usedPercent: $0) }
+        let remainingPercent = status.latestQuotaPercent.map { max(0, min(100, 100 - $0)) }
+        let tier = remainingPercent.map { AgentQuotaTier.from(remainingPercent: $0) }
+        let displaySummary: String = {
+            if status.state == .connected, let remainingPercent {
+                return "已连接 · 剩 \(Int(remainingPercent.rounded()))%"
+            }
+            return status.summary
+        }()
 
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
@@ -193,7 +207,7 @@ public struct NotchHoverPopoverView: View {
 
                 Spacer()
 
-                Text(status.summary)
+                Text(displaySummary)
                     .font(.system(size: 10.5, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(NotchTheme.connectionColor(for: status.state))
@@ -202,24 +216,24 @@ public struct NotchHoverPopoverView: View {
             HStack(spacing: 10) {
                 if let five = latestSession?.fiveHourQuota {
                     metricPill(
-                        label: "5小时",
-                        valueText: "\(Int(five.usedPercent.rounded()))%",
-                        color: NotchTheme.quotaColor(for: five.usedPercent)
+                        label: "5小时剩",
+                        valueText: "\(Int(five.remainingPercent.rounded()))%",
+                        color: NotchTheme.quotaColor(remainingPercent: five.remainingPercent)
                     )
                 }
                 if let weekly = latestSession?.weeklyQuota {
                     metricPill(
-                        label: "周额度",
-                        valueText: "\(Int(weekly.usedPercent.rounded()))%",
-                        color: NotchTheme.quotaColor(for: weekly.usedPercent)
+                        label: "周剩",
+                        valueText: "\(Int(weekly.remainingPercent.rounded()))%",
+                        color: NotchTheme.quotaColor(remainingPercent: weekly.remainingPercent)
                     )
                 }
                 if latestSession?.fiveHourQuota == nil && latestSession?.weeklyQuota == nil,
-                   let pct = status.latestQuotaPercent {
+                   let rem = remainingPercent {
                     metricPill(
-                        label: status.latestQuotaLabel ?? "额度",
-                        valueText: "\(Int(pct.rounded()))%",
-                        color: NotchTheme.quotaColor(for: pct)
+                        label: "\(status.latestQuotaLabel ?? "额度")剩",
+                        valueText: "\(Int(rem.rounded()))%",
+                        color: NotchTheme.quotaColor(remainingPercent: rem)
                     )
                 }
 

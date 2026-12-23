@@ -72,6 +72,10 @@ public enum NotchTheme {
         }
     }
 
+    public static func quotaColor(remainingPercent: Double) -> Color {
+        quotaTierColor(for: AgentQuotaTier.from(remainingPercent: remainingPercent))
+    }
+
     public static func agentQuotaBarColor(source: AgentSource, percent: Double) -> Color {
         quotaTierColor(for: AgentQuotaTier.from(usedPercent: percent))
     }
