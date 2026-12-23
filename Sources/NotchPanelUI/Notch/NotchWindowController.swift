@@ -244,6 +244,7 @@ private struct NotchBarContainerView: View {
         NotchBarView(
             geometry: geometry,
             isRecording: store.isRecording,
+            isRecordingPaused: store.isRecordingPaused,
             isAIMonitorEnabled: store.settings.agentMonitor.enabled,
             barSlots: store.quotaBarSlots,
             completionEvent: store.lastCompletedAgent,

@@ -109,19 +109,21 @@ struct SettingsAgentMonitorSection: View {
             card {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("刘海额度指示")
+                        Text("刘海额度环")
                             .font(.system(size: 12.5, weight: .semibold))
                         Spacer()
                         if !slots.isEmpty {
-                            barVisualLegend(slots: slots)
+                            ringVisualLegend(slots: slots)
                         }
                     }
+
+                    tierLegendRow
 
                     if enabledQuota.count >= 2 {
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                         HStack {
-                            Text("同时显示双竖条")
+                            Text("双环同时显示")
                                 .font(.system(size: 12, weight: .medium))
                             Spacer()
                             Toggle("", isOn: Binding(
@@ -139,23 +141,23 @@ struct SettingsAgentMonitorSection: View {
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                         if monitor.showDualBars {
-                            dualBarAssignmentRow(monitor: monitor)
+                            dualRingAssignmentRow(monitor: monitor)
                         } else {
-                            singleBarPickerRow(monitor: monitor)
+                            singleRingPickerRow(monitor: monitor)
                         }
                     } else if let only = enabledQuota.first {
                         Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
                         HStack {
-                            Text("当前环形")
+                            Text("当前单环")
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(NotchTheme.textSecondary)
                             Spacer()
                             Text(only.displayName)
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(NotchTheme.agentAccentColor(for: only))
+                                .foregroundStyle(NotchTheme.textPrimary)
                         }
                     } else {
-                        Text("至少开启一个来源后将在刘海左侧显示额度指示")
+                        Text("至少开启一个来源后将在刘海左侧显示额度环")
                             .font(.system(size: 11.5))
                             .foregroundStyle(NotchTheme.textTertiary)
                     }
@@ -163,6 +165,26 @@ struct SettingsAgentMonitorSection: View {
                 .disabled(!monitor.enabled)
                 .opacity(monitor.enabled ? 1 : 0.45)
             }
+        }
+    }
+
+    private var tierLegendRow: some View {
+        HStack(spacing: 12) {
+            tierChip(label: "充足", color: NotchTheme.quotaSufficient)
+            tierChip(label: "一般", color: NotchTheme.quotaModerate)
+            tierChip(label: "不足", color: NotchTheme.quotaLow)
+            Spacer()
+        }
+    }
+
+    private func tierChip(label: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(color)
+                .frame(width: 5.5, height: 5.5)
+            Text(label)
+                .font(.system(size: 10.5))
+                .foregroundStyle(NotchTheme.textTertiary)
         }
     }
 
@@ -177,11 +199,6 @@ struct SettingsAgentMonitorSection: View {
         let color = NotchTheme.connectionColor(for: status.state)
 
         HStack(spacing: 8) {
-            Capsule(style: .continuous)
-                .fill(NotchTheme.agentAccentColor(for: source))
-                .frame(width: 3, height: 14)
-                .opacity(isOn.wrappedValue ? 1 : 0.35)
-
             Text(source.displayName)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(NotchTheme.textPrimary)
@@ -218,54 +235,36 @@ struct SettingsAgentMonitorSection: View {
     }
 
     @ViewBuilder
-    private func barVisualLegend(slots: [AgentQuotaBarSlot]) -> some View {
+    private func ringVisualLegend(slots: [AgentQuotaBarSlot]) -> some View {
         HStack(spacing: 8) {
-            Group {
+            // 同心额度环微缩预览
+            ZStack {
                 if slots.count == 1, let single = slots.first {
-                    let ringColor = single.usedPercent.map {
-                        NotchTheme.agentQuotaBarColor(source: single.source, percent: $0)
-                    } ?? NotchTheme.agentAccentColor(for: single.source)
-                    let progress = CGFloat(max(0.18, min(1.0, (single.usedPercent ?? 45) / 100.0)))
-                    ZStack {
-                        Circle()
-                            .stroke(Color.white.opacity(0.22), lineWidth: 1.8)
-                        Circle()
-                            .trim(from: 0, to: progress)
-                            .stroke(ringColor, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 9, height: 9)
-                } else {
-                    HStack(spacing: 2.5) {
-                        ForEach(slots) { slot in
-                            let fillColor = slot.usedPercent.map {
-                                NotchTheme.agentQuotaBarColor(source: slot.source, percent: $0)
-                            } ?? NotchTheme.agentAccentColor(for: slot.source)
-                            Capsule(style: .continuous)
-                                .fill(fillColor)
-                                .frame(width: 2.5, height: 12)
-                        }
-                    }
+                    miniRing(percent: single.usedPercent, diameter: 12, lineWidth: 2.4)
+                } else if slots.count >= 2 {
+                    miniRing(percent: slots[0].usedPercent, diameter: 15, lineWidth: 2.0)
+                    miniRing(percent: slots[1].usedPercent, diameter: 9.2, lineWidth: 1.9)
                 }
+                Circle()
+                    .fill(NotchTheme.recordingAmber.opacity(0.75))
+                    .frame(width: 3.6, height: 3.6)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(Color.black, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(width: 20, height: 20)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
             )
 
             ForEach(slots) { slot in
-                let label = slots.count > 1
-                    ? "\(slot.position.shortLabel)：\(slot.source.displayName)"
-                    : "环形：\(slot.source.displayName)"
+                let label = "\(slot.position.shortLabel)：\(slot.source.displayName)"
+                let dotColor = slot.usedPercent.map { NotchTheme.quotaColor(for: $0) } ?? NotchTheme.textTertiary
                 Button {
                     store.triggerTestBarBlink(for: slot.source)
                 } label: {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(NotchTheme.agentAccentColor(for: slot.source))
+                            .fill(dotColor)
                             .frame(width: 5.5, height: 5.5)
                         Text(label)
                             .font(.system(size: 11, weight: .medium))
@@ -283,13 +282,28 @@ struct SettingsAgentMonitorSection: View {
         }
     }
 
-    private func dualBarAssignmentRow(monitor: AgentMonitorSettings) -> some View {
+    @ViewBuilder
+    private func miniRing(percent: Double?, diameter: CGFloat, lineWidth: CGFloat) -> some View {
+        let color = percent.map { NotchTheme.quotaColor(for: $0) } ?? Color.white.opacity(0.36)
+        let progress = CGFloat(max(0.14, min(1.0, (percent ?? 14) / 100.0)))
+        ZStack {
+            Circle()
+                .stroke(Color.white.opacity(0.20), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: diameter, height: diameter)
+    }
+
+    private func dualRingAssignmentRow(monitor: AgentMonitorSettings) -> some View {
         let options = AgentSource.quotaSupportedSources.map {
             NotchDropdownOption(value: $0, title: $0.displayName)
         }
 
         return HStack(spacing: 8) {
-            Text("左竖条")
+            Text("外环")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(NotchTheme.textSecondary)
 
@@ -297,12 +311,12 @@ struct SettingsAgentMonitorSection: View {
                 options: options,
                 selection: Binding(
                     get: { monitor.leftBarSource },
-                    set: { newLeft in
+                    set: { newOuter in
                         var next = store.settings
-                        if newLeft == next.agentMonitor.rightBarSource {
+                        if newOuter == next.agentMonitor.rightBarSource {
                             next.agentMonitor.rightBarSource = next.agentMonitor.leftBarSource
                         }
-                        next.agentMonitor.leftBarSource = newLeft
+                        next.agentMonitor.leftBarSource = newOuter
                         store.saveSettings(next)
                     }
                 ),
@@ -311,20 +325,20 @@ struct SettingsAgentMonitorSection: View {
 
             Button {
                 var next = store.settings
-                let prevLeft = next.agentMonitor.leftBarSource
+                let prevOuter = next.agentMonitor.leftBarSource
                 next.agentMonitor.leftBarSource = next.agentMonitor.rightBarSource
-                next.agentMonitor.rightBarSource = prevLeft
+                next.agentMonitor.rightBarSource = prevOuter
                 store.saveSettings(next)
             } label: {
                 Image(systemName: "arrow.left.arrow.right")
                     .font(.system(size: 10.5, weight: .semibold))
             }
             .buttonStyle(NotchPillButtonStyle(prominent: false))
-            .help("互换左右竖条")
+            .help("互换外环与内环")
 
             Spacer()
 
-            Text("右竖条")
+            Text("内环")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(NotchTheme.textSecondary)
 
@@ -332,12 +346,12 @@ struct SettingsAgentMonitorSection: View {
                 options: options,
                 selection: Binding(
                     get: { monitor.rightBarSource },
-                    set: { newRight in
+                    set: { newInner in
                         var next = store.settings
-                        if newRight == next.agentMonitor.leftBarSource {
+                        if newInner == next.agentMonitor.leftBarSource {
                             next.agentMonitor.leftBarSource = next.agentMonitor.rightBarSource
                         }
-                        next.agentMonitor.rightBarSource = newRight
+                        next.agentMonitor.rightBarSource = newInner
                         store.saveSettings(next)
                     }
                 ),
@@ -346,7 +360,7 @@ struct SettingsAgentMonitorSection: View {
         }
     }
 
-    private func singleBarPickerRow(monitor: AgentMonitorSettings) -> some View {
+    private func singleRingPickerRow(monitor: AgentMonitorSettings) -> some View {
         let singleOptions: [NotchDropdownOption<AgentBarDisplayPreference>] = [
             NotchDropdownOption(value: .autoLatest, title: "跟随最近活跃"),
             NotchDropdownOption(value: .codex, title: "仅显示 Codex"),

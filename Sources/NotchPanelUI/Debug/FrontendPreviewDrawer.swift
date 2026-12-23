@@ -24,11 +24,11 @@ public struct FrontendPreviewDrawer: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("1. 刘海左侧呼吸灯与竖条联动")
+                Text("1. 刘海同心额度环与环心录音灯")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(NotchTheme.textSecondary)
 
-                Button(store.isRecording ? "停止模拟录音" : "开始模拟录音（观察黄灯平滑呼吸）") {
+                Button(store.isRecording ? "停止模拟录音（观察黄灯快闪两下）" : "开始模拟录音（观察黄灯闪一下）") {
                     Task { await store.toggleRecording() }
                 }
                 .buttonStyle(NotchPillButtonStyle(prominent: store.isRecording))

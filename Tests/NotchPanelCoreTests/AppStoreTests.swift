@@ -75,6 +75,10 @@ struct AppStoreTests {
         #expect(store.agentSnapshot.sourceStatuses.count == 2)
         #expect(store.quotaBarSlots.map(\.source) == [.codex, .claude])
         #expect(store.quotaBarSlots.map(\.position) == [.left, .right])
+        #expect(store.quotaBarSlots.map(\.position.shortLabel) == ["外环", "内环"])
+        #expect(AgentQuotaTier.from(usedPercent: 59) == .sufficient)
+        #expect(AgentQuotaTier.from(usedPercent: 60) == .moderate)
+        #expect(AgentQuotaTier.from(usedPercent: 85) == .low)
 
         // 互换左右竖条并切换单/双竖条模式
         var swapped = store.settings

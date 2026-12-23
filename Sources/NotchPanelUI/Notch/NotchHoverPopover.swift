@@ -2,7 +2,7 @@ import NotchPanelCore
 import SwiftUI
 
 /// 鼠标悬停刘海时在下方轻弹的近黑石墨状态气泡：
-/// 展示左右竖条分别对应哪个 AI、各来源连接状态与账号使用额度明细。
+/// 展示单环 / 外环与内环分别对应哪个 AI、各来源连接状态与账号使用额度明细。
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
     public let barSlots: [AgentQuotaBarSlot]
@@ -60,7 +60,7 @@ public struct NotchHoverPopoverView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else {
-                barLegendHeader
+                ringLegendHeader
 
                 VStack(spacing: 6) {
                     ForEach(displayedStatuses) { status in
@@ -101,39 +101,22 @@ public struct NotchHoverPopoverView: View {
         }
     }
 
-    private var barLegendHeader: some View {
+    private var ringLegendHeader: some View {
         HStack(spacing: 8) {
             ForEach(barSlots) { slot in
-                let accent = slot.usedPercent.map {
-                    NotchTheme.agentQuotaBarColor(source: slot.source, percent: $0)
-                } ?? NotchTheme.agentAccentColor(for: slot.source).opacity(0.55)
+                let tierColor = slot.usedPercent.map { NotchTheme.quotaColor(for: $0) } ?? NotchTheme.textTertiary
 
-                HStack(spacing: 5) {
-                    if barSlots.count == 1 {
-                        let progress = CGFloat(max(0.14, min(1.0, (slot.usedPercent ?? 0) / 100.0)))
-                        ZStack {
-                            Circle()
-                                .stroke(Color.white.opacity(0.20), lineWidth: 1.6)
-                            Circle()
-                                .trim(from: 0, to: progress)
-                                .stroke(accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                                .rotationEffect(.degrees(-90))
-                        }
-                        .frame(width: 9, height: 9)
-                    } else {
-                        Capsule(style: .continuous)
-                            .fill(accent)
-                            .frame(width: 3, height: 11)
-                    }
+                HStack(spacing: 6) {
+                    ringSlotGlyph(slot: slot, color: tierColor)
 
-                    Text(barSlots.count > 1 ? "\(slot.position.shortLabel)：\(slot.source.displayName)" : "环形：\(slot.source.displayName)")
+                    Text("\(slot.position.shortLabel)：\(slot.source.displayName)")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
 
                     Text(slot.usedPercent.map { "\(Int($0.rounded()))%" } ?? "—")
                         .font(.system(size: 11, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : accent)
+                        .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : tierColor)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
@@ -148,11 +131,36 @@ public struct NotchHoverPopoverView: View {
     }
 
     @ViewBuilder
+    private func ringSlotGlyph(slot: AgentQuotaBarSlot, color: Color) -> some View {
+        if barSlots.count == 1 {
+            let progress = CGFloat(max(0.14, min(1.0, (slot.usedPercent ?? 14) / 100.0)))
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.20), lineWidth: 1.8)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 11, height: 11)
+        } else {
+            let isOuter = slot.position == .left
+            ZStack {
+                Circle()
+                    .stroke(isOuter ? color : Color.white.opacity(0.18), lineWidth: isOuter ? 1.8 : 1.1)
+                    .frame(width: 12, height: 12)
+                Circle()
+                    .stroke(isOuter ? Color.white.opacity(0.18) : color, lineWidth: isOuter ? 1.1 : 1.8)
+                    .frame(width: 7, height: 7)
+            }
+            .frame(width: 13, height: 13)
+        }
+    }
+
+    @ViewBuilder
     private func sourceStatusCard(_ status: AgentSourceConnectionStatus) -> some View {
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
-        let sideTag = barSlots.first(where: { $0.source == status.source }).map { slot in
-            barSlots.count > 1 ? "\(slot.position.shortLabel)竖条" : "环形"
-        }
+        let ringTag = barSlots.first(where: { $0.source == status.source })?.position.shortLabel
+        let tier = status.latestQuotaPercent.map { AgentQuotaTier.from(usedPercent: $0) }
 
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
@@ -164,13 +172,23 @@ public struct NotchHoverPopoverView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(NotchTheme.textPrimary)
 
-                if let sideTag {
-                    Text(sideTag)
+                if let ringTag {
+                    Text(ringTag)
                         .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.agentAccentColor(for: status.source))
+                        .foregroundStyle(NotchTheme.textSecondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
-                        .background(NotchTheme.agentAccentColor(for: status.source).opacity(0.14), in: Capsule())
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                }
+
+                if let tier {
+                    let tierColor = NotchTheme.quotaTierColor(for: tier)
+                    Text(tier.displayLabel)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(tierColor)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(tierColor.opacity(0.14), in: Capsule())
                 }
 
                 Spacer()
@@ -186,14 +204,14 @@ public struct NotchHoverPopoverView: View {
                     metricPill(
                         label: "5小时",
                         valueText: "\(Int(five.usedPercent.rounded()))%",
-                        color: NotchTheme.agentQuotaBarColor(source: status.source, percent: five.usedPercent)
+                        color: NotchTheme.quotaColor(for: five.usedPercent)
                     )
                 }
                 if let weekly = latestSession?.weeklyQuota {
                     metricPill(
                         label: "周额度",
                         valueText: "\(Int(weekly.usedPercent.rounded()))%",
-                        color: NotchTheme.agentQuotaBarColor(source: status.source, percent: weekly.usedPercent)
+                        color: NotchTheme.quotaColor(for: weekly.usedPercent)
                     )
                 }
                 if latestSession?.fiveHourQuota == nil && latestSession?.weeklyQuota == nil,
@@ -201,7 +219,7 @@ public struct NotchHoverPopoverView: View {
                     metricPill(
                         label: status.latestQuotaLabel ?? "额度",
                         valueText: "\(Int(pct.rounded()))%",
-                        color: NotchTheme.agentQuotaBarColor(source: status.source, percent: pct)
+                        color: NotchTheme.quotaColor(for: pct)
                     )
                 }
 

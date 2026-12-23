@@ -3,12 +3,14 @@ import SwiftUI
 
 /// 刘海常驻微交互条：
 /// - 总宽度固定为 physicalNotchWidth + 22pt，右侧严格 0pt 贴合物理刘海
-/// - 左侧 22pt 固定黑底内精确排布：3pt + 5.5pt 录音呼吸黄灯 + 2pt + 10pt 额度指示区 + 1.5pt
-/// - 单来源展示环形额度进度环，双来源并排展示左 / 右额度竖条
-/// - 对应 AI 回复完成时，仅该来源所在图形闪烁 2 秒，与录音慢速平滑呼吸一眼区分
+/// - 左侧 22pt 固定黑底内居中排布同心额度环（单来源粗单环，双来源外环 + 内环），录音黄灯置于环心
+/// - 额度环按「充足（绿）/ 一般（黄）/ 不足（红）」三档着色
+/// - 开始录音时环心黄灯清晰闪 1 下后常亮，结束录音时快闪 2 下后熄灭
+/// - 对应 AI 回复完成时，仅该来源所在环独立闪烁 2 秒
 public struct NotchBarView: View {
     public let geometry: NotchGeometrySnapshot
     public let isRecording: Bool
+    public let isRecordingPaused: Bool
     public let isAIMonitorEnabled: Bool
     public let barSlots: [AgentQuotaBarSlot]
     public let completionEvent: AgentCompletionEvent?
@@ -16,13 +18,17 @@ public struct NotchBarView: View {
     public let onHoverChange: (Bool) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var isBreathingHigh = false
+    @ViewState private var recordingDotOpacity: Double = 0
+    @ViewState private var recordingDotScale: CGFloat = 1.0
+    @ViewState private var recordingDotGlow: Double = 0
+    @ViewState private var recordingFlashTask: Task<Void, Never>?
     @ViewState private var blinkIntensities: [AgentSource: Double] = [:]
     @ViewState private var blinkTasks: [AgentSource: Task<Void, Never>] = [:]
 
     public init(
         geometry: NotchGeometrySnapshot,
         isRecording: Bool,
+        isRecordingPaused: Bool = false,
         isAIMonitorEnabled: Bool,
         barSlots: [AgentQuotaBarSlot],
         completionEvent: AgentCompletionEvent?,
@@ -31,11 +37,16 @@ public struct NotchBarView: View {
     ) {
         self.geometry = geometry
         self.isRecording = isRecording
+        self.isRecordingPaused = isRecordingPaused
         self.isAIMonitorEnabled = isAIMonitorEnabled
         self.barSlots = barSlots
         self.completionEvent = completionEvent
         self.onTap = onTap
         self.onHoverChange = onHoverChange
+    }
+
+    private var activeSlots: [AgentQuotaBarSlot] {
+        isAIMonitorEnabled ? Array(barSlots.prefix(2)) : []
     }
 
     public var body: some View {
@@ -49,19 +60,10 @@ public struct NotchBarView: View {
             )
             .fill(NotchTheme.notchBlack)
 
-            // 左侧固定 22pt 指示区（总宽恒定，内部并排互不遮挡）
-            HStack(spacing: 0) {
-                Color.clear.frame(width: 3)
-
-                recordingDot
-                    .frame(width: 5.5, height: 5.5)
-
-                Color.clear.frame(width: 2)
-
-                quotaBarsArea
-                    .frame(width: 10, height: 16, alignment: .center)
-
-                Color.clear.frame(width: 1.5)
+            // 左侧固定 22pt 指示区：同心额度环 + 环心录音黄灯
+            ZStack {
+                concentricRingsLayer
+                centerRecordingDot
             }
             .frame(width: NotchGeometrySnapshot.fixedLeftExtension, height: geometry.notchHeight)
         }
@@ -77,14 +79,32 @@ public struct NotchBarView: View {
             onHoverChange(hovering)
         }
         .onAppear {
-            syncBreathingAnimation(recording: isRecording)
+            if isRecording {
+                recordingDotOpacity = isRecordingPaused ? 0.45 : 0.92
+                recordingDotScale = 1.0
+                recordingDotGlow = isRecordingPaused ? 0.15 : 0.45
+            }
         }
         .onDisappear {
+            recordingFlashTask?.cancel()
+            recordingFlashTask = nil
             blinkTasks.values.forEach { $0.cancel() }
             blinkTasks.removeAll()
         }
-        .onChange(of: isRecording) { _, newValue in
-            syncBreathingAnimation(recording: newValue)
+        .onChange(of: isRecording) { oldValue, newValue in
+            guard oldValue != newValue else { return }
+            if newValue {
+                triggerRecordingStartFlash()
+            } else {
+                triggerRecordingStopDoubleFlash()
+            }
+        }
+        .onChange(of: isRecordingPaused) { _, paused in
+            guard isRecording else { return }
+            withAnimation(.easeInOut(duration: 0.18)) {
+                recordingDotOpacity = paused ? 0.45 : 0.92
+                recordingDotGlow = paused ? 0.15 : 0.45
+            }
         }
         .onChange(of: completionEvent?.id) { _, newID in
             guard newID != nil, let event = completionEvent, isAIMonitorEnabled else { return }
@@ -93,151 +113,181 @@ public struct NotchBarView: View {
     }
 
     @ViewBuilder
-    private var recordingDot: some View {
-        Circle()
-            .fill(NotchTheme.recordingAmber)
-            .opacity(isRecording ? (isBreathingHigh ? 1.0 : 0.30) : 0.0)
-            .shadow(
-                color: NotchTheme.recordingAmber.opacity(isRecording ? (isBreathingHigh ? 0.78 : 0.18) : 0),
-                radius: isBreathingHigh ? 3.5 : 1.0
-            )
-    }
-
-    @ViewBuilder
-    private var quotaBarsArea: some View {
-        if !isAIMonitorEnabled || barSlots.isEmpty {
-            Color.clear
-        } else if barSlots.count == 1, let single = barSlots.first {
-            quotaProgressRing(slot: single)
-        } else {
-            HStack(spacing: 2.5) {
-                ForEach(barSlots.prefix(2)) { slot in
-                    quotaMicroBar(slot: slot, barWidth: 2.5)
-                }
+    private var concentricRingsLayer: some View {
+        if activeSlots.count == 1, let single = activeSlots.first {
+            // 单环：外径 16.0pt（路径 13.2pt + 线宽 2.8pt），内孔 10.4pt 容纳环心黄灯
+            quotaRing(slot: single, pathDiameter: 13.2, lineWidth: 2.8)
+        } else if activeSlots.count == 2 {
+            // 同心双环：外环外径 19.5pt（路径 17.2pt + 线宽 2.3pt），1.1pt 纯黑环隙，内环外径 12.7pt（路径 10.6pt + 线宽 2.1pt）
+            ZStack {
+                quotaRing(slot: activeSlots[0], pathDiameter: 17.2, lineWidth: 2.3)
+                quotaRing(slot: activeSlots[1], pathDiameter: 10.6, lineWidth: 2.1)
             }
         }
     }
 
     @ViewBuilder
-    private func quotaProgressRing(slot: AgentQuotaBarSlot) -> some View {
+    private var centerRecordingDot: some View {
+        let dotSize: CGFloat = activeSlots.count == 2 ? 4.8 : 5.4
+        Circle()
+            .fill(NotchTheme.recordingAmber)
+            .frame(width: dotSize, height: dotSize)
+            .scaleEffect(recordingDotScale)
+            .opacity(recordingDotOpacity)
+            .shadow(
+                color: NotchTheme.recordingAmber.opacity(recordingDotGlow),
+                radius: recordingDotGlow > 0.6 ? 4.0 : 2.0
+            )
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func quotaRing(slot: AgentQuotaBarSlot, pathDiameter: CGFloat, lineWidth: CGFloat) -> some View {
         let blink = blinkIntensities[slot.source] ?? 0
         let isBlinking = blink > 0.001
         let isBrightPeak = isBlinking && blink > 0.35
-        let accent = NotchTheme.agentAccentColor(for: slot.source)
 
-        let normalStrokeColor: Color = {
+        let tierColor: Color = {
             if let percent = slot.usedPercent {
                 return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
             }
-            return accent.opacity(0.50)
+            return Color.white.opacity(0.36)
         }()
 
         let normalProgress: CGFloat = {
-            guard let percent = slot.usedPercent else { return 0.14 }
+            guard let percent = slot.usedPercent else { return 0.12 }
             let clamped = max(0, min(100, percent))
             return max(0.08, CGFloat(clamped / 100.0))
         }()
 
         let ringProgress: CGFloat = isBrightPeak ? 1.0 : normalProgress
-        let strokeColor: Color = isBrightPeak ? Color.white : normalStrokeColor
-        let ringOpacity: Double = isBlinking ? (0.20 + 0.80 * blink) : 1.0
+        let strokeColor: Color = isBrightPeak ? Color.white : tierColor
+        let ringOpacity: Double = isBlinking ? (0.18 + 0.82 * blink) : 1.0
+        let glowColor: Color = slot.usedPercent == nil ? NotchTheme.completionPulse : tierColor
 
         ZStack {
             Circle()
                 .stroke(
-                    Color.white.opacity(slot.usedPercent == nil ? 0.16 : 0.24),
-                    lineWidth: 1.8
+                    Color.white.opacity(slot.usedPercent == nil ? 0.14 : 0.22),
+                    lineWidth: lineWidth
                 )
 
             Circle()
                 .trim(from: 0, to: ringProgress)
                 .stroke(
                     strokeColor,
-                    style: StrokeStyle(lineWidth: 1.8, lineCap: .round)
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.22), value: normalProgress)
+                .animation(.easeOut(duration: 0.24), value: normalProgress)
         }
-        .frame(width: 8.2, height: 8.2)
+        .frame(width: pathDiameter, height: pathDiameter)
         .opacity(ringOpacity)
         .overlay {
             if isBrightPeak {
                 Circle()
-                    .stroke(accent.opacity(0.90 * blink), lineWidth: 2.4)
-                    .frame(width: 9.2, height: 9.2)
-                    .blur(radius: 1.9)
+                    .stroke(glowColor.opacity(0.85 * blink), lineWidth: lineWidth + 1.0)
+                    .frame(width: pathDiameter, height: pathDiameter)
+                    .blur(radius: 2.0)
                     .allowsHitTesting(false)
             }
         }
-        .frame(width: 10, height: 10)
     }
 
-    @ViewBuilder
-    private func quotaMicroBar(slot: AgentQuotaBarSlot, barWidth: CGFloat) -> some View {
-        let barHeight: CGFloat = 16
-        let blink = blinkIntensities[slot.source] ?? 0
-        let isBlinking = blink > 0.001
-        let accent = NotchTheme.agentAccentColor(for: slot.source)
+    /// 开始录音：环心黄灯清晰闪 1 下，随后稳定常亮
+    private func triggerRecordingStartFlash() {
+        recordingFlashTask?.cancel()
+        recordingFlashTask = Task { @MainActor in
+            defer { recordingFlashTask = nil }
 
-        let normalFillColor: Color = {
-            if let percent = slot.usedPercent {
-                return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    recordingDotOpacity = isRecordingPaused ? 0.45 : 0.92
+                    recordingDotScale = 1.0
+                    recordingDotGlow = isRecordingPaused ? 0.15 : 0.45
+                }
+                return
             }
-            return accent.opacity(0.45)
-        }()
 
-        let normalHeight: CGFloat = {
-            guard let percent = slot.usedPercent else { return 2.5 }
-            let clamped = max(0, min(100, percent))
-            return max(3, barHeight * CGFloat(clamped / 100.0))
-        }()
-
-        let activeFillHeight: CGFloat = isBlinking && blink > 0.35 ? barHeight : normalHeight
-        let activeFillColor: Color = isBlinking && blink > 0.35 ? Color.white : normalFillColor
-        let barOpacity: Double = isBlinking ? (0.20 + 0.80 * blink) : 1.0
-
-        ZStack(alignment: .bottom) {
-            Capsule(style: .continuous)
-                .fill(Color.white.opacity(slot.usedPercent == nil ? 0.14 : 0.24))
-                .frame(width: barWidth, height: barHeight)
-
-            Capsule(style: .continuous)
-                .fill(activeFillColor)
-                .frame(width: barWidth, height: activeFillHeight)
-                .animation(.easeOut(duration: 0.20), value: normalHeight)
-        }
-        .opacity(barOpacity)
-        .overlay(alignment: .center) {
-            if isBlinking && blink > 0.35 {
-                Capsule(style: .continuous)
-                    .fill(accent.opacity(0.85 * blink))
-                    .frame(width: barWidth + 2.4, height: barHeight + 1.5)
-                    .blur(radius: 2.2)
-                    .allowsHitTesting(false)
+            withAnimation(.easeOut(duration: 0.08)) {
+                recordingDotOpacity = 1.0
+                recordingDotScale = 1.32
+                recordingDotGlow = 0.95
             }
-        }
-        .frame(width: barWidth, height: barHeight)
-    }
+            try? await Task.sleep(for: .milliseconds(210))
+            guard !Task.isCancelled else { return }
 
-    private func syncBreathingAnimation(recording: Bool) {
-        if recording {
-            isBreathingHigh = false
-            withAnimation(.easeInOut(duration: 0.78).repeatForever(autoreverses: true)) {
-                isBreathingHigh = true
+            withAnimation(.easeIn(duration: 0.09)) {
+                recordingDotOpacity = 0.18
+                recordingDotScale = 0.90
+                recordingDotGlow = 0.10
             }
-        } else {
+            try? await Task.sleep(for: .milliseconds(140))
+            guard !Task.isCancelled else { return }
+
             withAnimation(.easeOut(duration: 0.18)) {
-                isBreathingHigh = false
+                recordingDotOpacity = isRecordingPaused ? 0.45 : 0.92
+                recordingDotScale = 1.0
+                recordingDotGlow = isRecordingPaused ? 0.15 : 0.45
             }
         }
     }
 
-    /// 对应来源竖条持续 2 秒清晰闪烁（与缓慢的录音呼吸灯一眼区分）
+    /// 结束录音：环心黄灯清晰快闪 2 下，随后熄灭
+    private func triggerRecordingStopDoubleFlash() {
+        recordingFlashTask?.cancel()
+        recordingFlashTask = Task { @MainActor in
+            defer { recordingFlashTask = nil }
+
+            if reduceMotion {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    recordingDotOpacity = 0
+                    recordingDotScale = 1.0
+                    recordingDotGlow = 0
+                }
+                return
+            }
+
+            // 先短促熄灭与常亮态拉开边界，再执行两次清晰明暗闪烁
+            withAnimation(.easeIn(duration: 0.05)) {
+                recordingDotOpacity = 0.0
+                recordingDotScale = 0.85
+                recordingDotGlow = 0
+            }
+            try? await Task.sleep(for: .milliseconds(75))
+
+            for flashIndex in 0..<2 {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.06)) {
+                    recordingDotOpacity = 1.0
+                    recordingDotScale = 1.30
+                    recordingDotGlow = 0.95
+                }
+                try? await Task.sleep(for: .milliseconds(165))
+                guard !Task.isCancelled else { return }
+
+                withAnimation(.easeIn(duration: 0.07)) {
+                    recordingDotOpacity = 0.0
+                    recordingDotScale = 0.86
+                    recordingDotGlow = 0
+                }
+                try? await Task.sleep(for: .milliseconds(flashIndex == 0 ? 135 : 120))
+            }
+
+            if !Task.isCancelled {
+                recordingDotOpacity = 0
+                recordingDotScale = 1.0
+                recordingDotGlow = 0
+            }
+        }
+    }
+
+    /// 对应来源环持续 2 秒清晰闪烁（外环 / 内环互不干扰）
     private func triggerCorrespondingBlink(for source: AgentSource) {
         let targetSource: AgentSource
-        if barSlots.contains(where: { $0.source == source }) {
+        if activeSlots.contains(where: { $0.source == source }) {
             targetSource = source
-        } else if barSlots.count == 1, let fallback = barSlots.first?.source {
+        } else if activeSlots.count == 1, let fallback = activeSlots.first?.source {
             targetSource = fallback
         } else {
             return
@@ -261,7 +311,7 @@ public struct NotchBarView: View {
                 return
             }
 
-            // 5 次明暗高对比闪烁 + 柔和收尾，总时长约 2.0 秒
+            // 5 次高对比明暗闪烁 + 柔和收尾，总时长约 2.0 秒
             for cycle in 0..<5 {
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.08)) {

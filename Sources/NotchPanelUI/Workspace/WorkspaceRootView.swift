@@ -261,9 +261,9 @@ public struct WorkspaceRootView: View {
 
                 let dotColor: Color = {
                     if let percent = slot.usedPercent {
-                        return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
+                        return NotchTheme.quotaColor(for: percent)
                     }
-                    return NotchTheme.agentAccentColor(for: slot.source).opacity(0.45)
+                    return NotchTheme.textTertiary.opacity(0.6)
                 }()
 
                 HStack(spacing: 3.5) {
@@ -272,7 +272,7 @@ public struct WorkspaceRootView: View {
                         .frame(width: 4.5, height: 4.5)
 
                     if slots.count > 1 {
-                        Text(slot.position.shortLabel)
+                        Text(slot.position.compactTag)
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(NotchTheme.textTertiary)
                     }
@@ -286,7 +286,7 @@ public struct WorkspaceRootView: View {
                         .monospacedDigit()
                         .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : NotchTheme.textSecondary)
                 }
-                .help(quotaSlotTooltip(slot, isDual: slots.count > 1))
+                .help(quotaSlotTooltip(slot))
             }
         }
         .padding(.horizontal, 8.5)
@@ -295,13 +295,14 @@ public struct WorkspaceRootView: View {
         .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
     }
 
-    private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot, isDual: Bool) -> String {
-        let side = isDual ? "\(slot.position.shortLabel)竖条 · " : "环形 · "
+    private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot) -> String {
+        let prefix = "\(slot.position.shortLabel) · "
         if let percent = slot.usedPercent {
             let label = slot.quotaLabel ?? "使用额度"
-            return "\(side)\(slot.source.displayName) \(label) \(Int(percent.rounded()))%"
+            let tier = AgentQuotaTier.from(usedPercent: percent).displayLabel
+            return "\(prefix)\(slot.source.displayName) \(label) \(Int(percent.rounded()))%（\(tier)）"
         }
-        return "\(side)\(slot.source.displayName) \(slot.connectionState.displayLabel)"
+        return "\(prefix)\(slot.source.displayName) \(slot.connectionState.displayLabel)"
     }
 
     @ViewBuilder

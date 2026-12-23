@@ -50,6 +50,9 @@ public enum NotchTheme {
     public static let warningAmber = Color(red: 0.92, green: 0.67, blue: 0.28)
     public static let criticalCoral = Color(red: 0.92, green: 0.39, blue: 0.43)
     public static let completionPulse = Color(red: 0.74, green: 0.94, blue: 1.0)
+    public static let quotaSufficient = Color(red: 0.24, green: 0.82, blue: 0.54)
+    public static let quotaModerate = Color(red: 0.96, green: 0.72, blue: 0.24)
+    public static let quotaLow = Color(red: 0.95, green: 0.36, blue: 0.40)
     public static let claudeLavender = Color(red: 0.72, green: 0.56, blue: 0.96)
     public static let completedCheckMuted = Color.white.opacity(0.28)
 
@@ -61,10 +64,16 @@ public enum NotchTheme {
         }
     }
 
+    public static func quotaTierColor(for tier: AgentQuotaTier) -> Color {
+        switch tier {
+        case .sufficient: return quotaSufficient
+        case .moderate: return quotaModerate
+        case .low: return quotaLow
+        }
+    }
+
     public static func agentQuotaBarColor(source: AgentSource, percent: Double) -> Color {
-        if percent >= 85 { return criticalCoral }
-        if percent >= 65 { return warningAmber }
-        return agentAccentColor(for: source)
+        quotaTierColor(for: AgentQuotaTier.from(usedPercent: percent))
     }
 
     public static func connectionColor(for state: AgentConnectionState) -> Color {
@@ -87,9 +96,7 @@ public enum NotchTheme {
     }
 
     public static func quotaColor(for percent: Double) -> Color {
-        if percent >= 85 { return criticalCoral }
-        if percent >= 65 { return warningAmber }
-        return quotaNormal
+        quotaTierColor(for: AgentQuotaTier.from(usedPercent: percent))
     }
 
     public static func contextColor(for percent: Double) -> Color {

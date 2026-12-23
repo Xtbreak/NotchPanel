@@ -83,6 +83,26 @@ public struct AgentSourceConnectionStatus: Identifiable, Codable, Sendable, Equa
     }
 }
 
+public enum AgentQuotaTier: String, Codable, Sendable, Equatable {
+    case sufficient
+    case moderate
+    case low
+
+    public var displayLabel: String {
+        switch self {
+        case .sufficient: return "充足"
+        case .moderate: return "一般"
+        case .low: return "不足"
+        }
+    }
+
+    public static func from(usedPercent: Double) -> AgentQuotaTier {
+        if usedPercent >= 85 { return .low }
+        if usedPercent >= 60 { return .moderate }
+        return .sufficient
+    }
+}
+
 public enum AgentBarSlotPosition: String, Codable, Sendable, Equatable {
     case single
     case left
@@ -90,9 +110,17 @@ public enum AgentBarSlotPosition: String, Codable, Sendable, Equatable {
 
     public var shortLabel: String {
         switch self {
-        case .single: return "竖条"
-        case .left: return "左"
-        case .right: return "右"
+        case .single: return "单环"
+        case .left: return "外环"
+        case .right: return "内环"
+        }
+    }
+
+    public var compactTag: String {
+        switch self {
+        case .single: return "环"
+        case .left: return "外"
+        case .right: return "内"
         }
     }
 }
