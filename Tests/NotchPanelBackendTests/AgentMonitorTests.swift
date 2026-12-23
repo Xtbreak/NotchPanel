@@ -20,11 +20,12 @@ private final class Fixture: @unchecked Sendable {
     let claude = "claude/project/session.jsonl"
     let anti = "anti/abcdef123456/.system_generated/logs/transcript.jsonl"
 
-    func service() -> LiveAgentMonitorService {
+    func service(settingsURL: URL? = nil) -> LiveAgentMonitorService {
         LiveAgentMonitorService(codexRoot: root.appendingPathComponent("codex"),
                                 claudeRoot: root.appendingPathComponent("claude"),
                                 antigravityRoot: root.appendingPathComponent("anti"),
-                                claudeStatuslinePort: nil, debounceNanoseconds: 10_000_000,
+                                claudeStatuslinePort: nil, claudeSettingsURL: settingsURL,
+                                debounceNanoseconds: 10_000_000,
                                 discoveryIntervalSeconds: 3600, now: { self.now })
     }
 
@@ -141,6 +142,7 @@ private actor Events {
         try f.write(f.claude, assistant)
         try f.write(f.anti, planner, age: 5)
         let service = f.service()
+        await service.updateSettings(.init(antigravityEnabled: true))
         await service.start()
         await service.ingestStatusline(request)
         let cases: [(AgentBarDisplayPreference, AgentSource, Double, Double)] = [
@@ -148,14 +150,14 @@ private actor Events {
             (.claude, .claude, 30, 75), (.antigravity, .antigravity, 10, 42)
         ]
         for (preference, source, context, quota) in cases {
-            await service.updateSettings(.init(barDisplayPreference: preference))
+            await service.updateSettings(.init(antigravityEnabled: true, barDisplayPreference: preference))
             let s = service.debugResourceState().snapshot
             #expect(s.sessions.map(\.source) == [.antigravity, .codex, .claude])
             #expect(s.primarySessionID == s.sessions.first(where: { $0.source == source })?.id)
             #expect(s.displayedContextPercent == context && s.displayedQuotaPercent == quota)
             #expect(s.displayedQuotaLabel == (quota == 75 ? "周额度" : "5小时额度"))
         }
-        await service.updateSettings(.init(claudeEnabled: false, barDisplayPreference: .claude))
+        await service.updateSettings(.init(claudeEnabled: false, antigravityEnabled: true, barDisplayPreference: .claude))
         let fallback = service.debugResourceState().snapshot
         #expect(fallback.primarySessionID == fallback.sessions.first?.id)
         await service.stop()
@@ -192,6 +194,7 @@ private actor Events {
         try f.write(f.codex, started)
         try f.write(f.claude, assistant)
         let service = f.service()
+        await service.updateSettings(.init(antigravityEnabled: true))
         await service.start()
         let initial = service.debugResourceState()
         let count = try #require(initial.watcherCounts[.antigravity])
@@ -230,6 +233,77 @@ private actor Events {
         f.advance(841)
         await service.updateSettings(.init())
         #expect(service.debugResourceState().snapshot.sessions.first?.state == .idle)
+        await service.stop()
+    }
+
+    @Test func refreshNowDetectsDirectoriesAndNewLogs() async throws {
+        let f = Fixture()
+        let service = f.service()
+        await service.start()
+        let missing = service.debugResourceState().snapshot.sourceStatuses
+        #expect(missing == [
+            .init(source: .codex, state: .missingData, summary: "未检测到 Codex 目录"),
+            .init(source: .claude, state: .missingData, summary: "未检测到 Claude 目录")
+        ])
+        try f.write("codex/placeholder", "")
+        try f.write("claude/placeholder", "")
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot.sourceStatuses == [
+            .init(source: .codex, state: .waitingSession, summary: "已就绪 · 暂无近期会话"),
+            .init(source: .claude, state: .waitingSession, summary: "已就绪 · 暂无会话")
+        ])
+        try f.write(f.codex, started, age: 10)
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot.status(for: .codex) ==
+            .init(source: .codex, state: .waitingQuota, summary: "已连日志 · 待读取额度", activeSessionCount: 1))
+        let file = try f.write(f.codex.replacingOccurrences(of: "-a.", with: "-b."), usage)
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot.status(for: .codex) ==
+            .init(source: .codex, state: .connected, summary: "已连接 · 42%", activeSessionCount: 2,
+                  latestQuotaPercent: 42, latestQuotaLabel: "5小时额度", lastUpdatedAt: file.modified))
+        await service.updateSettings(.init(codexEnabled: false, claudeEnabled: false))
+        #expect(service.debugResourceState().snapshot.sourceStatuses == [
+            .init(source: .codex, state: .disabled, summary: "未启用"),
+            .init(source: .claude, state: .disabled, summary: "未启用")
+        ])
+        #expect(!service.debugResourceState().timerActive)
+        await service.stop()
+    }
+
+    @Test func refreshReadsBoundedClaudeSettings() async throws {
+        let f = Fixture()
+        try f.write(f.claude, assistant)
+        let service = f.service(settingsURL: f.root.appendingPathComponent("settings.json"))
+        await service.start()
+        for (text, configured) in [("{}", false), ("43821", true),
+                                   ("43821" + String(repeating: " ", count: 256 * 1024), false),
+                                   ("/usage/claude", true)] {
+            try f.write("settings.json", text)
+            await service.refreshNow()
+            #expect(service.debugResourceState().snapshot.status(for: .claude) ==
+                .init(source: .claude, state: .waitingQuota,
+                      summary: configured ? "等待额度上报" : "未配置额度上报",
+                      activeSessionCount: 1, statuslineConfigured: configured))
+        }
+        await service.stop()
+    }
+
+    @Test func claudeReportWithoutSession() async throws {
+        let f = Fixture()
+        let service = f.service()
+        await service.start()
+        await service.ingestStatusline(request)
+        let snapshot = service.debugResourceState().snapshot
+        #expect(snapshot.sessions.isEmpty)
+        #expect(snapshot.status(for: .claude) ==
+            .init(source: .claude, state: .connected, summary: "已连接 · 75%",
+                  latestQuotaPercent: 75, latestQuotaLabel: "周额度", lastUpdatedAt: f.date))
+        f.advance(60)
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot == snapshot)
+        f.advance(21540)
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot.status(for: .claude)?.state == .missingData)
         await service.stop()
     }
 
