@@ -113,9 +113,12 @@ extension AppStore {
     }
 
     public func deleteNote(id: UUID) {
-        notes.removeAll { $0.id == id }
-        if selectedNoteID == id { selectedNoteID = notes.first?.id }
-        Task { try? await services.noteStore.delete(id: id) }
+        guard let idx = notes.firstIndex(where: { $0.id == id }) else { return }
+        let removed = notes.remove(at: idx)
+        if selectedNoteID == id {
+            selectedNoteID = notes.isEmpty ? nil : notes[min(idx, notes.count - 1)].id
+        }
+        stageDeletion(.note(item: removed, index: idx))
     }
 
     public func smartNameNote(id: UUID) {

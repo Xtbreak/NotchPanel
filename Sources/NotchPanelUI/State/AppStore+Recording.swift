@@ -222,9 +222,12 @@ extension AppStore {
     }
 
     public func deleteRecording(id: UUID) {
-        recordings.removeAll { $0.id == id }
-        if selectedRecordingID == id { selectedRecordingID = recordings.first?.id }
-        Task { try? await services.recordingStore.delete(id: id) }
+        guard let idx = recordings.firstIndex(where: { $0.id == id }) else { return }
+        let removed = recordings.remove(at: idx)
+        if selectedRecordingID == id {
+            selectedRecordingID = recordings.isEmpty ? nil : recordings[min(idx, recordings.count - 1)].id
+        }
+        stageDeletion(.recording(item: removed, index: idx))
     }
 
     public func renameRecordingSmartly(id: UUID) {

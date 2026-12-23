@@ -9,12 +9,31 @@ public final class AppStore {
     public let services: ServiceContainer
 
     // 导航与面板态
+    public enum PendingDeletion: Equatable {
+        case note(item: NoteItem, index: Int)
+        case recording(item: RecordingItem, index: Int)
+
+        public var toastMessage: String {
+            switch self {
+            case .note(let item, _):
+                let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let label = title.isEmpty ? "未命名笔记" : String(title.prefix(16))
+                return "已删除笔记「\(label)」"
+            case .recording(let item, _):
+                let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let label = title.isEmpty ? "未命名录音" : String(title.prefix(16))
+                return "已删除录音「\(label)」"
+            }
+        }
+    }
+
     public var selectedTab: WorkspaceTab = .todo
     public var isWorkspaceExpanded: Bool = false
     public var isHoverPopoverVisible: Bool = false
     public var isPreviewDrawerOpen: Bool = false
     public var activeReminder: TodoReminderEvent?
     public var transientNotice: String?
+    public var pendingDeletion: PendingDeletion?
 
     // 四大业务模块数据
     public var todoBoard: TodoBoardSnapshot = TodoBoardSnapshot()
@@ -70,6 +89,7 @@ public final class AppStore {
     var recordingTimerTask: Task<Void, Never>?
     var hoverDelayTask: Task<Void, Never>?
     var noticeClearTask: Task<Void, Never>?
+    var pendingDeletionCommitTask: Task<Void, Never>?
     var deadlineTimerTask: Task<Void, Never>?
     var activeASRTasks: [UUID: Task<Void, Never>] = [:]
     var activeTranscripts: [UUID: String] = [:]
@@ -108,11 +128,13 @@ public final class AppStore {
     }
 
     public func shutdown() {
+        commitPendingDeletion()
         streamTasks.forEach { $0.cancel() }
         streamTasks.removeAll()
         recordingTimerTask?.cancel()
         hoverDelayTask?.cancel()
         noticeClearTask?.cancel()
+        pendingDeletionCommitTask?.cancel()
         deadlineTimerTask?.cancel()
         activeASRTasks.values.forEach { $0.cancel() }
         activeASRTasks.removeAll()
@@ -189,6 +211,53 @@ public final class AppStore {
             try? await Task.sleep(for: .seconds(2.2))
             guard !Task.isCancelled else { return }
             self?.transientNotice = nil
+        }
+    }
+
+    /// 延迟提交删除：先从界面移除并弹出 6 秒可撤销条，超时或新删/退出时再真正落盘删除（避免误删后音频文件已被物理移除）
+    func stageDeletion(_ deletion: PendingDeletion) {
+        commitPendingDeletion()
+        transientNotice = nil
+        noticeClearTask?.cancel()
+        pendingDeletion = deletion
+        pendingDeletionCommitTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            self?.commitPendingDeletion()
+        }
+    }
+
+    public func undoPendingDeletion() {
+        pendingDeletionCommitTask?.cancel()
+        pendingDeletionCommitTask = nil
+        guard let pending = pendingDeletion else { return }
+        pendingDeletion = nil
+
+        switch pending {
+        case .note(let item, let index):
+            let targetIndex = min(max(0, index), notes.count)
+            notes.insert(item, at: targetIndex)
+            selectedNoteID = item.id
+            showNotice("已恢复笔记")
+        case .recording(let item, let index):
+            let targetIndex = min(max(0, index), recordings.count)
+            recordings.insert(item, at: targetIndex)
+            selectedRecordingID = item.id
+            showNotice("已恢复录音")
+        }
+    }
+
+    public func commitPendingDeletion() {
+        pendingDeletionCommitTask?.cancel()
+        pendingDeletionCommitTask = nil
+        guard let pending = pendingDeletion else { return }
+        pendingDeletion = nil
+
+        switch pending {
+        case .note(let item, _):
+            Task { try? await services.noteStore.delete(id: item.id) }
+        case .recording(let item, _):
+            Task { try? await services.recordingStore.delete(id: item.id) }
         }
     }
 

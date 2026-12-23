@@ -60,7 +60,57 @@ public struct WorkspaceRootView: View {
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if let notice = store.transientNotice {
+                if let pending = store.pendingDeletion {
+                    HStack(spacing: 10) {
+                        Text(pending.toastMessage)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(NotchTheme.textPrimary)
+                            .lineLimit(1)
+
+                        Rectangle()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(width: 0.5, height: 12)
+
+                        Button {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.85)) {
+                                store.undoPendingDeletion()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text("撤销")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundStyle(NotchTheme.controlAccent)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(NotchTheme.controlAccent.opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                                store.commitPendingDeletion()
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(NotchTheme.textTertiary)
+                                .frame(width: 18, height: 18)
+                        }
+                        .buttonStyle(.plain)
+                        .help("关闭")
+                    }
+                    .padding(.leading, 13)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 5.5)
+                    .background(NotchTheme.popoverGraphite.opacity(0.97), in: Capsule())
+                    .overlay(Capsule().strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.75))
+                    .shadow(color: Color.black.opacity(0.46), radius: 12, x: 0, y: 5)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                } else if let notice = store.transientNotice {
                     Text(notice)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(NotchTheme.textPrimary)
@@ -73,6 +123,7 @@ public struct WorkspaceRootView: View {
                         .transition(.opacity)
                 }
             }
+            .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: store.pendingDeletion != nil)
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
@@ -339,24 +390,16 @@ private struct TopbarTabPillButton: View {
     @ViewState private var isHovered = false
 
     var body: some View {
+        let fgColor = isSelected ? NotchTheme.textPrimary : (isHovered ? NotchTheme.textPrimary.opacity(0.90) : NotchTheme.textSecondary)
         Button(action: action) {
             HStack(spacing: 4.5) {
                 Image(systemName: tab.symbolName)
                     .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(
-                        isSelected
-                            ? NotchTheme.textPrimary
-                            : (isHovered ? NotchTheme.textPrimary.opacity(0.86) : NotchTheme.textSecondary.opacity(0.82))
-                    )
                 Text(tab.title)
                     .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(
-                        isSelected
-                            ? NotchTheme.textPrimary
-                            : (isHovered ? NotchTheme.textPrimary.opacity(0.90) : NotchTheme.textSecondary)
-                    )
                     .lineLimit(1)
             }
+            .foregroundStyle(fgColor)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 9.5)
             .frame(height: 26)
@@ -364,27 +407,12 @@ private struct TopbarTabPillButton: View {
                 ZStack {
                     Capsule(style: .continuous)
                         .fill(Color.white.opacity(isHovered ? 0.08 : 0.042))
-                        .overlay(
-                            Capsule(style: .continuous)
-                                .strokeBorder(Color.white.opacity(isHovered ? 0.125 : 0.072), lineWidth: 0.65)
-                        )
+                        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(isHovered ? 0.125 : 0.072), lineWidth: 0.65))
 
                     if isSelected {
                         Capsule(style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(0.16),
-                                        Color.white.opacity(0.085),
-                                    ],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.75)
-                            )
+                            .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.085)], startPoint: .top, endPoint: .bottom))
+                            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 0.75))
                             .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 2)
                             .matchedGeometryEffect(id: "activeTabPill", in: namespace)
                     }
@@ -394,13 +422,7 @@ private struct TopbarTabPillButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering in
-            if reduceMotion {
-                isHovered = hovering
-            } else {
-                withAnimation(.easeOut(duration: 0.12)) {
-                    isHovered = hovering
-                }
-            }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { isHovered = hovering }
         }
     }
 }
