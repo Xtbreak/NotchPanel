@@ -14,6 +14,7 @@ public struct APIConfigSheetView: View {
 
     @ViewState private var asrTestResult: APIConnectionTestResult?
     @ViewState private var namingTestResult: APIConnectionTestResult?
+    @ViewState private var latestFeedback: (prefix: String, result: APIConnectionTestResult)?
     @ViewState private var isTestingASR = false
     @ViewState private var isTestingNaming = false
 
@@ -128,7 +129,11 @@ public struct APIConfigSheetView: View {
                             hasSavedSecret: store.hasASRKey,
                             disabled: !asrConfig.enabled
                         )
-                        testButton(isTesting: isTestingASR, disabled: !asrConfig.enabled || isTestingASR) {
+                        testButton(
+                            isTesting: isTestingASR,
+                            result: asrTestResult,
+                            disabled: !asrConfig.enabled || isTestingASR
+                        ) {
                             testASR()
                         }
                     }
@@ -140,10 +145,6 @@ public struct APIConfigSheetView: View {
                         text: $asrConfig.workspaceID,
                         disabled: !asrConfig.enabled
                     )
-                }
-
-                if let result = asrTestResult {
-                    testResultBanner(result)
                 }
             }
             .opacity(asrConfig.enabled ? 1.0 : 0.48)
@@ -197,14 +198,14 @@ public struct APIConfigSheetView: View {
                             hasSavedSecret: store.hasNamingKey,
                             disabled: !namingConfig.enabled
                         )
-                        testButton(isTesting: isTestingNaming, disabled: !namingConfig.enabled || isTestingNaming) {
+                        testButton(
+                            isTesting: isTestingNaming,
+                            result: namingTestResult,
+                            disabled: !namingConfig.enabled || isTestingNaming
+                        ) {
                             testNaming()
                         }
                     }
-                }
-
-                if let result = namingTestResult {
-                    testResultBanner(result)
                 }
             }
             .opacity(namingConfig.enabled ? 1.0 : 0.48)
@@ -221,15 +222,29 @@ public struct APIConfigSheetView: View {
     private var footerBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
-                Image(systemName: "key.fill")
-                    .font(.system(size: 10))
-                    .foregroundStyle(NotchTheme.contextNormal.opacity(0.88))
-                Text("密钥仅存入系统 Keychain，不写入本地配置文件")
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                if let feedback = latestFeedback {
+                    Image(systemName: feedback.result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(feedback.result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral)
+                    Text("\(feedback.prefix)：\(feedback.result.message)")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(feedback.result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help("\(feedback.prefix)：\(feedback.result.message)")
+                } else {
+                    Image(systemName: "key.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(NotchTheme.contextNormal.opacity(0.88))
+                    Text("密钥仅存入系统 Keychain，不写入本地配置文件")
+                        .font(.system(size: 11))
+                        .foregroundStyle(NotchTheme.textSecondary)
+                        .lineLimit(1)
+                }
             }
+            .frame(height: 18)
 
-            Spacer()
+            Spacer(minLength: 8)
 
             Button("取消") {
                 onClose()
@@ -353,11 +368,33 @@ public struct APIConfigSheetView: View {
 
     private func openURL(_ url: URL) { NSWorkspace.shared.open(url) }
 
-    private func testButton(isTesting: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(isTesting ? "测试中" : "测试连接")
+    private func testButton(
+        isTesting: Bool,
+        result: APIConnectionTestResult?,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let label: String = {
+            if isTesting { return "测试中" }
+            if let result { return result.ok ? "已连通" : "重试连接" }
+            return "测试连接"
+        }()
+        let tint: Color = {
+            guard !disabled, !isTesting, let result else {
+                return disabled ? NotchTheme.textTertiary : NotchTheme.textPrimary
+            }
+            return result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral
+        }()
+        let borderColor: Color = {
+            guard !disabled, !isTesting, let result else {
+                return Color.white.opacity(disabled ? 0.04 : 0.09)
+            }
+            return (result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral).opacity(0.45)
+        }()
+        return Button(action: action) {
+            Text(label)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(disabled ? NotchTheme.textTertiary : NotchTheme.textPrimary)
+                .foregroundStyle(tint)
                 .frame(width: 72, height: 30)
                 .background(
                     Color.white.opacity(disabled ? 0.04 : 0.08),
@@ -365,30 +402,11 @@ public struct APIConfigSheetView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Color.white.opacity(disabled ? 0.04 : 0.09), lineWidth: 0.7)
+                        .strokeBorder(borderColor, lineWidth: 0.75)
                 )
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-    }
-
-    private func testResultBanner(_ result: APIConnectionTestResult) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
-                .foregroundStyle(result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral)
-            Text(result.message)
-                .font(.system(size: 10.5))
-                .foregroundStyle(result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral)
-                .lineLimit(2)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 8.5)
-        .padding(.vertical, 5)
-        .background(
-            (result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral).opacity(0.11),
-            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-        )
     }
 
     private func testASR() {
@@ -402,6 +420,7 @@ public struct APIConfigSheetView: View {
                 config: config
             )
             asrTestResult = res
+            latestFeedback = ("百炼转写", res)
             isTestingASR = false
         }
     }
@@ -417,6 +436,7 @@ public struct APIConfigSheetView: View {
                 config: config
             )
             namingTestResult = res
+            latestFeedback = ("智能命名", res)
             isTestingNaming = false
         }
     }

@@ -76,12 +76,6 @@ struct RecordingDetailStageView: View {
                 }
             }
 
-            if store.hadAudioGap {
-                Text("断线重连期间超出 30 秒缓冲的片段可能缺字，本地 M4A 音频不受影响。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchTheme.warningAmber)
-            }
-
             Rectangle()
                 .fill(NotchTheme.subtleBorder)
                 .frame(height: 0.5)
@@ -151,6 +145,9 @@ struct RecordingDetailStageView: View {
         }
         if !store.hasASRKey {
             return "\(mode) · 未配置转写密钥"
+        }
+        if store.hadAudioGap {
+            return "\(mode) · \(store.asrConnectionState.displayLabel) · 重连曾超出 30 秒缓冲（本地录音完整）"
         }
         return "\(mode) · \(store.asrConnectionState.displayLabel)"
     }
