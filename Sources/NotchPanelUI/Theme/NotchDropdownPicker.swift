@@ -53,7 +53,7 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(isDisabled ? NotchTheme.textTertiary : NotchTheme.textPrimary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .truncationMode(.middle)
 
                 Spacer(minLength: 4)
 
@@ -182,25 +182,44 @@ final class DropdownFloatingPanelController<Value: Hashable> {
         self.state = DropdownMenuState(focusedIndex: initialIndex)
     }
 
+    private func measuredContentWidth() -> CGFloat {
+        let titleFont = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        let subFont = NSFont.systemFont(ofSize: 10, weight: .regular)
+        var maxTextWidth: CGFloat = 0
+        for option in options {
+            let titleWidth = (option.title as NSString).size(withAttributes: [.font: titleFont]).width
+            let subWidth = option.subtitle.map {
+                ($0 as NSString).size(withAttributes: [.font: subFont]).width
+            } ?? 0
+            maxTextWidth = max(maxTextWidth, max(titleWidth, subWidth))
+        }
+        // 外边距(10) + 行内边距(20) + 文本与勾间距(14) + 勾宽(12) + 安全余量(8)
+        return ceil(maxTextWidth + 64)
+    }
+
     func show() {
+        let targetWidth = min(max(preferredWidth, measuredContentWidth()), 320)
         let menuView = DropdownMenuListView(
             options: options,
             selectedValue: selectedValue,
             state: state,
-            menuWidth: min(max(preferredWidth, 148), 280),
+            menuWidth: targetWidth,
             onSelect: onSelect
         )
         let host = NSHostingView(rootView: menuView)
         let fitting = host.fittingSize
         let menuSize = CGSize(
-            width: min(max(preferredWidth, fitting.width), 280),
+            width: targetWidth,
             height: min(max(fitting.height, 36), 260)
         )
 
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorScreenRect) }) ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 940)
 
-        var originX = anchorScreenRect.minX
+        // 当展开菜单比触发框更宽时，右缘与触发框对齐并向左平滑延展，避免探出面板右侧
+        var originX = menuSize.width > anchorScreenRect.width + 1
+            ? (anchorScreenRect.maxX - menuSize.width)
+            : anchorScreenRect.minX
         if originX + menuSize.width > visible.maxX - 8 {
             originX = anchorScreenRect.maxX - menuSize.width
         }
@@ -332,6 +351,7 @@ private struct DropdownMenuListView<Value: Hashable>: View {
                                 .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
                                 .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textPrimary.opacity(0.86))
                                 .lineLimit(1)
+                                .truncationMode(.middle)
 
                             if let subtitle = option.subtitle, !subtitle.isEmpty {
                                 Text(subtitle)
