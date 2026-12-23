@@ -143,7 +143,7 @@ public struct NotchHoverPopoverView: View {
                 Circle().stroke(Color.white.opacity(0.20), lineWidth: 1.8)
                 if progress > 0 {
                     Circle()
-                        .trim(from: 0, to: progress)
+                        .trim(from: 1 - progress, to: 1)
                         .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }

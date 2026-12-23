@@ -177,7 +177,7 @@ public struct NotchBarView: View {
 
             if ringProgress > 0 {
                 Circle()
-                    .trim(from: 0, to: ringProgress)
+                    .trim(from: 1 - ringProgress, to: 1)
                     .stroke(
                         strokeColor,
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)

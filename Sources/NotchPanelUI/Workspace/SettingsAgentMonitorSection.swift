@@ -302,7 +302,7 @@ struct SettingsAgentMonitorSection: View {
                 .stroke(Color.white.opacity(0.20), lineWidth: lineWidth)
             if progress > 0 {
                 Circle()
-                    .trim(from: 0, to: progress)
+                    .trim(from: 1 - progress, to: 1)
                     .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
