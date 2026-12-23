@@ -70,13 +70,14 @@ public struct ClipboardWorkspaceView: View {
                             )
                         }
                     }
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 2)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous))
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, NotchTheme.outerPadding)
         .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.bottom, NotchTheme.outerPadding)
         .sheet(item: $previewingItem) { item in
             ClipboardFullPreviewSheet(
                 item: item,
