@@ -134,7 +134,7 @@ public struct WorkspaceRootView: View {
 
     private var unifiedNotchHeader: some View {
         HStack(spacing: 0) {
-            // 刘海左侧：主业务 Tab 均匀分布
+            // 刘海左侧：主业务 Tab 胶囊均匀分布（仿 TO-DO Panel 独立微底胶囊）
             HStack(spacing: 0) {
                 ForEach(Array(WorkspaceTab.defaultLandingCandidates.enumerated()), id: \.element.id) { index, tab in
                     if index > 0 {
@@ -143,8 +143,8 @@ public struct WorkspaceRootView: View {
                     tabButton(tab)
                 }
             }
-            .padding(.leading, 14)
-            .padding(.trailing, 14)
+            .padding(.leading, 12)
+            .padding(.trailing, 12)
             .frame(width: leftWingWidth)
 
             // 物理刘海 + 22pt 常驻指示区精确留白 + 展开态开口 U 型刘海细描边（避开顶部 y=0，底缘留 2pt 清晰可见）
@@ -236,8 +236,12 @@ public struct WorkspaceRootView: View {
 
     @ViewBuilder
     private func tabButton(_ tab: WorkspaceTab) -> some View {
-        let isSelected = store.selectedTab == tab
-        Button {
+        TopbarTabPillButton(
+            tab: tab,
+            isSelected: store.selectedTab == tab,
+            namespace: tabNamespace,
+            reduceMotion: reduceMotion
+        ) {
             if reduceMotion {
                 store.selectedTab = tab
             } else {
@@ -245,28 +249,7 @@ public struct WorkspaceRootView: View {
                     store.selectedTab = tab
                 }
             }
-        } label: {
-            Text(tab.title)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 5.5)
-                .background {
-                    if isSelected {
-                        Capsule(style: .continuous)
-                            .fill(NotchTheme.surfaceGraphite)
-                            .overlay(
-                                Capsule(style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
-                            )
-                            .matchedGeometryEffect(id: "activeTabPill", in: tabNamespace)
-                    }
-                }
-                .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
     }
 
     private var aiMicroCapsule: some View {
@@ -341,6 +324,83 @@ public struct WorkspaceRootView: View {
             ClipboardWorkspaceView(store: store)
         case .settings:
             SettingsWorkspaceView(store: store, onOpenAPIConfig: { store.isAPIConfigSheetPresented = true })
+        }
+    }
+}
+
+/// 仿 TO-DO Panel 顶栏胶囊按钮：未选中即带柔和暗色胶囊背景与微描边，选中态以镜面玻璃胶囊平滑滑动高亮
+private struct TopbarTabPillButton: View {
+    let tab: WorkspaceTab
+    let isSelected: Bool
+    let namespace: Namespace.ID
+    let reduceMotion: Bool
+    let action: () -> Void
+
+    @ViewState private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4.5) {
+                Image(systemName: tab.symbolName)
+                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(
+                        isSelected
+                            ? NotchTheme.textPrimary
+                            : (isHovered ? NotchTheme.textPrimary.opacity(0.86) : NotchTheme.textSecondary.opacity(0.82))
+                    )
+                Text(tab.title)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                    .foregroundStyle(
+                        isSelected
+                            ? NotchTheme.textPrimary
+                            : (isHovered ? NotchTheme.textPrimary.opacity(0.90) : NotchTheme.textSecondary)
+                    )
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 9.5)
+            .frame(height: 26)
+            .background {
+                ZStack {
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(isHovered ? 0.08 : 0.042))
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.white.opacity(isHovered ? 0.125 : 0.072), lineWidth: 0.65)
+                        )
+
+                    if isSelected {
+                        Capsule(style: .continuous)
+                            .fill(
+                                LinearGradient(
+                                    colors: [
+                                        Color.white.opacity(0.16),
+                                        Color.white.opacity(0.085),
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .overlay(
+                                Capsule(style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 0.75)
+                            )
+                            .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 2)
+                            .matchedGeometryEffect(id: "activeTabPill", in: namespace)
+                    }
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            if reduceMotion {
+                isHovered = hovering
+            } else {
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHovered = hovering
+                }
+            }
         }
     }
 }

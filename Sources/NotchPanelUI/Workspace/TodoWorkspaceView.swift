@@ -28,6 +28,7 @@ public struct TodoWorkspaceView: View {
             priority: priority,
             categoryName: store.todoBoard.categoryName(for: priority),
             items: sortedItems(for: priority),
+            workspaceExpanded: store.isWorkspaceExpanded,
             onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
             onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
             onToggleDone: { store.toggleTodoDone(id: $0) },
@@ -44,7 +45,16 @@ public struct TodoWorkspaceView: View {
             .filter { $0.priority == priority }
             .sorted { lhs, rhs in
                 if lhs.isDone != rhs.isDone { return !lhs.isDone }
-                return lhs.createdAt > rhs.createdAt
+                switch (lhs.deadline, rhs.deadline) {
+                case let (l?, r?) where l != r:
+                    return l < r
+                case (.some, .none):
+                    return true
+                case (.none, .some):
+                    return false
+                default:
+                    return lhs.createdAt > rhs.createdAt
+                }
             }
     }
 }
@@ -53,6 +63,7 @@ private struct TodoQuadrantCard: View {
     let priority: TodoPriority
     let categoryName: String
     let items: [TodoItem]
+    let workspaceExpanded: Bool
     let onRenameCategory: (String) -> Void
     let onAdd: (String, Date?) -> Void
     let onToggleDone: (UUID) -> Void
@@ -66,10 +77,13 @@ private struct TodoQuadrantCard: View {
     @ViewState private var isEditingCategory = false
     @ViewState private var isCategoryHovered = false
     @ViewState private var newItemText = ""
-    @ViewState private var newItemDeadline: Date?
+    @ViewState private var newItemDeadline: Date? = TodoItem.defaultDeadline()
+    @ViewState private var hasCustomDeadline = false
+    @ViewState private var defaultDayKey: String = Self.dayKey(for: Date())
     @ViewState private var showingDeadlinePicker = false
     @ViewState private var isCardHovered = false
     @ViewState private var isInputHovered = false
+    @ViewState private var isDeadlineButtonHovered = false
     @ViewState private var isTargeted = false
     @ViewState private var editingItem: TodoItem?
     @FocusState private var isCategoryFocused: Bool
@@ -80,7 +94,7 @@ private struct TodoQuadrantCard: View {
     private var accentColor: Color { NotchTheme.priorityColor(priority.rawValue) }
 
     private var showElevatedInputChrome: Bool {
-        isInputFocused || isInputHovered || !newItemText.isEmpty || newItemDeadline != nil || showingDeadlinePicker
+        isInputFocused || isInputHovered || !newItemText.isEmpty || showingDeadlinePicker
     }
 
     var body: some View {
@@ -140,6 +154,13 @@ private struct TodoQuadrantCard: View {
                 onUpdate(item.id, updatedText, updatedDeadline)
                 editingItem = nil
             }
+        }
+        .onAppear { refreshDefaultDeadlineIfNeeded() }
+        .onChange(of: workspaceExpanded) { _, expanded in
+            if expanded { refreshDefaultDeadlineIfNeeded() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            refreshDefaultDeadlineIfNeeded()
         }
     }
 
@@ -227,24 +248,13 @@ private struct TodoQuadrantCard: View {
     }
 
     private var quietAddBar: some View {
-        VStack(spacing: 0) {
-            if !showElevatedInputChrome {
-                Rectangle()
-                    .fill(Color.white.opacity(0.032))
-                    .frame(height: 0.5)
-                    .padding(.bottom, 4)
-            }
-
+        HStack(spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: "plus")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(showElevatedInputChrome ? NotchTheme.textPrimary.opacity(0.78) : NotchTheme.textSecondary.opacity(0.75))
-
                 TextField(
                     "",
                     text: $newItemText,
-                    prompt: Text("添加待办")
-                        .foregroundStyle(showElevatedInputChrome ? NotchTheme.textSecondary : NotchTheme.textSecondary.opacity(0.68))
+                    prompt: Text("添加待办，回车保存...")
+                        .foregroundStyle(showElevatedInputChrome ? NotchTheme.textSecondary : NotchTheme.textTertiary)
                 )
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
@@ -252,45 +262,97 @@ private struct TodoQuadrantCard: View {
                 .focused($isInputFocused)
                 .onSubmit { submitNewItem() }
                 .iBeamCursor()
-
-                if showElevatedInputChrome {
-                    Button {
-                        showingDeadlinePicker.toggle()
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: newItemDeadline == nil ? "calendar" : "calendar.badge.clock")
-                                .font(.system(size: 11))
-                            if let d = newItemDeadline {
-                                Text(NotchFormatters.shortRelativeDate(d))
-                                    .font(.system(size: 10))
-                                    .monospacedDigit()
-                            }
-                        }
-                        .foregroundStyle(newItemDeadline == nil ? NotchTheme.textSecondary : NotchTheme.warningAmber)
-                    }
-                    .buttonStyle(.plain)
-                    .popover(isPresented: $showingDeadlinePicker) {
-                        DeadlinePickerPopover(deadline: $newItemDeadline) {
-                            showingDeadlinePicker = false
-                        }
-                    }
-                }
             }
-            .padding(.horizontal, showElevatedInputChrome ? 8 : 4)
-            .padding(.vertical, 5)
-            .background {
-                if showElevatedInputChrome {
-                    RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                        .fill(NotchTheme.surfaceHover.opacity(0.85))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                                .strokeBorder(NotchTheme.cardSpecularStroke(highlighted: isInputFocused), lineWidth: 0.7)
-                        )
+            .padding(.horizontal, 9)
+            .frame(height: 27)
+            .background(
+                showElevatedInputChrome ? NotchTheme.surfaceHover.opacity(0.92) : Color.white.opacity(0.038),
+                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                    .strokeBorder(
+                        isInputFocused ? Color.white.opacity(0.18) : Color.white.opacity(showElevatedInputChrome ? 0.10 : 0.06),
+                        lineWidth: 0.65
+                    )
+            )
+            .onHover { isInputHovered = $0 }
+
+            Button {
+                showingDeadlinePicker.toggle()
+            } label: {
+                Text(composerDeadlineLabel)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        hasCustomDeadline
+                            ? NotchTheme.warningAmber
+                            : (isDeadlineButtonHovered ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                    )
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 9)
+                    .frame(height: 27)
+                    .background(
+                        isDeadlineButtonHovered || showingDeadlinePicker
+                            ? NotchTheme.surfaceHover.opacity(0.95)
+                            : Color.white.opacity(0.048),
+                        in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                            .strokeBorder(
+                                hasCustomDeadline
+                                    ? NotchTheme.warningAmber.opacity(0.32)
+                                    : Color.white.opacity(isDeadlineButtonHovered ? 0.13 : 0.07),
+                                lineWidth: 0.65
+                            )
+                    )
+            }
+            .buttonStyle(.plain)
+            .onHover { isDeadlineButtonHovered = $0 }
+            .popover(isPresented: $showingDeadlinePicker) {
+                DeadlinePickerPopover(
+                    deadline: Binding(
+                        get: { newItemDeadline },
+                        set: { next in
+                            newItemDeadline = next
+                            hasCustomDeadline = true
+                        }
+                    )
+                ) {
+                    showingDeadlinePicker = false
                 }
             }
         }
-        .onHover { isInputHovered = $0 }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showElevatedInputChrome)
+    }
+
+    private var composerDeadlineLabel: String {
+        guard let deadline = newItemDeadline else { return "无截止" }
+        let cal = Calendar.current
+        let day = cal.component(.day, from: deadline)
+        let hour = cal.component(.hour, from: deadline)
+        let minute = cal.component(.minute, from: deadline)
+        if cal.isDateInToday(deadline) {
+            return String(format: "%d日 %02d:%02d", day, hour, minute)
+        }
+        let month = cal.component(.month, from: deadline)
+        return String(format: "%d/%d %02d:%02d", month, day, hour, minute)
+    }
+
+    private func refreshDefaultDeadlineIfNeeded() {
+        let now = Date()
+        let key = Self.dayKey(for: now)
+        if !hasCustomDeadline && (key != defaultDayKey || newItemDeadline == nil) {
+            defaultDayKey = key
+            newItemDeadline = TodoItem.defaultDeadline(from: now)
+        }
+    }
+
+    private static func dayKey(for date: Date) -> String {
+        let comps = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return "\(comps.year ?? 0)-\(comps.month ?? 0)-\(comps.day ?? 0)"
     }
 
     private func startCategoryRename() {
@@ -318,8 +380,12 @@ private struct TodoQuadrantCard: View {
     private func submitNewItem() {
         let trimmed = newItemText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        onAdd(trimmed, newItemDeadline)
+        let deadlineToUse = hasCustomDeadline ? newItemDeadline : TodoItem.defaultDeadline()
+        onAdd(trimmed, deadlineToUse)
         newItemText = ""
-        newItemDeadline = nil
+        hasCustomDeadline = false
+        let now = Date()
+        defaultDayKey = Self.dayKey(for: now)
+        newItemDeadline = TodoItem.defaultDeadline(from: now)
     }
 }

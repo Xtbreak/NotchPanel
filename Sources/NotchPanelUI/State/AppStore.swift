@@ -101,6 +101,9 @@ public final class AppStore {
         if settings.agentMonitor.enabled {
             await services.agentMonitor.start()
         }
+        if let inbox = services.todoInboxService {
+            await inbox.start()
+        }
         rescheduleNextDeadlineTimer()
     }
 
@@ -113,6 +116,9 @@ public final class AppStore {
         deadlineTimerTask?.cancel()
         activeASRTasks.values.forEach { $0.cancel() }
         activeASRTasks.removeAll()
+        if let inbox = services.todoInboxService {
+            Task { await inbox.stop() }
+        }
     }
 
     public func reloadAllData() async {
@@ -318,5 +324,20 @@ public final class AppStore {
                 self.completionFlashToken = event.id
             }
         })
+
+        if let inbox = services.todoInboxService {
+            streamTasks.append(Task { [weak self] in
+                guard let self else { return }
+                for await event in inbox.importStream {
+                    if let board = try? await self.services.todoStore.loadAll() {
+                        self.todoBoard = board
+                        self.rescheduleNextDeadlineTimer()
+                    }
+                    if event.importedCount > 0 {
+                        self.showNotice("已从收件箱导入 \(event.importedCount) 条待办")
+                    }
+                }
+            })
+        }
     }
 }
