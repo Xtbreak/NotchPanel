@@ -357,6 +357,12 @@ public final class WorkspacePanelController {
                     }
                     return nil
                 }
+                if self.store.summarizingRecordingID != nil {
+                    Task { @MainActor [weak self] in
+                        self?.store.closeRecordingSummarySheet()
+                    }
+                    return nil
+                }
                 Task { @MainActor [weak self] in
                     self?.store.collapseWorkspace()
                 }

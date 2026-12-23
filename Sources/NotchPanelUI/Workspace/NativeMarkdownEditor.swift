@@ -94,7 +94,7 @@ public struct NativeMarkdownPreviewView: View {
     }
 
     public var body: some View {
-        ScrollView {
+        ScrollView(.vertical, showsIndicators: false) {
             LazyVStack(alignment: .leading, spacing: 8) {
                 let blocks = NativeMarkdownParser.parse(markdown)
                 if blocks.isEmpty {
@@ -197,7 +197,7 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
-        scrollView.hasVerticalScroller = true
+        scrollView.hasVerticalScroller = false
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = false
         scrollView.scrollerStyle = .overlay

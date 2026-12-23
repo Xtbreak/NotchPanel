@@ -87,7 +87,7 @@ private struct TodoQuadrantCard: View {
         VStack(alignment: .leading, spacing: 6) {
             header
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
                     if items.isEmpty {
                         Text("暂无待办")

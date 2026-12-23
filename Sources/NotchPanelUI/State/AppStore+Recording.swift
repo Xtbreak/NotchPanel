@@ -261,6 +261,62 @@ extension AppStore {
         }
     }
 
+    public func openRecordingSummarySheet(for id: UUID) {
+        guard let item = recordings.first(where: { $0.id == id }) else { return }
+        guard !item.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showNotice("当前录音暂无转写正文，无法总结到笔记")
+            return
+        }
+        summarizingRecordingID = id
+    }
+
+    public func closeRecordingSummarySheet() {
+        summarizingRecordingID = nil
+    }
+
+    public func saveSummaryPresets(_ presets: [SummaryPromptPreset], selectedID: String) {
+        var next = settings
+        next.summaryPresets = presets.isEmpty ? SummaryPromptPreset.builtInDefaults : presets
+        next.selectedSummaryPresetID = selectedID
+        saveSettings(next)
+    }
+
+    /// 按选定提示词将录音转写总结为 Markdown 笔记，成功后自动持久化并跳转到笔记页；失败时返回脱敏错误信息。
+    public func summarizeRecordingToNote(recordingID: UUID, preset: SummaryPromptPreset) async -> String? {
+        guard settings.naming.enabled, hasNamingKey else {
+            return "请先在「设置 → 录音与音频」中开启智能命名并配置密钥"
+        }
+        guard let recording = recordings.first(where: { $0.id == recordingID }) else {
+            return "未找到该录音记录"
+        }
+        let transcript = recording.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else {
+            return "当前录音暂无转写正文"
+        }
+        do {
+            let summary = try await services.cloudAIService.summarizeRecordingToNote(
+                transcript: transcript,
+                recordingTitle: recording.title,
+                prompt: preset,
+                config: settings.naming
+            )
+            let note = NoteItem(
+                title: summary.title,
+                groupName: summary.groupName,
+                content: summary.markdownBody
+            )
+            notes.insert(note, at: 0)
+            selectedNoteID = note.id
+            try? await services.noteStore.upsert(note)
+            summarizingRecordingID = nil
+            selectedTab = .notes
+            showNotice("已总结并写入笔记「\(note.title)」")
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     private func defaultRecordingTitle(at date: Date) -> String {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")

@@ -163,7 +163,7 @@ public struct RecordingsWorkspaceView: View {
     }
 
     private var recordingsList: some View {
-        ScrollView {
+        ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 3) {
                 if store.recordings.isEmpty {
                     Text("按录音快捷键或点击上方按钮开始录制")

@@ -96,7 +96,7 @@ public struct NotesWorkspaceView: View {
 
             // 使用 ScrollViewReader + 普通 VStack，修复新建笔记在索引 0 插入时被推到首行上方消失的 bug
             ScrollViewReader { proxy in
-                ScrollView {
+                ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 3) {
                         ForEach(filteredNotes) { note in
                             NoteListRow(

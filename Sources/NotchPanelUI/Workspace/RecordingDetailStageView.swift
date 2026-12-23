@@ -52,7 +52,7 @@ struct RecordingDetailStageView: View {
                 .fill(NotchTheme.subtleBorder)
                 .frame(height: 0.5)
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 8) {
                     if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty {
                         Text(liveTranscriptEmptyHint)
@@ -161,6 +161,9 @@ struct RecordingDetailStageView: View {
                 Spacer()
 
                 HStack(spacing: 6) {
+                    quietIconAction("doc.text", title: "总结到笔记") {
+                        store.openRecordingSummarySheet(for: item.id)
+                    }
                     quietIconAction("sparkles", title: "智能命名") {
                         store.renameRecordingSmartly(id: item.id)
                     }
@@ -203,7 +206,7 @@ struct RecordingDetailStageView: View {
             .padding(.vertical, 7.5)
             .obsidianCard(cornerRadius: 9)
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 Text(item.transcript.isEmpty ? "本条录音暂无转写正文" : item.transcript)
                     .font(.system(size: 13))
                     .lineSpacing(6)

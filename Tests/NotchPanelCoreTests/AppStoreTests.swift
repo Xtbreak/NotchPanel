@@ -110,4 +110,32 @@ struct AppStoreTests {
 
         store.shutdown()
     }
+
+    @Test("录音按预设提示词总结并写入笔记")
+    func recordingSummaryWritesNoteAndSwitchesTab() async {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        await store.bootstrap()
+
+        guard let recording = store.recordings.first else {
+            Issue.record("MockStore 应包含示例录音")
+            return
+        }
+        let initialNoteCount = store.notes.count
+        store.openRecordingSummarySheet(for: recording.id)
+        #expect(store.summarizingRecordingID == recording.id)
+
+        var custom = SummaryPromptPreset.builtInDefaults[0]
+        custom.name = "精炼纪要"
+        store.saveSummaryPresets([custom] + Array(SummaryPromptPreset.builtInDefaults.dropFirst()), selectedID: custom.id)
+
+        let error = await store.summarizeRecordingToNote(recordingID: recording.id, preset: custom)
+        #expect(error == nil)
+        #expect(store.summarizingRecordingID == nil)
+        #expect(store.selectedTab == .notes)
+        #expect(store.notes.count == initialNoteCount + 1)
+        #expect(store.notes.first?.groupName == "精炼纪要")
+        #expect(store.selectedNoteID == store.notes.first?.id)
+
+        store.shutdown()
+    }
 }

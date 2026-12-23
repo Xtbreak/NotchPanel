@@ -54,7 +54,7 @@ public struct ClipboardWorkspaceView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
+                ScrollView(.vertical, showsIndicators: false) {
                     let columns = [
                         GridItem(.adaptive(minimum: 150, maximum: 204), spacing: 8),
                     ]
@@ -368,7 +368,7 @@ private struct ClipboardFullPreviewSheet: View {
                     .frame(maxWidth: .infinity, maxHeight: 280)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
-                ScrollView {
+                ScrollView(.vertical, showsIndicators: false) {
                     Text(item.textContent ?? item.previewTitle)
                         .font(.system(size: 12.5))
                         .lineSpacing(4)

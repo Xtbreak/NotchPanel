@@ -99,6 +99,22 @@ public struct WorkspaceRootView: View {
                     .padding(.bottom, 10)
                 }
                 .transition(.opacity)
+            } else if let recID = store.summarizingRecordingID,
+                      let recording = store.recordings.first(where: { $0.id == recID }) {
+                ZStack {
+                    Color.black.opacity(0.64)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.closeRecordingSummarySheet()
+                        }
+
+                    RecordingSummarySheetView(store: store, recording: recording) {
+                        store.closeRecordingSummarySheet()
+                    }
+                    .padding(.top, headerHeight + 4)
+                    .padding(.bottom, 10)
+                }
+                .transition(.opacity)
             }
         }
         .clipShape(clipShape)

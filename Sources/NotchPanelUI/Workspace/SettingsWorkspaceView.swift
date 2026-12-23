@@ -71,7 +71,7 @@ public struct SettingsWorkspaceView: View {
                 .fill(NotchTheme.subtleBorder)
                 .frame(width: 0.5)
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 11) {
                     switch selectedSection {
                     case .general: generalSection
