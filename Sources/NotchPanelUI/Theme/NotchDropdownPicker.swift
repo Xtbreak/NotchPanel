@@ -327,12 +327,6 @@ private struct DropdownMenuListView<Value: Hashable>: View {
                     onSelect(option.value)
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(NotchTheme.textPrimary)
-                            .opacity(isSelected ? 1 : 0)
-                            .frame(width: 12)
-
                         VStack(alignment: .leading, spacing: 1.5) {
                             Text(option.title)
                                 .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
@@ -347,9 +341,15 @@ private struct DropdownMenuListView<Value: Hashable>: View {
                             }
                         }
 
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 6)
+
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(NotchTheme.controlAccent)
+                            .opacity(isSelected ? 1 : 0)
+                            .frame(width: 12)
                     }
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
                         isHighlighted ? Color.white.opacity(0.085) : Color.clear,
