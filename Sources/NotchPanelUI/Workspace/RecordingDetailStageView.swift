@@ -4,9 +4,22 @@ import SwiftUI
 
 struct RecordingDetailStageView: View {
     @Bindable var store: AppStore
-    let playingRecordingID: UUID?
-    let playbackProgress: Double
+    let activePlaybackRecordingID: UUID?
+    let isPlayingAudio: Bool
+    let playbackCurrentTime: TimeInterval
+    let playbackDuration: TimeInterval
+    let playbackRate: Float
     let onTogglePlayback: (RecordingItem) -> Void
+    let onSeekPlayback: (RecordingItem, Double) -> Void
+    let onCyclePlaybackRate: () -> Void
+
+    @ViewState private var editingTitleRecordingID: UUID?
+    @ViewState private var draftTitle = ""
+    @ViewState private var isTitleHovered = false
+    @ViewState private var isScrubbing = false
+    @ViewState private var scrubFraction: Double = 0
+    @ViewState private var isScrubberHovered = false
+    @FocusState private var isTitleFieldFocused: Bool
 
     var body: some View {
         if store.isRecording {
@@ -134,12 +147,67 @@ struct RecordingDetailStageView: View {
     }
 
     private func selectedRecordingStage(_ item: RecordingItem) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .top, spacing: 12) {
+        let isLoaded = activePlaybackRecordingID == item.id
+        let totalDuration = isLoaded && playbackDuration > 0 ? playbackDuration : max(item.durationSeconds, 0)
+        let currentSeconds = isLoaded
+            ? (isScrubbing ? totalDuration * scrubFraction : playbackCurrentTime)
+            : (isScrubbing ? totalDuration * scrubFraction : 0)
+        let displayedProgress: Double = {
+            if isScrubbing { return scrubFraction }
+            guard isLoaded, totalDuration > 0 else { return 0 }
+            return min(1, max(0, playbackCurrentTime / totalDuration))
+        }()
+
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title)
-                        .font(.system(size: 15.5, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textPrimary)
+                    if editingTitleRecordingID == item.id {
+                        TextField("录音标题", text: $draftTitle)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(NotchTheme.textPrimary)
+                            .focused($isTitleFieldFocused)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(NotchTheme.surfaceHover, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.7)
+                            )
+                            .iBeamCursor()
+                            .onSubmit { commitTitleEdit(for: item) }
+                            .onExitCommand { cancelTitleEdit() }
+                            .onChange(of: isTitleFieldFocused) { _, focused in
+                                if !focused && editingTitleRecordingID == item.id {
+                                    commitTitleEdit(for: item)
+                                }
+                            }
+                    } else {
+                        Button {
+                            beginTitleEdit(for: item)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(item.title)
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundStyle(NotchTheme.textPrimary)
+                                    .lineLimit(1)
+                                if isTitleHovered {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(NotchTheme.textTertiary)
+                                }
+                            }
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(
+                                isTitleHovered ? Color.white.opacity(0.05) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { isTitleHovered = $0 }
+                        .help("点击修改录音标题")
+                    }
 
                     HStack(spacing: 8) {
                         let group = item.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -157,16 +225,20 @@ struct RecordingDetailStageView: View {
                         }
                     }
                     .font(.system(size: 11))
+                    .padding(.leading, 4)
                 }
 
-                Spacer()
+                Spacer(minLength: 6)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     quietIconAction("doc.text", title: "总结到笔记") {
                         store.openRecordingSummarySheet(for: item.id)
                     }
                     quietIconAction("sparkles", title: "智能命名") {
                         store.renameRecordingSmartly(id: item.id)
+                    }
+                    quietIconAction("folder", title: "定位文件", helpText: "在访达中显示音频文件") {
+                        store.revealRecordingInFinder(id: item.id)
                     }
                     quietIconAction("doc.on.doc", title: "复制") {
                         NSPasteboard.general.clearContents()
@@ -176,35 +248,93 @@ struct RecordingDetailStageView: View {
                 }
             }
 
-            HStack(spacing: 11) {
+            HStack(spacing: 10) {
                 Button {
                     onTogglePlayback(item)
                 } label: {
-                    Image(systemName: playingRecordingID == item.id ? "pause.fill" : "play.fill")
-                        .font(.system(size: 11.5))
+                    Image(systemName: (isLoaded && isPlayingAudio) ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11))
                         .foregroundStyle(NotchTheme.textPrimary)
                         .frame(width: 26, height: 26)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .background(Color.white.opacity(0.085), in: Circle())
                 }
                 .buttonStyle(.plain)
 
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.09))
-                        Capsule()
-                            .fill(NotchTheme.textPrimary.opacity(0.85))
-                            .frame(width: geo.size.width * CGFloat(playingRecordingID == item.id ? playbackProgress : 0))
-                    }
-                }
-                .frame(height: 3.5)
-
-                Text(NotchFormatters.clockDuration(item.durationSeconds))
-                    .font(.system(size: 11))
+                Text(NotchFormatters.clockDuration(currentSeconds))
+                    .font(.system(size: 10.5))
                     .monospacedDigit()
                     .foregroundStyle(NotchTheme.textSecondary)
+                    .frame(minWidth: 34, alignment: .trailing)
+
+                GeometryReader { geo in
+                    let width = max(1, geo.size.width)
+                    let knobSize: CGFloat = (isScrubberHovered || isScrubbing) ? 10 : 7
+                    let filledWidth = width * CGFloat(displayedProgress)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.white.opacity(0.10))
+                            .frame(height: (isScrubberHovered || isScrubbing) ? 4.5 : 3.5)
+                        Capsule()
+                            .fill(NotchTheme.controlAccent)
+                            .frame(width: filledWidth, height: (isScrubberHovered || isScrubbing) ? 4.5 : 3.5)
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: knobSize, height: knobSize)
+                            .shadow(color: Color.black.opacity(0.35), radius: 2, y: 1)
+                            .offset(x: min(max(0, filledWidth - knobSize / 2), width - knobSize))
+                            .opacity((isScrubberHovered || isScrubbing || displayedProgress > 0) ? 1 : 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { value in
+                                let fraction = min(1, max(0, Double(value.location.x / width)))
+                                isScrubbing = true
+                                scrubFraction = fraction
+                            }
+                            .onEnded { value in
+                                let fraction = min(1, max(0, Double(value.location.x / width)))
+                                isScrubbing = false
+                                onSeekPlayback(item, fraction)
+                            }
+                    )
+                }
+                .frame(height: 18)
+                .onHover { isScrubberHovered = $0 }
+
+                Text(NotchFormatters.clockDuration(totalDuration))
+                    .font(.system(size: 10.5))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchTheme.textTertiary)
+                    .frame(minWidth: 34, alignment: .leading)
+
+                Button {
+                    onCyclePlaybackRate()
+                } label: {
+                    Text(formattedPlaybackRate)
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(playbackRate > 1.01 ? NotchTheme.controlAccent : NotchTheme.textSecondary)
+                        .frame(minWidth: 34)
+                        .frame(height: 21)
+                        .background(
+                            playbackRate > 1.01 ? NotchTheme.controlAccent.opacity(0.14) : Color.white.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .strokeBorder(
+                                    playbackRate > 1.01 ? NotchTheme.controlAccent.opacity(0.30) : NotchTheme.subtleBorder,
+                                    lineWidth: 0.6
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("切换播放倍速")
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 7.5)
+            .padding(.vertical, 6.5)
             .obsidianCard(cornerRadius: 9)
 
             ScrollView(.vertical, showsIndicators: false) {
@@ -220,9 +350,39 @@ struct RecordingDetailStageView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
+        .onChange(of: item.id) { _, _ in
+            editingTitleRecordingID = nil
+            isScrubbing = false
+        }
     }
 
-    private func quietIconAction(_ symbol: String, title: String, action: @escaping () -> Void) -> some View {
+    private var formattedPlaybackRate: String {
+        if abs(playbackRate - 1.0) < 0.01 { return "1x" }
+        if abs(playbackRate - 2.0) < 0.01 { return "2x" }
+        if abs(playbackRate - 1.5) < 0.01 { return "1.5x" }
+        return String(format: "%.2gx", playbackRate)
+    }
+
+    private func beginTitleEdit(for item: RecordingItem) {
+        draftTitle = item.title
+        editingTitleRecordingID = item.id
+        DispatchQueue.main.async {
+            isTitleFieldFocused = true
+        }
+    }
+
+    private func commitTitleEdit(for item: RecordingItem) {
+        store.renameRecording(id: item.id, title: draftTitle)
+        editingTitleRecordingID = nil
+        isTitleFieldFocused = false
+    }
+
+    private func cancelTitleEdit() {
+        editingTitleRecordingID = nil
+        isTitleFieldFocused = false
+    }
+
+    private func quietIconAction(_ symbol: String, title: String, helpText: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
@@ -231,11 +391,12 @@ struct RecordingDetailStageView: View {
                     .font(.system(size: 10.5, weight: .medium))
             }
             .foregroundStyle(NotchTheme.textSecondary)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 7.5)
             .padding(.vertical, 4.5)
             .background(NotchTheme.surfaceGraphite.opacity(0.75), in: Capsule())
             .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
         }
         .buttonStyle(.plain)
+        .help(helpText ?? title)
     }
 }

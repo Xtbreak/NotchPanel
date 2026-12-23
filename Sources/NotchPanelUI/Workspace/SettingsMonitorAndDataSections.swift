@@ -152,29 +152,74 @@ struct SettingsMonitorAndDataSections: View {
     }
 
     private var filesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let isCustomDir = store.services.dataDirectoryService?.isCustomDirectory ?? false
+        let inboxPath = store.services.todoInboxService?.inboxDirectoryURL.path
+            ?? URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
+                .appendingPathComponent("todo-inbox", isDirectory: true).path
+
+        return VStack(alignment: .leading, spacing: 12) {
             sectionHeader("文件与数据")
 
             groupBlock("存储位置") {
                 card {
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("本地数据目录")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Text(store.settings.dataDirectoryPath)
-                                .font(.system(size: 10.5))
-                                .monospacedDigit()
-                                .foregroundStyle(NotchTheme.textTertiary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                    VStack(spacing: 10) {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("本地数据目录")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    if isCustomDir {
+                                        Text("自定义")
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundStyle(NotchTheme.controlAccent)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1.5)
+                                            .background(NotchTheme.controlAccent.opacity(0.14), in: Capsule())
+                                    }
+                                }
+                                Text(store.settings.dataDirectoryPath)
+                                    .font(.system(size: 10.5))
+                                    .monospacedDigit()
+                                    .foregroundStyle(NotchTheme.textTertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            HStack(spacing: 6) {
+                                Button("打开文件夹") {
+                                    let url = URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
+                                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                                    NSWorkspace.shared.open(url)
+                                }
+                                .buttonStyle(NotchPillButtonStyle(prominent: false))
+
+                                Button("更换…") {
+                                    chooseCustomDataDirectory()
+                                }
+                                .buttonStyle(NotchPillButtonStyle(prominent: false))
+
+                                if isCustomDir {
+                                    Button("恢复默认") {
+                                        resetCustomDataDirectory()
+                                    }
+                                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                                }
+                            }
                         }
-                        Spacer()
-                        Button("打开文件夹") {
-                            let url = URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
-                            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                            NSWorkspace.shared.open(url)
+
+                        Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+
+                        SettingsPermissionRow(
+                            title: "待办收件箱",
+                            hint: "将 JSON 待办放入 todo-inbox 目录，应用每 2 秒自动导入并去重"
+                        ) {
+                            Button("打开收件箱") {
+                                let url = URL(fileURLWithPath: inboxPath, isDirectory: true)
+                                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                                NSWorkspace.shared.open(url)
+                            }
+                            .buttonStyle(NotchPillButtonStyle(prominent: false))
                         }
-                        .buttonStyle(NotchPillButtonStyle(prominent: false))
                     }
                 }
             }
@@ -192,6 +237,69 @@ struct SettingsMonitorAndDataSections: View {
                     }
                 }
             }
+        }
+    }
+
+    private func chooseCustomDataDirectory() {
+        guard let dirService = store.services.dataDirectoryService else { return }
+        let panel = NSOpenPanel()
+        panel.title = "选择 NotchPanel 数据目录"
+        panel.prompt = "迁移并切换"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
+        guard panel.runModal() == .OK, let picked = panel.url else { return }
+
+        Task { @MainActor in
+            do {
+                let target = try await dirService.switchDirectory(to: picked, migrateExisting: true)
+                var next = store.settings
+                next.dataDirectoryPath = target.path
+                store.settings = next
+                promptRelaunchAfterDirectoryChange(newPath: target.path)
+            } catch {
+                store.showNotice("切换目录失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func resetCustomDataDirectory() {
+        guard let dirService = store.services.dataDirectoryService else { return }
+        Task { @MainActor in
+            do {
+                let target = try await dirService.resetToDefault(migrateExisting: true)
+                var next = store.settings
+                next.dataDirectoryPath = target.path
+                store.settings = next
+                promptRelaunchAfterDirectoryChange(newPath: target.path)
+            } catch {
+                store.showNotice("恢复默认目录失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func promptRelaunchAfterDirectoryChange(newPath: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "数据目录已切换"
+        alert.informativeText = "已将数据迁移至：\n\(newPath)\n\n重启 NotchPanel 后立即生效。"
+        alert.addButton(withTitle: "立即重启")
+        alert.addButton(withTitle: "稍后")
+        if alert.runModal() == .alertFirstButtonReturn {
+            let bundleURL = Bundle.main.bundleURL
+            if bundleURL.pathExtension == "app" {
+                let config = NSWorkspace.OpenConfiguration()
+                config.createsNewApplicationInstance = true
+                NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, _ in
+                    Task { @MainActor in NSApp.terminate(nil) }
+                }
+            } else {
+                store.showNotice("目录已更新，请重新启动应用")
+            }
+        } else {
+            store.showNotice("数据目录已更新，下次启动生效")
         }
     }
 
@@ -262,36 +370,10 @@ private struct SettingsHintToggleRow: View {
     let hint: String
     @Binding var isOn: Bool
 
-    @ViewState private var isHovering = false
-
     var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 5) {
-                Text(title)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textPrimary)
-
-                Image(systemName: "info.circle")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isHovering ? NotchTheme.textSecondary : NotchTheme.textTertiary.opacity(0.75))
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            if isHovering {
-                hoverHintBubble(hint)
-            }
-
-            Spacer(minLength: 8)
-
+        SettingsPermissionRow(title: title, hint: hint) {
             Toggle("", isOn: $isOn)
                 .notchSwitchStyle()
-        }
-        .frame(height: NotchTheme.controlHeight)
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.14)) {
-                isHovering = hovering
-            }
         }
     }
 }

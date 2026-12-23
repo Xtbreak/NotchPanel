@@ -20,6 +20,7 @@ public struct ClipboardWorkspaceView: View {
         case all = "全部"
         case text = "文本"
         case image = "图片"
+        case pinned = "已置顶"
         var id: String { rawValue }
     }
 
@@ -30,6 +31,7 @@ public struct ClipboardWorkspaceView: View {
             case .all: break
             case .text: if item.kind != .text { return false }
             case .image: if item.kind != .image { return false }
+            case .pinned: if !item.isPinned { return false }
             }
             guard !q.isEmpty else { return true }
             return item.previewTitle.lowercased().contains(q)
@@ -43,10 +45,10 @@ public struct ClipboardWorkspaceView: View {
 
             if filteredItems.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "doc.on.clipboard")
+                    Image(systemName: filterKind == .pinned ? "pin" : "doc.on.clipboard")
                         .font(.system(size: 24, weight: .light))
                         .foregroundStyle(NotchTheme.textTertiary)
-                    Text("暂无剪贴板记录")
+                    Text(filterKind == .pinned ? "暂无已置顶记录" : "暂无剪贴板记录")
                         .font(.system(size: 12))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }

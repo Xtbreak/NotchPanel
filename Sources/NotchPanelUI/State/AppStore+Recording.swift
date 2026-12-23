@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import NotchPanelCore
 
@@ -259,6 +260,26 @@ extension AppStore {
                 self.showNotice("智能命名请求失败")
             }
         }
+    }
+
+    public func renameRecording(id: UUID, title: String) {
+        guard let idx = recordings.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        guard !trimmed.isEmpty, trimmed != recordings[idx].title else { return }
+        recordings[idx].title = trimmed
+        let updated = recordings[idx]
+        Task { try? await services.recordingStore.upsert(updated) }
+        showNotice("已更新录音标题")
+    }
+
+    public func revealRecordingInFinder(id: UUID) {
+        guard let item = recordings.first(where: { $0.id == id }) else { return }
+        let url = services.recordingStore.audioFileURL(for: item.relativeAudioPath)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            showNotice("未找到本地音频文件")
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     public func openRecordingSummarySheet(for id: UUID) {

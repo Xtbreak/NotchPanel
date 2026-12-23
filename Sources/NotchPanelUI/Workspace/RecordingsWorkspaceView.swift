@@ -10,9 +10,14 @@ public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @ViewState private var audioPlayer: AVAudioPlayer?
-    @ViewState private var playingRecordingID: UUID?
-    @ViewState private var playbackProgress: Double = 0
+    @ViewState private var loadedRecordingID: UUID?
+    @ViewState private var isPlayingAudio = false
+    @ViewState private var playbackCurrentTime: TimeInterval = 0
+    @ViewState private var playbackDuration: TimeInterval = 0
+    @ViewState private var playbackRate: Float = 1.0
     @ViewState private var playbackTimerTask: Task<Void, Never>?
+
+    private static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
 
     public init(store: AppStore) {
         self.store = store
@@ -27,16 +32,26 @@ public struct RecordingsWorkspaceView: View {
                 .frame(width: 0.5)
             RecordingDetailStageView(
                 store: store,
-                playingRecordingID: playingRecordingID,
-                playbackProgress: playbackProgress,
-                onTogglePlayback: { togglePlayback(for: $0) }
+                activePlaybackRecordingID: loadedRecordingID,
+                isPlayingAudio: isPlayingAudio,
+                playbackCurrentTime: playbackCurrentTime,
+                playbackDuration: playbackDuration,
+                playbackRate: playbackRate,
+                onTogglePlayback: { togglePlayback(for: $0) },
+                onSeekPlayback: { item, fraction in seekPlayback(for: item, toFraction: fraction) },
+                onCyclePlaybackRate: { cyclePlaybackRate() }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onDisappear { stopPlayback() }
+        .onChange(of: store.selectedRecordingID) { _, nextID in
+            if let loaded = loadedRecordingID, loaded != nextID {
+                stopPlayback()
+            }
+        }
     }
 
-    // MARK: - 左侧：三键声波录音控制舱 + 极简历史列表
+    // MARK: - 左侧：双态声波录音控制舱 + 极简历史列表
     private var leftColumn: some View {
         VStack(spacing: 0) {
             RecorderControlDeckView(store: store)
@@ -67,7 +82,7 @@ public struct RecordingsWorkspaceView: View {
                             isSelected: store.selectedRecordingID == item.id && !store.isRecording,
                             onSelect: { store.selectedRecordingID = item.id },
                             onDelete: {
-                                if playingRecordingID == item.id { stopPlayback() }
+                                if loadedRecordingID == item.id { stopPlayback() }
                                 store.deleteRecording(id: item.id)
                             }
                         )
@@ -78,31 +93,91 @@ public struct RecordingsWorkspaceView: View {
         }
     }
 
-    private func togglePlayback(for item: RecordingItem) {
-        if playingRecordingID == item.id {
-            stopPlayback()
-            return
+    private func loadPlayerIfNeeded(for item: RecordingItem) -> AVAudioPlayer? {
+        if loadedRecordingID == item.id, let existing = audioPlayer {
+            return existing
         }
         stopPlayback()
         let url = store.services.recordingStore.audioFileURL(for: item.relativeAudioPath)
         guard FileManager.default.fileExists(atPath: url.path) else {
             store.showNotice("音频文件不可用")
-            return
+            return nil
         }
         do {
             let player = try AVAudioPlayer(contentsOf: url)
-            player.play()
+            player.enableRate = true
+            player.rate = playbackRate
+            player.prepareToPlay()
             audioPlayer = player
-            playingRecordingID = item.id
-            playbackTimerTask = Task { @MainActor in
-                while !Task.isCancelled, let p = audioPlayer, p.isPlaying {
-                    playbackProgress = p.duration > 0 ? p.currentTime / p.duration : 0
-                    try? await Task.sleep(for: .milliseconds(120))
-                }
-                if !Task.isCancelled { stopPlayback() }
-            }
+            loadedRecordingID = item.id
+            playbackCurrentTime = 0
+            playbackDuration = player.duration > 0 ? player.duration : item.durationSeconds
+            return player
         } catch {
             store.showNotice("无法播放该录音文件")
+            return nil
+        }
+    }
+
+    private func togglePlayback(for item: RecordingItem) {
+        guard let player = loadPlayerIfNeeded(for: item) else { return }
+        if player.isPlaying {
+            player.pause()
+            playbackCurrentTime = player.currentTime
+            isPlayingAudio = false
+            playbackTimerTask?.cancel()
+            playbackTimerTask = nil
+            return
+        }
+        if player.duration > 0 && player.currentTime >= player.duration - 0.08 {
+            player.currentTime = 0
+            playbackCurrentTime = 0
+        }
+        player.rate = playbackRate
+        player.play()
+        isPlayingAudio = true
+        startPlaybackProgressLoop()
+    }
+
+    private func seekPlayback(for item: RecordingItem, toFraction fraction: Double) {
+        guard let player = loadPlayerIfNeeded(for: item) else { return }
+        let clamped = min(1, max(0, fraction))
+        let total = player.duration > 0 ? player.duration : item.durationSeconds
+        let target = total * clamped
+        player.currentTime = target
+        playbackCurrentTime = target
+        playbackDuration = total
+    }
+
+    private func cyclePlaybackRate() {
+        let nextIndex: Int
+        if let idx = Self.supportedRates.firstIndex(where: { abs($0 - playbackRate) < 0.05 }) {
+            nextIndex = (idx + 1) % Self.supportedRates.count
+        } else {
+            nextIndex = 0
+        }
+        playbackRate = Self.supportedRates[nextIndex]
+        if let player = audioPlayer {
+            player.rate = playbackRate
+        }
+    }
+
+    private func startPlaybackProgressLoop() {
+        playbackTimerTask?.cancel()
+        playbackTimerTask = Task { @MainActor in
+            while !Task.isCancelled, let player = audioPlayer, player.isPlaying {
+                playbackCurrentTime = player.currentTime
+                if player.duration > 0 { playbackDuration = player.duration }
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+            guard !Task.isCancelled else { return }
+            if let player = audioPlayer, !player.isPlaying {
+                isPlayingAudio = false
+                if player.duration > 0 && player.currentTime >= player.duration - 0.12 {
+                    playbackCurrentTime = 0
+                    player.currentTime = 0
+                }
+            }
         }
     }
 
@@ -111,8 +186,10 @@ public struct RecordingsWorkspaceView: View {
         playbackTimerTask = nil
         audioPlayer?.stop()
         audioPlayer = nil
-        playingRecordingID = nil
-        playbackProgress = 0
+        loadedRecordingID = nil
+        isPlayingAudio = false
+        playbackCurrentTime = 0
+        playbackDuration = 0
     }
 }
 
