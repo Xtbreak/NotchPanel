@@ -46,7 +46,7 @@ struct SettingsMonitorAndDataSections: View {
                     Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 
                     HStack {
-                        Text("点击卡片快捷粘贴")
+                        Text("快捷粘贴")
                             .font(.system(size: 12.5, weight: .semibold))
                         Spacer()
                         Toggle("", isOn: Binding(
@@ -61,6 +61,8 @@ struct SettingsMonitorAndDataSections: View {
                         .toggleStyle(.switch)
                         .tint(NotchTheme.contextNormal)
                     }
+                    .contentShape(Rectangle())
+                    .help("开启：点击剪贴板卡片自动粘贴到原应用；关闭：点击仅复制到剪贴板")
 
                     Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
 

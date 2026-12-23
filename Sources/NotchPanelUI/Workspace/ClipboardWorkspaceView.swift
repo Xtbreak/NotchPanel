@@ -144,25 +144,6 @@ public struct ClipboardWorkspaceView: View {
 
             Spacer()
 
-            HStack(spacing: 6) {
-                Text("快捷粘贴")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(store.settings.clipboard.autoPasteOnSelect ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                Toggle("", isOn: Binding(
-                    get: { store.settings.clipboard.autoPasteOnSelect },
-                    set: { enabled in
-                        var next = store.settings
-                        next.clipboard.autoPasteOnSelect = enabled
-                        store.saveSettings(next)
-                    }
-                ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .tint(NotchTheme.contextNormal)
-            }
-            .help("开启：点击卡片自动粘贴到原应用；关闭：点击仅复制到剪贴板")
-
             Text("\(store.clipboardItems.count)/\(store.settings.clipboard.maxItems)")
                 .font(.system(size: 11))
                 .monospacedDigit()
