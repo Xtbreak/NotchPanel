@@ -134,14 +134,18 @@ public struct WorkspaceRootView: View {
 
     private var unifiedNotchHeader: some View {
         HStack(spacing: 0) {
-            // 刘海左侧：主业务 Tab 导航
-            HStack(spacing: 2) {
-                ForEach(WorkspaceTab.defaultLandingCandidates) { tab in
+            // 刘海左侧：主业务 Tab 均匀分布
+            HStack(spacing: 0) {
+                ForEach(Array(WorkspaceTab.defaultLandingCandidates.enumerated()), id: \.element.id) { index, tab in
+                    if index > 0 {
+                        Spacer(minLength: 4)
+                    }
                     tabButton(tab)
                 }
             }
-            .padding(.leading, 12)
-            .frame(width: leftWingWidth, alignment: .leading)
+            .padding(.leading, 14)
+            .padding(.trailing, 14)
+            .frame(width: leftWingWidth)
 
             // 物理刘海 + 22pt 常驻指示区精确留白 + 展开态开口 U 型刘海细描边（避开顶部 y=0，底缘留 2pt 清晰可见）
             ZStack(alignment: .top) {
@@ -225,7 +229,7 @@ public struct WorkspaceRootView: View {
 
                 tabButton(.settings)
             }
-            .padding(.trailing, 12)
+            .padding(.trailing, 14)
             .frame(width: rightWingWidth, alignment: .leading)
         }
     }
@@ -243,12 +247,12 @@ public struct WorkspaceRootView: View {
             }
         } label: {
             Text(tab.title)
-                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 9.5)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 5.5)
                 .background {
                     if isSelected {
                         Capsule(style: .continuous)
