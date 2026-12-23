@@ -27,12 +27,14 @@ public struct TodoWorkspaceView: View {
         TodoQuadrantCard(
             priority: priority,
             categoryName: store.todoBoard.categoryName(for: priority),
+            categoryNames: store.todoBoard.categoryNames,
             items: sortedItems(for: priority),
             workspaceExpanded: store.isWorkspaceExpanded,
             onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
             onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
             onToggleDone: { store.toggleTodoDone(id: $0) },
             onUpdate: { id, text, deadline in store.updateTodo(id: id, text: text, deadline: deadline) },
+            onMove: { id, target in store.moveTodo(id: id, to: target) },
             onDelete: { store.deleteTodo(id: $0) },
             onClearDone: { store.clearDoneTodos(in: priority) },
             onDropTodo: { id in store.moveTodo(id: id, to: priority) }
@@ -62,12 +64,14 @@ public struct TodoWorkspaceView: View {
 private struct TodoQuadrantCard: View {
     let priority: TodoPriority
     let categoryName: String
+    let categoryNames: [TodoPriority: String]
     let items: [TodoItem]
     let workspaceExpanded: Bool
     let onRenameCategory: (String) -> Void
     let onAdd: (String, Date?) -> Void
     let onToggleDone: (UUID) -> Void
     let onUpdate: (UUID, String, Date?) -> Void
+    let onMove: (UUID, TodoPriority) -> Void
     let onDelete: (UUID) -> Void
     let onClearDone: () -> Void
     let onDropTodo: (UUID) -> Void
@@ -80,12 +84,10 @@ private struct TodoQuadrantCard: View {
     @ViewState private var newItemDeadline: Date? = TodoItem.defaultDeadline()
     @ViewState private var hasCustomDeadline = false
     @ViewState private var defaultDayKey: String = Self.dayKey(for: Date())
-    @ViewState private var showingDeadlinePicker = false
     @ViewState private var isCardHovered = false
     @ViewState private var isInputHovered = false
     @ViewState private var isDeadlineButtonHovered = false
     @ViewState private var isTargeted = false
-    @ViewState private var editingItem: TodoItem?
     @FocusState private var isCategoryFocused: Bool
     @FocusState private var isInputFocused: Bool
 
@@ -94,7 +96,7 @@ private struct TodoQuadrantCard: View {
     private var accentColor: Color { NotchTheme.priorityColor(priority.rawValue) }
 
     private var showElevatedInputChrome: Bool {
-        isInputFocused || isInputHovered || !newItemText.isEmpty || showingDeadlinePicker
+        isInputFocused || isInputHovered || !newItemText.isEmpty
     }
 
     var body: some View {
@@ -110,18 +112,59 @@ private struct TodoQuadrantCard: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 10)
+                            .transition(.opacity)
                     } else {
                         ForEach(items) { item in
                             TodoRowView(
                                 item: item,
-                                onToggle: { onToggleDone(item.id) },
-                                onEdit: { editingItem = item },
-                                onDelete: { onDelete(item.id) }
+                                accentColor: accentColor,
+                                categoryNames: categoryNames,
+                                onToggle: {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                                        onToggleDone(item.id)
+                                    }
+                                },
+                                onUpdate: { text, deadline in
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
+                                        onUpdate(item.id, text, deadline)
+                                    }
+                                },
+                                onMove: { target in
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                                        onMove(item.id, target)
+                                    }
+                                },
+                                onDelete: {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
+                                        onDelete(item.id)
+                                    }
+                                }
                             )
-                            .draggable(item.id.uuidString)
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .asymmetric(
+                                        insertion: .opacity.combined(with: .offset(y: -6)),
+                                        removal: .opacity.combined(with: .scale(scale: 0.96))
+                                    )
+                            )
+                            .draggable(item.id.uuidString) {
+                                HStack(spacing: 6) {
+                                    Circle().fill(accentColor).frame(width: 6, height: 6)
+                                    Text(item.text)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(NotchTheme.textPrimary)
+                                        .lineLimit(1)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(NotchTheme.popoverGraphite.opacity(0.96), in: Capsule())
+                                .overlay(Capsule().strokeBorder(accentColor.opacity(0.45), lineWidth: 0.8))
+                            }
                         }
                     }
                 }
+                .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84), value: items)
             }
             .frame(maxHeight: .infinity)
 
@@ -136,24 +179,19 @@ private struct TodoQuadrantCard: View {
             accentGlow: accentColor
         )
         .overlay {
-            if isTargeted {
-                RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous)
-                    .strokeBorder(accentColor.opacity(0.50), lineWidth: 1)
-            }
+            RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous)
+                .strokeBorder(accentColor.opacity(isTargeted ? 0.58 : 0.0), lineWidth: 1.1)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: isTargeted)
         }
         .onHover { isCardHovered = $0 }
         .dropDestination(for: String.self) { dropped, _ in
             guard let first = dropped.first, let uuid = UUID(uuidString: first) else { return false }
-            onDropTodo(uuid)
+            withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+                onDropTodo(uuid)
+            }
             return true
         } isTargeted: { targeted in
             isTargeted = targeted
-        }
-        .popover(item: $editingItem) { item in
-            TodoItemEditorPopover(item: item) { updatedText, updatedDeadline in
-                onUpdate(item.id, updatedText, updatedDeadline)
-                editingItem = nil
-            }
         }
         .onAppear { refreshDefaultDeadlineIfNeeded() }
         .onChange(of: workspaceExpanded) { _, expanded in
@@ -201,11 +239,10 @@ private struct TodoQuadrantCard: View {
                             .foregroundStyle(NotchTheme.textPrimary)
                             .lineLimit(1)
 
-                        if isCategoryHovered || isCardHovered {
-                            Image(systemName: "pencil")
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(NotchTheme.textTertiary)
-                        }
+                        Image(systemName: "pencil")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(NotchTheme.textTertiary)
+                            .opacity(isCategoryHovered || isCardHovered ? 1 : 0)
                     }
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
@@ -278,23 +315,24 @@ private struct TodoQuadrantCard: View {
             )
             .onHover { isInputHovered = $0 }
 
-            Button {
-                showingDeadlinePicker.toggle()
-            } label: {
+            TodoDateTrigger(deadline: newItemDeadline) { picked in
+                newItemDeadline = picked
+                hasCustomDeadline = true
+            } label: { isOpen in
                 Text(composerDeadlineLabel)
                     .font(.system(size: 10.5, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(
                         hasCustomDeadline
                             ? NotchTheme.warningAmber
-                            : (isDeadlineButtonHovered ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                            : ((isDeadlineButtonHovered || isOpen) ? NotchTheme.textPrimary : NotchTheme.textSecondary)
                     )
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 9)
                     .frame(height: 27)
                     .background(
-                        isDeadlineButtonHovered || showingDeadlinePicker
+                        isDeadlineButtonHovered || isOpen
                             ? NotchTheme.surfaceHover.opacity(0.95)
                             : Color.white.opacity(0.048),
                         in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
@@ -304,26 +342,12 @@ private struct TodoQuadrantCard: View {
                             .strokeBorder(
                                 hasCustomDeadline
                                     ? NotchTheme.warningAmber.opacity(0.32)
-                                    : Color.white.opacity(isDeadlineButtonHovered ? 0.13 : 0.07),
+                                    : Color.white.opacity((isDeadlineButtonHovered || isOpen) ? 0.14 : 0.07),
                                 lineWidth: 0.65
                             )
                     )
             }
-            .buttonStyle(.plain)
             .onHover { isDeadlineButtonHovered = $0 }
-            .popover(isPresented: $showingDeadlinePicker) {
-                DeadlinePickerPopover(
-                    deadline: Binding(
-                        get: { newItemDeadline },
-                        set: { next in
-                            newItemDeadline = next
-                            hasCustomDeadline = true
-                        }
-                    )
-                ) {
-                    showingDeadlinePicker = false
-                }
-            }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showElevatedInputChrome)
     }
@@ -381,7 +405,9 @@ private struct TodoQuadrantCard: View {
         let trimmed = newItemText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let deadlineToUse = hasCustomDeadline ? newItemDeadline : TodoItem.defaultDeadline()
-        onAdd(trimmed, deadlineToUse)
+        withAnimation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84)) {
+            onAdd(trimmed, deadlineToUse)
+        }
         newItemText = ""
         hasCustomDeadline = false
         let now = Date()
