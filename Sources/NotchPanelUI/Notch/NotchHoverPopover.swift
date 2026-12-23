@@ -2,7 +2,7 @@ import NotchPanelCore
 import SwiftUI
 
 /// 鼠标悬停刘海时在下方轻弹的近黑石墨状态气泡：
-/// 展示单环 / 外环与内环分别对应哪个 AI、各来源连接状态与账号使用额度明细。
+/// 单一信息源无重复呈现：环标与来源、5小时/周额度独立进度条及重置时间、当前项目与模型。
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
     public let barSlots: [AgentQuotaBarSlot]
@@ -31,7 +31,7 @@ public struct NotchHoverPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             if isRecording {
                 HStack(spacing: 8) {
                     Circle()
@@ -60,11 +60,9 @@ public struct NotchHoverPopoverView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else {
-                ringLegendHeader
-
-                VStack(spacing: 6) {
+                VStack(spacing: 7) {
                     ForEach(displayedStatuses) { status in
-                        sourceStatusCard(status)
+                        sourceDetailCard(status)
                     }
                 }
             }
@@ -101,91 +99,28 @@ public struct NotchHoverPopoverView: View {
         }
     }
 
-    private var ringLegendHeader: some View {
-        HStack(spacing: 8) {
-            ForEach(barSlots) { slot in
-                let remaining = slot.remainingPercent
-                let tierColor = remaining.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
-
-                HStack(spacing: 6) {
-                    ringSlotGlyph(slot: slot, color: tierColor)
-
-                    Text(barSlots.count > 1 ? "\(slot.position.shortLabel)：\(slot.source.displayName)" : slot.source.displayName)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textPrimary)
-
-                    Text(remaining.map { "剩 \(Int($0.rounded()))%" } ?? "—")
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(remaining == nil ? NotchTheme.textTertiary : tierColor)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6)
-                )
-            }
-        }
-    }
-
     @ViewBuilder
-    private func ringSlotGlyph(slot: AgentQuotaBarSlot, color: Color) -> some View {
-        if barSlots.count == 1 {
-            let progress: CGFloat = {
-                guard let remaining = slot.remainingPercent else { return 0.14 }
-                if remaining <= 0.5 { return 0 }
-                return CGFloat(max(0.08, min(1.0, remaining / 100.0)))
-            }()
-            ZStack {
-                Circle().stroke(Color.white.opacity(0.20), lineWidth: 1.8)
-                if progress > 0 {
-                    Circle()
-                        .trim(from: 1 - progress, to: 1)
-                        .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-            }
-            .frame(width: 11, height: 11)
-        } else {
-            let isOuter = slot.position == .left
-            ZStack {
-                Circle()
-                    .stroke(isOuter ? color : Color.white.opacity(0.18), lineWidth: isOuter ? 1.8 : 1.1)
-                    .frame(width: 12, height: 12)
-                Circle()
-                    .stroke(isOuter ? Color.white.opacity(0.18) : color, lineWidth: isOuter ? 1.1 : 1.8)
-                    .frame(width: 7, height: 7)
-            }
-            .frame(width: 13, height: 13)
-        }
-    }
-
-    @ViewBuilder
-    private func sourceStatusCard(_ status: AgentSourceConnectionStatus) -> some View {
+    private func sourceDetailCard(_ status: AgentSourceConnectionStatus) -> some View {
+        let slot = barSlots.first(where: { $0.source == status.source })
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
-        let ringTag: String? = barSlots.count > 1
-            ? barSlots.first(where: { $0.source == status.source })?.position.shortLabel
-            : nil
+        let ringTag: String? = barSlots.count > 1 ? slot?.position.shortLabel : nil
         let remainingPercent = status.latestQuotaPercent.map { max(0, min(100, 100 - $0)) }
         let tier = remainingPercent.map { AgentQuotaTier.from(remainingPercent: $0) }
-        let displaySummary: String = {
-            if status.state == .connected, let remainingPercent {
-                return "已连接 · 剩 \(Int(remainingPercent.rounded()))%"
-            }
-            return status.summary
-        }()
+        let primaryColor = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
 
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 9) {
+            // 1. 头部：环标 + 来源名 + 档位 + 右侧实时状态（不重复百分比）
             HStack(spacing: 6) {
-                Circle()
-                    .fill(NotchTheme.connectionColor(for: status.state))
-                    .frame(width: 6, height: 6)
+                if let slot {
+                    ringSlotGlyph(slot: slot, color: primaryColor)
+                } else {
+                    Circle()
+                        .fill(NotchTheme.connectionColor(for: status.state))
+                        .frame(width: 6.5, height: 6.5)
+                }
 
                 Text(status.source.displayName)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(NotchTheme.textPrimary)
 
                 if let ringTag {
@@ -202,67 +137,229 @@ public struct NotchHoverPopoverView: View {
                     Text(tier.displayLabel)
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(tierColor)
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 5.5)
                         .padding(.vertical, 1.5)
                         .background(tierColor.opacity(0.14), in: Capsule())
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                Text(displaySummary)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(NotchTheme.connectionColor(for: status.state))
+                statusBadge(status: status, session: latestSession)
             }
 
-            HStack(spacing: 10) {
-                if let five = latestSession?.fiveHourQuota {
-                    metricPill(
-                        label: "5小时剩",
-                        valueText: "\(Int(five.remainingPercent.rounded()))%",
-                        color: NotchTheme.quotaColor(remainingPercent: five.remainingPercent)
-                    )
+            // 2. 额度明细：5小时额度与周额度独立进度条 + 重置时间
+            let quotaRows = resolvedQuotaRows(status: status, session: latestSession)
+            if !quotaRows.isEmpty {
+                VStack(spacing: 7) {
+                    ForEach(quotaRows) { row in
+                        quotaProgressRow(row)
+                    }
                 }
-                if let weekly = latestSession?.weeklyQuota {
-                    metricPill(
-                        label: "周剩",
-                        valueText: "\(Int(weekly.remainingPercent.rounded()))%",
-                        color: NotchTheme.quotaColor(remainingPercent: weekly.remainingPercent)
-                    )
-                }
-                if latestSession?.fiveHourQuota == nil && latestSession?.weeklyQuota == nil,
-                   let rem = remainingPercent {
-                    metricPill(
-                        label: "\(status.latestQuotaLabel ?? "额度")剩",
-                        valueText: "\(Int(rem.rounded()))%",
-                        color: NotchTheme.quotaColor(remainingPercent: rem)
-                    )
-                }
+            } else {
+                Text(status.summary)
+                    .font(.system(size: 11))
+                    .foregroundStyle(NotchTheme.textSecondary)
+            }
 
-                Spacer()
+            // 3. 当前会话上下文：项目名 + 模型名
+            if let session = latestSession,
+               (!session.projectName.isEmpty || !session.modelName.isEmpty) {
+                Rectangle()
+                    .fill(NotchTheme.subtleBorder)
+                    .frame(height: 0.5)
 
-                if let session = latestSession {
-                    Text(session.state.displayLabel)
-                        .font(.system(size: 10))
-                        .foregroundStyle(session.state == .running ? NotchTheme.contextNormal : NotchTheme.textTertiary)
+                HStack(spacing: 8) {
+                    if !session.projectName.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(NotchTheme.textTertiary)
+                            Text(session.projectName)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(NotchTheme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+
+                    Spacer(minLength: 6)
+
+                    if !session.modelName.isEmpty {
+                        Text(session.modelName)
+                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                            .foregroundStyle(NotchTheme.textTertiary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                    }
                 }
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7)
-        .obsidianCard(cornerRadius: 8)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9.5)
+        .obsidianCard(cornerRadius: 10)
     }
 
     @ViewBuilder
-    private func metricPill(label: String, valueText: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Text(label)
-                .font(.system(size: 10))
-                .foregroundStyle(NotchTheme.textTertiary)
-            Text(valueText)
-                .font(.system(size: 10.5, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(color)
+    private func statusBadge(status: AgentSourceConnectionStatus, session: AgentSessionSnapshot?) -> some View {
+        if status.state == .connected, let session {
+            let isRunning = session.state == .running
+            HStack(spacing: 4.5) {
+                Circle()
+                    .fill(isRunning ? NotchTheme.contextNormal : NotchTheme.textTertiary.opacity(0.65))
+                    .frame(width: 5, height: 5)
+                Text(isRunning ? "运行中" : Self.relativeUpdateLabel(session.state, updatedAt: session.updatedAt))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(isRunning ? NotchTheme.contextNormal : NotchTheme.textTertiary)
+            }
+        } else {
+            HStack(spacing: 4.5) {
+                Circle()
+                    .fill(NotchTheme.connectionColor(for: status.state))
+                    .frame(width: 5, height: 5)
+                Text(status.state.displayLabel)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(NotchTheme.connectionColor(for: status.state))
+            }
         }
+    }
+
+    private struct QuotaRowData: Identifiable {
+        let id: String
+        let title: String
+        let remainingPercent: Double
+        let resetText: String?
+    }
+
+    private func resolvedQuotaRows(
+        status: AgentSourceConnectionStatus,
+        session: AgentSessionSnapshot?
+    ) -> [QuotaRowData] {
+        var rows: [QuotaRowData] = []
+        if let five = session?.fiveHourQuota {
+            rows.append(QuotaRowData(
+                id: "5h",
+                title: "5 小时额度",
+                remainingPercent: five.remainingPercent,
+                resetText: five.resetsAt.map { Self.formatResetTime($0) }
+            ))
+        }
+        if let weekly = session?.weeklyQuota {
+            rows.append(QuotaRowData(
+                id: "weekly",
+                title: "周额度",
+                remainingPercent: weekly.remainingPercent,
+                resetText: weekly.resetsAt.map { Self.formatResetTime($0) }
+            ))
+        }
+        if rows.isEmpty, let used = status.latestQuotaPercent {
+            rows.append(QuotaRowData(
+                id: "fallback",
+                title: status.latestQuotaLabel ?? "剩余额度",
+                remainingPercent: max(0, min(100, 100 - used)),
+                resetText: nil
+            ))
+        }
+        return rows
+    }
+
+    private func quotaProgressRow(_ row: QuotaRowData) -> some View {
+        let color = NotchTheme.quotaColor(remainingPercent: row.remainingPercent)
+        let ratio = max(0, min(1, row.remainingPercent / 100.0))
+        return VStack(alignment: .leading, spacing: 4.5) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(row.title)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(NotchTheme.textSecondary)
+
+                if let resetText = row.resetText {
+                    Text(resetText)
+                        .font(.system(size: 10))
+                        .foregroundStyle(NotchTheme.textTertiary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 4)
+
+                Text("\(Int(row.remainingPercent.rounded()))%")
+                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+            }
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                    if ratio > 0 {
+                        Capsule(style: .continuous)
+                            .fill(color)
+                            .frame(width: max(5, geo.size.width * CGFloat(ratio)))
+                    }
+                }
+            }
+            .frame(height: 4.5)
+        }
+    }
+
+    @ViewBuilder
+    private func ringSlotGlyph(slot: AgentQuotaBarSlot, color: Color) -> some View {
+        if barSlots.count == 1 {
+            let progress: CGFloat = {
+                guard let remaining = slot.remainingPercent else { return 0.14 }
+                if remaining <= 0.5 { return 0 }
+                return CGFloat(max(0.08, min(1.0, remaining / 100.0)))
+            }()
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.20), lineWidth: 1.9)
+                if progress > 0 {
+                    Circle()
+                        .trim(from: 1 - progress, to: 1)
+                        .stroke(color, style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+            .frame(width: 12, height: 12)
+        } else {
+            let isOuter = slot.position == .left
+            ZStack {
+                Circle()
+                    .stroke(isOuter ? color : Color.white.opacity(0.18), lineWidth: isOuter ? 1.8 : 1.1)
+                    .frame(width: 12, height: 12)
+                Circle()
+                    .stroke(isOuter ? Color.white.opacity(0.18) : color, lineWidth: isOuter ? 1.1 : 1.8)
+                    .frame(width: 7, height: 7)
+            }
+            .frame(width: 13, height: 13)
+        }
+    }
+
+    private static func formatResetTime(_ date: Date, now: Date = Date()) -> String {
+        let delta = date.timeIntervalSince(now)
+        if delta <= 60 { return "即将重置" }
+        if delta < 86_400 {
+            let hours = Int(delta) / 3600
+            let minutes = (Int(delta) % 3600) / 60
+            if hours > 0 {
+                return minutes > 0 ? "\(hours)小时\(minutes)分后重置" : "\(hours)小时后重置"
+            }
+            return "\(minutes)分钟后重置"
+        }
+        let cal = Calendar.current
+        let weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let wd = weekdays[max(0, min(6, cal.component(.weekday, from: date) - 1))]
+        let hour = cal.component(.hour, from: date)
+        let minute = cal.component(.minute, from: date)
+        return String(format: "%@ %02d:%02d 重置", wd, hour, minute)
+    }
+
+    private static func relativeUpdateLabel(_ state: AgentSessionState, updatedAt: Date, now: Date = Date()) -> String {
+        let base = state == .completed ? "已完成" : state.displayLabel
+        let delta = max(0, Int(now.timeIntervalSince(updatedAt)))
+        if delta < 60 { return "\(base) · 刚刚" }
+        if delta < 3600 { return "\(base) · \(delta / 60)分前" }
+        if delta < 86_400 { return "\(base) · \(delta / 3600)小时前" }
+        return base
     }
 }
