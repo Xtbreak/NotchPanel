@@ -7,7 +7,7 @@ cd "$ROOT_DIR"
 CONFIG="debug"
 APP_NAME="NotchPanel"
 BUNDLE_ID="com.xtbreak.notchpanel"
-DEFAULT_SIGN_IDENTITY="TO-DO Panel Local Code Signing"
+DEFAULT_SIGN_IDENTITY="NotchPanel Local Code Signing"
 SIGN_IDENTITY="${NOTCH_PANEL_SIGN_IDENTITY:-}"
 PREVIOUS_APP="${NOTCH_PANEL_PREVIOUS_APP:-}"
 
