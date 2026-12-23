@@ -253,7 +253,7 @@ public struct SettingsWorkspaceView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("辅助功能权限")
                         .font(.system(size: 12.5, weight: .semibold))
-                    Text("全局快捷键与直接粘贴需要")
+                    Text("全局快捷键与快捷粘贴需要")
                         .font(.system(size: 11))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }

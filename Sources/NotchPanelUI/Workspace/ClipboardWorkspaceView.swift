@@ -145,7 +145,7 @@ public struct ClipboardWorkspaceView: View {
             Spacer()
 
             HStack(spacing: 6) {
-                Text("直接粘贴")
+                Text("快捷粘贴")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(store.settings.clipboard.autoPasteOnSelect ? NotchTheme.textPrimary : NotchTheme.textSecondary)
                 Toggle("", isOn: Binding(
@@ -373,7 +373,7 @@ private struct ClipboardFullPreviewSheet: View {
                 Spacer()
                 Button("仅复制") { onCopy() }
                     .buttonStyle(NotchPillButtonStyle(prominent: false))
-                Button("直接粘贴") { onPaste() }
+                Button("快捷粘贴") { onPaste() }
                     .buttonStyle(NotchPillButtonStyle(prominent: true))
             }
         }
