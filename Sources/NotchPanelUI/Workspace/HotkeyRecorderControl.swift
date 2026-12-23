@@ -9,6 +9,7 @@ public struct HotkeyRecorderControl: View {
     public let binding: HotkeyBinding?
     public let allowFnModes: Bool
     public let status: HotkeyListenerStatus?
+    public let embedded: Bool
     public let onUpdate: (HotkeyBinding?) -> Void
     public let onRequestPermission: (() -> Void)?
 
@@ -21,6 +22,7 @@ public struct HotkeyRecorderControl: View {
         binding: HotkeyBinding?,
         allowFnModes: Bool,
         status: HotkeyListenerStatus? = nil,
+        embedded: Bool = false,
         onUpdate: @escaping (HotkeyBinding?) -> Void,
         onRequestPermission: (() -> Void)? = nil
     ) {
@@ -29,6 +31,7 @@ public struct HotkeyRecorderControl: View {
         self.binding = binding
         self.allowFnModes = allowFnModes
         self.status = status
+        self.embedded = embedded
         self.onUpdate = onUpdate
         self.onRequestPermission = onRequestPermission
     }
@@ -38,6 +41,12 @@ public struct HotkeyRecorderControl: View {
     }
 
     public var body: some View {
+        rowContent
+            .modifier(HotkeyCardWrapper(embedded: embedded))
+            .onDisappear { stopCapturing() }
+    }
+
+    private var rowContent: some View {
         HStack(alignment: .center, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
@@ -122,9 +131,6 @@ public struct HotkeyRecorderControl: View {
                 }
             }
         }
-        .padding(11)
-        .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
-        .onDisappear { stopCapturing() }
     }
 
     private func fnChip(_ label: String, target: HotkeyBinding) -> some View {
@@ -193,5 +199,19 @@ public struct HotkeyRecorderControl: View {
         if flags.contains(.shift) { prefix += "⇧" }
         if flags.contains(.command) { prefix += "⌘" }
         return prefix + (key.isEmpty ? "Key" : key)
+    }
+}
+
+private struct HotkeyCardWrapper: ViewModifier {
+    let embedded: Bool
+
+    func body(content: Content) -> some View {
+        if embedded {
+            content
+        } else {
+            content
+                .padding(11)
+                .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
+        }
     }
 }
