@@ -271,6 +271,45 @@ public struct MockSimulationController: FrontendSimulationDriver {
     }
 }
 
+public actor MockTodoInboxService: TodoInboxServiceProtocol {
+    public nonisolated let inboxDirectoryURL: URL
+    public nonisolated let importStream: AsyncStream<TodoInboxImportEvent>
+    private let continuation: AsyncStream<TodoInboxImportEvent>.Continuation
+
+    public init(baseDir: URL = URL(fileURLWithPath: AppSettings.defaultDataDirectoryPath, isDirectory: true)) {
+        self.inboxDirectoryURL = baseDir.appendingPathComponent("todo-inbox", isDirectory: true)
+        var cont: AsyncStream<TodoInboxImportEvent>.Continuation!
+        self.importStream = AsyncStream { cont = $0 }
+        self.continuation = cont
+    }
+
+    public func start() async {}
+    public func stop() async {}
+    @discardableResult
+    public func scanNow() async -> [TodoInboxImportEvent] { [] }
+}
+
+public actor MockDataDirectoryService: DataDirectoryServiceProtocol {
+    public nonisolated let currentDirectoryURL: URL
+    public nonisolated let isCustomDirectory: Bool
+
+    public init(
+        currentDirectoryURL: URL = URL(fileURLWithPath: AppSettings.defaultDataDirectoryPath, isDirectory: true),
+        isCustomDirectory: Bool = false
+    ) {
+        self.currentDirectoryURL = currentDirectoryURL
+        self.isCustomDirectory = isCustomDirectory
+    }
+
+    public func switchDirectory(to targetURL: URL, migrateExisting: Bool) async throws -> URL {
+        targetURL
+    }
+
+    public func resetToDefault(migrateExisting: Bool) async throws -> URL {
+        URL(fileURLWithPath: AppSettings.defaultDataDirectoryPath, isDirectory: true)
+    }
+}
+
 public enum MockServiceContainer {
     public static func makeDefault() -> ServiceContainer {
         let agentMonitor = MockAgentMonitorService()
@@ -286,6 +325,8 @@ public enum MockServiceContainer {
             cloudAIService: MockCloudAIService(),
             clipboardMonitor: clipboardMonitor,
             agentMonitor: agentMonitor,
+            todoInboxService: MockTodoInboxService(),
+            dataDirectoryService: MockDataDirectoryService(),
             simulationDriver: MockSimulationController(
                 agentMonitor: agentMonitor,
                 clipboardMonitor: clipboardMonitor

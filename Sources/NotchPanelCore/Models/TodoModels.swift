@@ -44,6 +44,27 @@ public struct TodoItem: Identifiable, Codable, Sendable, Equatable {
         self.deadline = deadline
         self.remindedAt = remindedAt
     }
+
+    /// 默认截止时间：当天 23:30（本地时区）
+    public static func defaultDeadline(from reference: Date = Date(), calendar: Calendar = .current) -> Date {
+        var comps = calendar.dateComponents([.year, .month, .day], from: reference)
+        comps.hour = 23
+        comps.minute = 30
+        comps.second = 0
+        return calendar.date(from: comps) ?? reference
+    }
+}
+
+public struct TodoInboxImportEvent: Sendable, Equatable {
+    public let importedCount: Int
+    public let skippedCount: Int
+    public let sourceFileName: String
+
+    public init(importedCount: Int, skippedCount: Int, sourceFileName: String) {
+        self.importedCount = importedCount
+        self.skippedCount = skippedCount
+        self.sourceFileName = sourceFileName
+    }
 }
 
 public struct TodoBoardSnapshot: Codable, Sendable, Equatable {

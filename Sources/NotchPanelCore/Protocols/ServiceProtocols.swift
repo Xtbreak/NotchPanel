@@ -88,6 +88,22 @@ public extension AgentMonitorServiceProtocol {
     func refreshNow() async {}
 }
 
+public protocol TodoInboxServiceProtocol: Sendable {
+    var inboxDirectoryURL: URL { get }
+    var importStream: AsyncStream<TodoInboxImportEvent> { get }
+    func start() async
+    func stop() async
+    @discardableResult
+    func scanNow() async -> [TodoInboxImportEvent]
+}
+
+public protocol DataDirectoryServiceProtocol: Sendable {
+    var currentDirectoryURL: URL { get }
+    var isCustomDirectory: Bool { get }
+    func switchDirectory(to targetURL: URL, migrateExisting: Bool) async throws -> URL
+    func resetToDefault(migrateExisting: Bool) async throws -> URL
+}
+
 public protocol FrontendSimulationDriver: Sendable {
     func setSimulatedQuota(_ percent: Double, contextPercent: Double) async
     func triggerSimulatedCompletion(source: AgentSource) async
@@ -105,6 +121,8 @@ public struct ServiceContainer: Sendable {
     public let cloudAIService: any CloudAIServiceProtocol
     public let clipboardMonitor: any ClipboardMonitorServiceProtocol
     public let agentMonitor: any AgentMonitorServiceProtocol
+    public let todoInboxService: (any TodoInboxServiceProtocol)?
+    public let dataDirectoryService: (any DataDirectoryServiceProtocol)?
     public let simulationDriver: (any FrontendSimulationDriver)?
     public let isMockMode: Bool
 
@@ -119,6 +137,8 @@ public struct ServiceContainer: Sendable {
         cloudAIService: any CloudAIServiceProtocol,
         clipboardMonitor: any ClipboardMonitorServiceProtocol,
         agentMonitor: any AgentMonitorServiceProtocol,
+        todoInboxService: (any TodoInboxServiceProtocol)? = nil,
+        dataDirectoryService: (any DataDirectoryServiceProtocol)? = nil,
         simulationDriver: (any FrontendSimulationDriver)? = nil,
         isMockMode: Bool = false
     ) {
@@ -132,6 +152,8 @@ public struct ServiceContainer: Sendable {
         self.cloudAIService = cloudAIService
         self.clipboardMonitor = clipboardMonitor
         self.agentMonitor = agentMonitor
+        self.todoInboxService = todoInboxService
+        self.dataDirectoryService = dataDirectoryService
         self.simulationDriver = simulationDriver
         self.isMockMode = isMockMode
     }
