@@ -1,7 +1,8 @@
 import AppKit
+import NotchPanelCore
 import SwiftUI
 
-/// 纯原生 Markdown 块级解析结果，不依赖任何内嵌网页引擎
+/// 保留精简块级解析模型以兼容既有测试与外部工具调用
 public enum MarkdownBlock: Identifiable, Equatable, Sendable {
     case heading(level: Int, text: String, index: Int)
     case paragraph(text: String, index: Int)
@@ -12,12 +13,8 @@ public enum MarkdownBlock: Identifiable, Equatable, Sendable {
 
     public var id: Int {
         switch self {
-        case .heading(_, _, let i),
-             .paragraph(_, let i),
-             .bulletItem(_, let i),
-             .numberedItem(_, _, let i),
-             .quote(_, let i),
-             .codeBlock(_, _, let i):
+        case .heading(_, _, let i), .paragraph(_, let i), .bulletItem(_, let i),
+             .numberedItem(_, _, let i), .quote(_, let i), .codeBlock(_, _, let i):
             return i
         }
     }
@@ -29,11 +26,9 @@ public enum NativeMarkdownParser {
         var blocks: [MarkdownBlock] = []
         var index = 0
         var idx = 0
-
         while idx < lines.count {
             let line = lines[idx]
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-
             if trimmed.hasPrefix("```") {
                 let lang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
                 var codeLines: [String] = []
@@ -47,148 +42,45 @@ public enum NativeMarkdownParser {
                 idx += 1
                 continue
             }
-
-            if trimmed.isEmpty {
-                idx += 1
-                continue
-            }
-
+            if trimmed.isEmpty { idx += 1; continue }
             if trimmed.hasPrefix("### ") {
                 blocks.append(.heading(level: 3, text: String(trimmed.dropFirst(4)), index: index))
-                index += 1
             } else if trimmed.hasPrefix("## ") {
                 blocks.append(.heading(level: 2, text: String(trimmed.dropFirst(3)), index: index))
-                index += 1
             } else if trimmed.hasPrefix("# ") {
                 blocks.append(.heading(level: 1, text: String(trimmed.dropFirst(2)), index: index))
-                index += 1
             } else if trimmed.hasPrefix("> ") {
                 blocks.append(.quote(text: String(trimmed.dropFirst(2)), index: index))
-                index += 1
             } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
                 blocks.append(.bulletItem(text: String(trimmed.dropFirst(2)), index: index))
-                index += 1
             } else if let dotRange = trimmed.range(of: ". "),
                       trimmed[..<dotRange.lowerBound].allSatisfy(\.isNumber),
                       !trimmed[..<dotRange.lowerBound].isEmpty {
-                let num = String(trimmed[..<dotRange.lowerBound])
-                let body = String(trimmed[dotRange.upperBound...])
-                blocks.append(.numberedItem(number: num, text: body, index: index))
-                index += 1
+                blocks.append(.numberedItem(
+                    number: String(trimmed[..<dotRange.lowerBound]),
+                    text: String(trimmed[dotRange.upperBound...]),
+                    index: index
+                ))
             } else {
                 blocks.append(.paragraph(text: line, index: index))
-                index += 1
             }
+            index += 1
             idx += 1
         }
         return blocks
     }
 }
 
-/// 纯原生 Markdown 预览视图（SwiftUI AttributedString）
-public struct NativeMarkdownPreviewView: View {
-    public let markdown: String
-
-    public init(markdown: String) {
-        self.markdown = markdown
-    }
-
-    public var body: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                let blocks = NativeMarkdownParser.parse(markdown)
-                if blocks.isEmpty {
-                    Text("空白笔记")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
-                } else {
-                    ForEach(blocks) { block in
-                        renderBlock(block)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-        }
-    }
-
-    @ViewBuilder
-    private func renderBlock(_ block: MarkdownBlock) -> some View {
-        switch block {
-        case .heading(let level, let text, _):
-            inlineText(text)
-                .font(.system(size: level == 1 ? 16 : (level == 2 ? 14.5 : 13.5), weight: .semibold))
-                .foregroundStyle(NotchTheme.textPrimary)
-                .padding(.top, level == 1 ? 4 : 2)
-        case .paragraph(let text, _):
-            inlineText(text)
-                .font(.system(size: 12.8))
-                .foregroundStyle(NotchTheme.textPrimary)
-                .lineSpacing(4)
-        case .bulletItem(let text, _):
-            HStack(alignment: .top, spacing: 7) {
-                Text("•")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(NotchTheme.quotaNormal)
-                inlineText(text)
-                    .font(.system(size: 12.8))
-                    .foregroundStyle(NotchTheme.textPrimary)
-            }
-        case .numberedItem(let number, let text, _):
-            HStack(alignment: .top, spacing: 6) {
-                Text("\(number).")
-                    .font(.system(size: 12, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(NotchTheme.contextNormal)
-                inlineText(text)
-                    .font(.system(size: 12.8))
-                    .foregroundStyle(NotchTheme.textPrimary)
-            }
-        case .quote(let text, _):
-            HStack(spacing: 8) {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(NotchTheme.quotaNormal.opacity(0.55))
-                    .frame(width: 2.5)
-                inlineText(text)
-                    .font(.system(size: 12.2))
-                    .foregroundStyle(NotchTheme.textSecondary)
-            }
-            .padding(.vertical, 2)
-        case .codeBlock(let lang, let code, _):
-            VStack(alignment: .leading, spacing: 4) {
-                if !lang.isEmpty {
-                    Text(lang)
-                        .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(NotchTheme.textTertiary)
-                }
-                Text(code)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(NotchTheme.contextNormal.opacity(0.95))
-                    .textSelection(.enabled)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(NotchTheme.surfaceGraphite, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
-        }
-    }
-
-    private func inlineText(_ raw: String) -> Text {
-        if let attr = try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            return Text(attr)
-        }
-        return Text(raw)
-    }
-}
-
-/// 纯原生 AppKit NSTextView 编辑器：使用官方 scrollableTextView() 工厂并按 noteID 重置滚顶，杜绝新建笔记首行消失问题
-public struct NativeMarkdownTextView: NSViewRepresentable {
+/// 纯原生类 Typora 无缝即时渲染画布：单 TextKit 1 视图合流编辑与阅读，支持源码模式切换与中文输入法保护
+public struct LiveMarkdownEditorView: NSViewRepresentable {
     public let noteID: UUID
     @Binding public var text: String
+    @Binding public var isSourceMode: Bool
 
-    public init(noteID: UUID, text: Binding<String>) {
+    public init(noteID: UUID, text: Binding<String>, isSourceMode: Binding<Bool>) {
         self.noteID = noteID
         self._text = text
+        self._isSourceMode = isSourceMode
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -196,43 +88,69 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        let scrollView = NSScrollView()
         scrollView.hasVerticalScroller = false
         scrollView.hasHorizontalScroller = false
         scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
         scrollView.scrollerStyle = .overlay
         scrollView.appearance = NSAppearance(named: .darkAqua)
 
-        if let textView = scrollView.documentView as? NSTextView {
-            textView.delegate = context.coordinator
-            textView.isRichText = false
-            textView.allowsUndo = true
-            textView.isAutomaticQuoteSubstitutionEnabled = false
-            textView.isAutomaticDashSubstitutionEnabled = false
-            textView.drawsBackground = false
-            textView.textColor = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
-            textView.insertionPointColor = NSColor(calibratedRed: 0.40, green: 0.78, blue: 0.96, alpha: 1.0)
-            textView.font = NSFont.systemFont(ofSize: 13)
-            textView.textContainerInset = NSSize(width: 12, height: 12)
-            textView.typingAttributes = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0),
-            ]
-            textView.string = text
-            applyLightweightHighlighting(to: textView)
-            context.coordinator.lastNoteID = noteID
+        let textStorage = NSTextStorage()
+        let layoutManager = LiveMarkdownLayoutManager()
+        textStorage.addLayoutManager(layoutManager)
+
+        let textContainer = NSTextContainer(size: NSSize(width: 560, height: CGFloat.greatestFiniteMagnitude))
+        textContainer.widthTracksTextView = true
+        layoutManager.addTextContainer(textContainer)
+
+        let textView = LiveMarkdownNSTextView(frame: .zero, textContainer: textContainer)
+        textView.liveLayoutManager = layoutManager
+        textView.delegate = context.coordinator
+        textView.onToggleSourceMode = { [weak coordinator = context.coordinator] in
+            coordinator?.toggleSourceMode()
         }
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.isRichText = false
+        textView.allowsUndo = true
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.drawsBackground = false
+        textView.insertionPointColor = NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.96, alpha: 1.0)
+        textView.selectedTextAttributes = [
+            .backgroundColor: NSColor(calibratedRed: 0.28, green: 0.66, blue: 1.0, alpha: 0.28),
+        ]
+        textView.textContainerInset = NSSize(width: 14, height: 14)
+        textView.typingAttributes = LiveMarkdownStyler.defaultTypingAttributes
+        textView.string = text
+
+        scrollView.documentView = textView
+        context.coordinator.textView = textView
+        context.coordinator.lastNoteID = noteID
+        context.coordinator.lastSourceMode = isSourceMode
+        context.coordinator.restyle(force: true)
         return scrollView
     }
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let textView = nsView.documentView as? NSTextView else { return }
-        let switchedNote = context.coordinator.lastNoteID != noteID
+        guard let textView = context.coordinator.textView else { return }
         context.coordinator.parent = self
-        if switchedNote || textView.string != text {
+
+        let switchedNote = context.coordinator.lastNoteID != noteID
+        let switchedMode = context.coordinator.lastSourceMode != isSourceMode
+        let textChangedExternally = !textView.hasMarkedText() && textView.string != text
+
+        if switchedNote || textChangedExternally {
             let previousSelection = textView.selectedRange()
+            context.coordinator.isApplyingProgrammaticChange = true
             textView.string = text
-            applyLightweightHighlighting(to: textView)
+            context.coordinator.isApplyingProgrammaticChange = false
+
             if switchedNote {
                 context.coordinator.lastNoteID = noteID
                 textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -240,70 +158,237 @@ public struct NativeMarkdownTextView: NSViewRepresentable {
             } else if previousSelection.location <= (textView.string as NSString).length {
                 textView.setSelectedRange(previousSelection)
             }
+            context.coordinator.lastSourceMode = isSourceMode
+            context.coordinator.restyle(force: true)
+        } else if switchedMode {
+            context.coordinator.lastSourceMode = isSourceMode
+            context.coordinator.restyle(force: true)
         }
     }
 
-    fileprivate func applyLightweightHighlighting(to textView: NSTextView) {
-        guard let storage = textView.textStorage else { return }
-        let baseFont = NSFont.systemFont(ofSize: 13)
-        let baseColor = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = 4.5
-        let baseAttrs: [NSAttributedString.Key: Any] = [
-            .font: baseFont,
-            .foregroundColor: baseColor,
-            .paragraphStyle: paragraph,
-        ]
-        textView.typingAttributes = baseAttrs
-        guard storage.length > 0 else { return }
-
-        let fullRange = NSRange(location: 0, length: storage.length)
-        storage.beginEditing()
-        storage.setAttributes(baseAttrs, range: fullRange)
-
-        let source = storage.string as NSString
-        var inCodeFence = false
-        source.enumerateSubstrings(in: fullRange, options: .byLines) { line, lineRange, _, _ in
-            guard let line else { return }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
-                inCodeFence.toggle()
-                storage.addAttributes([
-                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
-                    .foregroundColor: NSColor(calibratedRed: 0.34, green: 0.80, blue: 0.65, alpha: 0.95),
-                    .backgroundColor: NSColor.white.withAlphaComponent(0.045),
-                ], range: lineRange)
-            } else if inCodeFence {
-                storage.addAttributes([
-                    .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-                    .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.84, blue: 0.70, alpha: 0.95),
-                    .backgroundColor: NSColor.white.withAlphaComponent(0.045),
-                ], range: lineRange)
-            } else if trimmed.hasPrefix("#") {
-                storage.addAttributes([
-                    .font: NSFont.boldSystemFont(ofSize: 14),
-                    .foregroundColor: NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.96, alpha: 1.0),
-                ], range: lineRange)
-            } else if trimmed.hasPrefix(">") {
-                storage.addAttribute(.foregroundColor, value: NSColor.white.withAlphaComponent(0.56), range: lineRange)
-            }
-        }
-        storage.endEditing()
-    }
-
+    @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate {
-        var parent: NativeMarkdownTextView
+        var parent: LiveMarkdownEditorView
+        weak var textView: LiveMarkdownNSTextView?
         var lastNoteID: UUID?
+        var lastSourceMode: Bool = false
+        var isApplyingProgrammaticChange = false
+        private var cachedText: String = ""
+        private var cachedDocument = MarkdownDocumentParseResult(lines: [])
+        private var lastActiveLineIndex: Int?
+        private var lastActiveSpanSignature: String = ""
 
-        init(_ parent: NativeMarkdownTextView) {
+        init(_ parent: LiveMarkdownEditorView) {
             self.parent = parent
-            self.lastNoteID = parent.noteID
+        }
+
+        func toggleSourceMode() {
+            parent.isSourceMode.toggle()
+        }
+
+        func restyle(force: Bool) {
+            guard let textView, let layoutManager = textView.liveLayoutManager else { return }
+            guard !textView.hasMarkedText() else { return }
+
+            let currentText = textView.string
+            let textChanged = currentText != cachedText
+            if force || textChanged {
+                cachedText = currentText
+                cachedDocument = LiveMarkdownParser.parse(currentText)
+            }
+
+            let selection = textView.selectedRange()
+            let activeLineIdx = cachedDocument.lines.first(where: {
+                selection.location >= $0.lineRange.location && selection.location <= NSMaxRange($0.lineRange)
+            })?.lineIndex
+            let activeSpanSig: String = {
+                guard let lineIdx = activeLineIdx, lineIdx < cachedDocument.lines.count else { return "" }
+                return cachedDocument.lines[lineIdx].inlineSpans
+                    .filter { span in
+                        if selection.length == 0 {
+                            return selection.location >= span.fullRange.location && selection.location <= NSMaxRange(span.fullRange)
+                        }
+                        return NSIntersectionRange(selection, span.fullRange).length > 0
+                    }
+                    .map { "\($0.fullRange.location):\($0.fullRange.length)" }
+                    .joined(separator: ",")
+            }()
+
+            if !force && !textChanged && activeLineIdx == lastActiveLineIndex && activeSpanSig == lastActiveSpanSignature {
+                return
+            }
+            lastActiveLineIndex = activeLineIdx
+            lastActiveSpanSignature = activeSpanSig
+
+            LiveMarkdownStyler.apply(
+                document: cachedDocument,
+                to: textView,
+                layoutManager: layoutManager,
+                selection: selection,
+                isSourceMode: parent.isSourceMode
+            )
         }
 
         public func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
+            guard !isApplyingProgrammaticChange, let textView else { return }
+            guard !textView.hasMarkedText() else { return }
             parent.text = textView.string
-            parent.applyLightweightHighlighting(to: textView)
+            restyle(force: true)
         }
+
+        public func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isApplyingProgrammaticChange, let textView else { return }
+            guard !textView.hasMarkedText() else { return }
+            restyle(force: false)
+        }
+    }
+}
+
+/// 定制 NSTextView：支持空文占位提示、点击勾选任务复选框、⌘+点击链接、智能回车/退格/缩进与 Typora 格式化快捷键
+final class LiveMarkdownNSTextView: NSTextView {
+    weak var liveLayoutManager: LiveMarkdownLayoutManager?
+    var onToggleSourceMode: (() -> Void)?
+
+    private let placeholderText = "开始记录，支持 Markdown 即时排版（⌘/ 切换源码）..."
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if string.isEmpty {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 13),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.28),
+            ]
+            let pt = NSPoint(x: textContainerOrigin.x + 5, y: textContainerOrigin.y)
+            (placeholderText as NSString).draw(at: pt, withAttributes: attrs)
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+        if liveLayoutManager?.checkboxRange(at: pt, textContainerOrigin: textContainerOrigin) != nil {
+            NSCursor.pointingHand.set()
+            return
+        }
+        if event.modifierFlags.contains(.command), linkURL(at: pt) != nil {
+            NSCursor.pointingHand.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let pt = convert(event.locationInWindow, from: nil)
+
+        // 1. 直接单击任务清单复选框切换勾选状态
+        if let boxRange = liveLayoutManager?.checkboxRange(at: pt, textContainerOrigin: textContainerOrigin),
+           let edit = LiveMarkdownEditorOps.toggleTaskCheckbox(in: string, checkboxRange: boxRange) {
+            applyEdit(edit, restoreSelection: false)
+            return
+        }
+
+        // 2. 按住 ⌘ 单击 Markdown 超链接安全打开浏览器
+        if event.modifierFlags.contains(.command), let urlString = linkURL(at: pt),
+           let url = URL(string: urlString),
+           let scheme = url.scheme?.lowercased(),
+           ["http", "https", "mailto"].contains(scheme) {
+            NSWorkspace.shared.open(url)
+            return
+        }
+
+        super.mouseDown(with: event)
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        let sel = selectedRange()
+        if !hasMarkedText(), sel.length == 0,
+           let edit = LiveMarkdownEditorOps.smartNewline(in: string, at: sel.location) {
+            applyEdit(edit)
+            return
+        }
+        super.insertNewline(sender)
+    }
+
+    override func deleteBackward(_ sender: Any?) {
+        let sel = selectedRange()
+        if !hasMarkedText(), sel.length == 0, !(liveLayoutManager?.isSourceMode ?? false),
+           let edit = LiveMarkdownEditorOps.smartBackspace(in: string, at: sel.location) {
+            applyEdit(edit)
+            return
+        }
+        super.deleteBackward(sender)
+    }
+
+    override func insertTab(_ sender: Any?) {
+        if !hasMarkedText(),
+           let edit = LiveMarkdownEditorOps.adjustListIndent(in: string, selection: selectedRange(), outdent: false) {
+            applyEdit(edit)
+            return
+        }
+        super.insertTab(sender)
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        if !hasMarkedText(),
+           let edit = LiveMarkdownEditorOps.adjustListIndent(in: string, selection: selectedRange(), outdent: true) {
+            applyEdit(edit)
+            return
+        }
+        super.insertBacktab(sender)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
+        guard let chars = event.charactersIgnoringModifiers?.lowercased() else {
+            return super.performKeyEquivalent(with: event)
+        }
+
+        if flags == .command {
+            switch chars {
+            case "/":
+                onToggleSourceMode?()
+                return true
+            case "b":
+                applyEdit(LiveMarkdownEditorOps.toggleWrap(in: string, selection: selectedRange(), prefix: "**", suffix: "**"))
+                return true
+            case "i":
+                applyEdit(LiveMarkdownEditorOps.toggleWrap(in: string, selection: selectedRange(), prefix: "*", suffix: "*"))
+                return true
+            case "e":
+                applyEdit(LiveMarkdownEditorOps.toggleWrap(in: string, selection: selectedRange(), prefix: "`", suffix: "`"))
+                return true
+            case "k":
+                let sel = selectedRange()
+                let edit = LiveMarkdownEditorOps.toggleWrap(in: string, selection: sel, prefix: "[", suffix: "](https://)")
+                applyEdit(edit)
+                return true
+            case "1", "2", "3", "0":
+                let level = Int(chars) ?? 0
+                applyEdit(LiveMarkdownEditorOps.toggleHeading(in: string, selection: selectedRange(), level: level))
+                return true
+            default:
+                break
+            }
+        } else if flags == [.command, .shift] && chars == "s" {
+            applyEdit(LiveMarkdownEditorOps.toggleWrap(in: string, selection: selectedRange(), prefix: "~~", suffix: "~~"))
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func applyEdit(_ edit: MarkdownTextEdit, restoreSelection: Bool = true) {
+        guard shouldChangeText(in: edit.replaceRange, replacementString: edit.replacement) else { return }
+        textStorage?.replaceCharacters(in: edit.replaceRange, with: edit.replacement)
+        didChangeText()
+        if restoreSelection {
+            setSelectedRange(edit.selectedRange)
+        }
+    }
+
+    private func linkURL(at textViewPoint: NSPoint) -> String? {
+        guard let storage = textStorage, storage.length > 0 else { return nil }
+        let idx = characterIndexForInsertion(at: textViewPoint)
+        guard idx < storage.length else { return nil }
+        return storage.attribute(.liveMarkdownLinkURL, at: idx, effectiveRange: nil) as? String
     }
 }

@@ -5,7 +5,7 @@ public struct NotesWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @ViewState private var searchQuery = ""
-    @ViewState private var isPreviewMode = false
+    @ViewState private var isSourceMode = false
     @ViewState private var isSearchHovered = false
     @FocusState private var isSearchFocused: Bool
 
@@ -76,7 +76,7 @@ public struct NotesWorkspaceView: View {
                 Button {
                     searchQuery = ""
                     store.createNote()
-                    isPreviewMode = false
+                    isSourceMode = false
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 11.5))
@@ -151,14 +151,26 @@ public struct NotesWorkspaceView: View {
                     .buttonStyle(.plain)
                     .help("AI 智能命名与分组")
 
-                    HStack(spacing: 2) {
-                        modeChip("编辑", active: !isPreviewMode) { isPreviewMode = false }
-                        modeChip("预览", active: isPreviewMode) { isPreviewMode = true }
+                    Button {
+                        isSourceMode.toggle()
+                    } label: {
+                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(isSourceMode ? NotchTheme.controlAccent : NotchTheme.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .background(
+                                isSourceMode ? NotchTheme.controlAccent.opacity(0.15) : NotchTheme.surfaceGraphite,
+                                in: Circle()
+                            )
+                            .overlay(
+                                Circle().strokeBorder(
+                                    isSourceMode ? NotchTheme.controlAccent.opacity(0.35) : NotchTheme.subtleBorder,
+                                    lineWidth: 0.6
+                                )
+                            )
                     }
-                    .padding(2)
-                    .frame(height: 24)
-                    .background(NotchTheme.surfaceGraphite, in: Capsule())
-                    .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+                    .buttonStyle(.plain)
+                    .help(isSourceMode ? "退出源码模式 (⌘/)" : "源码模式 (⌘/)")
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -167,11 +179,11 @@ public struct NotesWorkspaceView: View {
                     .fill(NotchTheme.subtleBorder)
                     .frame(height: 0.5)
 
-                if isPreviewMode {
-                    NativeMarkdownPreviewView(markdown: binding.wrappedValue.content)
-                } else {
-                    NativeMarkdownTextView(noteID: binding.wrappedValue.id, text: binding.content)
-                }
+                LiveMarkdownEditorView(
+                    noteID: binding.wrappedValue.id,
+                    text: binding.content,
+                    isSourceMode: $isSourceMode
+                )
             }
         } else {
             VStack(spacing: 10) {
@@ -185,19 +197,6 @@ public struct NotesWorkspaceView: View {
                     .buttonStyle(NotchPillButtonStyle(prominent: true))
             }
         }
-    }
-
-    private func modeChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 10.5, weight: active ? .semibold : .regular))
-                .foregroundStyle(active ? NotchTheme.textPrimary : NotchTheme.textSecondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 3)
-                .background(active ? NotchTheme.surfaceSelected : Color.clear, in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 }
 
