@@ -56,8 +56,7 @@ public struct RecordingsWorkspaceView: View {
         VStack(spacing: 0) {
             RecorderControlDeckView(store: store)
                 .padding(.horizontal, 10)
-                .padding(.top, 10)
-                .padding(.bottom, 10)
+                .padding(.vertical, 8)
 
             Rectangle()
                 .fill(NotchTheme.subtleBorder)
