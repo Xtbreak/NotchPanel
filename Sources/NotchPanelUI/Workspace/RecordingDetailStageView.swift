@@ -59,20 +59,22 @@ struct RecordingDetailStageView: View {
     }
 
     private var liveTranscriptStage: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(store.isRecordingPaused ? "录音已暂停" : "实时转写")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(NotchTheme.textPrimary)
                     Text(liveTranscriptSubtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(NotchTheme.textSecondary)
                 }
                 Spacer()
-                liveLevelStrip
-                quietIconAction("key.horizontal", title: "API 配置") {
-                    onOpenAPIConfig()
+                HStack(spacing: 10) {
+                    liveLevelStrip
+                    quietIconAction("key.horizontal", title: "API 配置") {
+                        onOpenAPIConfig()
+                    }
                 }
             }
 
@@ -104,7 +106,8 @@ struct RecordingDetailStageView: View {
                 .padding(.vertical, 4)
             }
         }
-        .padding(18)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 
     private var liveLevelStrip: some View {
