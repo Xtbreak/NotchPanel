@@ -8,7 +8,7 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
     public static let ringLeadingPadding: CGFloat = 6
     public static let fixedRightExtension: CGFloat = 0
     public static let fallbackNotchWidth: CGFloat = 185
-    public static let fallbackNotchHeight: CGFloat = 32
+    public static let fallbackNotchHeight: CGFloat = 28
     public static let belowNotchGap: CGFloat = 6
 
     public let screenFrame: CGRect
@@ -34,7 +34,8 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
     public static func calculate(
         screenFrame: CGRect,
         auxiliaryTopLeft: CGRect?,
-        auxiliaryTopRight: CGRect?
+        auxiliaryTopRight: CGRect?,
+        menuBarHeight: CGFloat? = nil
     ) -> NotchGeometrySnapshot {
         let leftW = auxiliaryTopLeft?.width ?? 0
         let rightW = auxiliaryTopRight?.width ?? 0
@@ -42,8 +43,14 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
         let hasNotch = rawNotchWidth > 0 && rawNotchWidth < screenFrame.width / 2
 
         let physicalWidth = hasNotch ? rawNotchWidth : fallbackNotchWidth
-        let rawHeight = hasNotch ? max(auxiliaryTopLeft?.height ?? 0, auxiliaryTopRight?.height ?? 0) : fallbackNotchHeight
-        let height = max(28, round(rawHeight > 0 ? rawHeight : fallbackNotchHeight))
+        let height: CGFloat
+        if hasNotch {
+            let rawHeight = max(auxiliaryTopLeft?.height ?? 0, auxiliaryTopRight?.height ?? 0)
+            height = max(28, round(rawHeight > 0 ? rawHeight : 32))
+        } else {
+            let detected = menuBarHeight.flatMap { ($0 >= 20 && $0 <= 44) ? $0 : nil }
+            height = max(22, round(detected ?? fallbackNotchHeight))
+        }
         let totalWidth = physicalWidth + fixedLeftExtension + fixedRightExtension
 
         let rightEdgeX: CGFloat
@@ -83,8 +90,42 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
         return calculate(
             screenFrame: screen.frame,
             auxiliaryTopLeft: screen.auxiliaryTopLeftArea,
-            auxiliaryTopRight: screen.auxiliaryTopRightArea
+            auxiliaryTopRight: screen.auxiliaryTopRightArea,
+            menuBarHeight: detectedMenuBarHeight(for: screen)
         )
+    }
+
+    /// 精确获取无物理刘海屏（如外接显示器）上的系统菜单栏高度，避免虚拟刘海向下遮挡最大化窗口顶部
+    @MainActor
+    private static func detectedMenuBarHeight(for screen: NSScreen) -> CGFloat? {
+        let visibleTopGap = round(screen.frame.maxY - screen.visibleFrame.maxY)
+        if visibleTopGap >= 20 && visibleTopGap <= 44 {
+            return visibleTopGap
+        }
+
+        guard let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+            return nil
+        }
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+        let expectedCGTopY = primaryMaxY - screen.frame.maxY
+
+        for entry in windowList {
+            let layer = entry[kCGWindowLayer as String] as? Int ?? -1
+            guard layer == Int(CGWindowLevelForKey(.mainMenuWindow)) else { continue }
+            guard let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+                  let x = bounds["X"] as? Double,
+                  let y = bounds["Y"] as? Double,
+                  let w = bounds["Width"] as? Double,
+                  let h = bounds["Height"] as? Double else { continue }
+
+            if abs(CGFloat(x) - screen.frame.minX) <= 2,
+               abs(CGFloat(y) - expectedCGTopY) <= 2,
+               abs(CGFloat(w) - screen.frame.width) <= 2,
+               h >= 20 && h <= 44 {
+                return round(CGFloat(h))
+            }
+        }
+        return nil
     }
 
     /// 展开态工作台窗口位置：顶缘对齐屏幕顶端，围绕物理刘海居中展开，但绝不移动常驻刘海窗口

@@ -51,11 +51,12 @@ public struct NotchBarView: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .leading) {
+        let bottomRadius = min(10, floor(geometry.notchHeight * 0.34))
+        return ZStack(alignment: .leading) {
             UnevenRoundedRectangle(
                 topLeadingRadius: 0,
-                bottomLeadingRadius: 10,
-                bottomTrailingRadius: 10,
+                bottomLeadingRadius: bottomRadius,
+                bottomTrailingRadius: bottomRadius,
                 topTrailingRadius: 0,
                 style: .continuous
             )

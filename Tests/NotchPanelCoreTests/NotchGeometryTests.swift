@@ -44,16 +44,30 @@ struct NotchGeometryTests {
         #expect(geom.collapsedBarFrame.width == NotchGeometrySnapshot.fallbackNotchWidth + 28)
         #expect(geom.collapsedBarFrame.maxY == 1440)
 
-        // 验证负坐标偏移的副屏（如左侧外接 1080p 显示器）刘海条与工作台均精确落在该屏顶缘
+        // 验证负坐标偏移的副屏（如左侧外接 1080p 显示器）严格贴合其 30pt 系统菜单栏，零向下溢出遮挡最大化窗口
         let secondaryScreen = CGRect(x: -1920, y: 468, width: 1920, height: 1080)
         let secondaryGeom = NotchGeometrySnapshot.calculate(
             screenFrame: secondaryScreen,
             auxiliaryTopLeft: nil,
-            auxiliaryTopRight: nil
+            auxiliaryTopRight: nil,
+            menuBarHeight: 30
         )
+        #expect(secondaryGeom.notchHeight == 30)
+        #expect(secondaryGeom.collapsedBarFrame.height == 30)
+        #expect(secondaryGeom.collapsedBarFrame.minY == secondaryScreen.maxY - 30)
         #expect(secondaryGeom.collapsedBarFrame.maxY == secondaryScreen.maxY)
         #expect(secondaryGeom.collapsedBarFrame.minX >= secondaryScreen.minX)
         #expect(secondaryGeom.collapsedBarFrame.maxX <= secondaryScreen.maxX)
+
+        // 兼容旧版 macOS 24pt 外接屏菜单栏高度
+        let compactMenuGeom = NotchGeometrySnapshot.calculate(
+            screenFrame: secondaryScreen,
+            auxiliaryTopLeft: nil,
+            auxiliaryTopRight: nil,
+            menuBarHeight: 24
+        )
+        #expect(compactMenuGeom.notchHeight == 24)
+        #expect(compactMenuGeom.collapsedBarFrame.height == 24)
 
         let secondaryPanel = secondaryGeom.workspacePanelFrame(
             width: NotchTheme.panelWidth,
