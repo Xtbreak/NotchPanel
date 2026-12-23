@@ -120,6 +120,8 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticTextCompletionEnabled = false
         textView.drawsBackground = false
         textView.insertionPointColor = NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.96, alpha: 1.0)
         textView.selectedTextAttributes = [
@@ -296,6 +298,44 @@ final class LiveMarkdownNSTextView: NSTextView {
         }
 
         super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !hasMarkedText(),
+           let ascii = Self.markdownPrefixASCII(for: event) {
+            let sel = selectedRange()
+            let ns = string as NSString
+            let safeLoc = min(sel.location, ns.length)
+            let lineRange = ns.lineRange(for: NSRange(location: safeLoc, length: 0))
+            let beforeCaret = ns.substring(with: NSRange(location: lineRange.location, length: safeLoc - lineRange.location))
+            if let direct = LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: ascii, lineBeforeCaret: beforeCaret) {
+                applyEdit(MarkdownTextEdit(
+                    replaceRange: sel,
+                    replacement: direct,
+                    selectedRange: NSRange(location: sel.location + (direct as NSString).length, length: 0)
+                ))
+                return
+            }
+        }
+        super.keyDown(with: event)
+    }
+
+    /// 按物理键码识别常见 Markdown 行首符号，绕过中文输入法（如微信输入法 `-` 弹出的符号选单）
+    private static func markdownPrefixASCII(for event: NSEvent) -> String? {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let shiftOnly = flags == .shift
+        let noMods = flags.isEmpty
+        switch event.keyCode {
+        case 27 where noMods: return "-"
+        case 49 where noMods: return " "
+        case 50 where noMods: return "`"
+        case 33 where noMods: return "["
+        case 30 where noMods: return "]"
+        case 20 where shiftOnly: return "#"
+        case 28 where shiftOnly: return "*"
+        case 47 where shiftOnly: return ">"
+        default: return nil
+        }
     }
 
     override func insertNewline(_ sender: Any?) {

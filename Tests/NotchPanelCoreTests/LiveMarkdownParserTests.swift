@@ -94,4 +94,20 @@ struct LiveMarkdownParserTests {
         let heading = LiveMarkdownEditorOps.toggleHeading(in: "普通行", selection: NSRange(location: 1, length: 0), level: 2)
         #expect(heading.replacement == "## ")
     }
+
+    @Test("行首 Markdown 符号直通输入法，正文中不拦截中文输入")
+    func directPrefixInsertionOnlyAtLineStart() {
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "-", lineBeforeCaret: "") == "-")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "-", lineBeforeCaret: "  ") == "-")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "-", lineBeforeCaret: "--") == "-")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: " ", lineBeforeCaret: "-") == " ")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "#", lineBeforeCaret: "##") == "#")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: ">", lineBeforeCaret: "") == ">")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "[", lineBeforeCaret: "- ") == "[")
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: " ", lineBeforeCaret: "- [ ]") == " ")
+        // 正文中间绝不拦截
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "-", lineBeforeCaret: "产品经理") == nil)
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: " ", lineBeforeCaret: "产品经理") == nil)
+        #expect(LiveMarkdownEditorOps.directPrefixInsertion(forASCIIChar: "#", lineBeforeCaret: "普通段落") == nil)
+    }
 }

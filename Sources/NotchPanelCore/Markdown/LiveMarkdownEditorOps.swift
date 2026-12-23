@@ -157,4 +157,46 @@ public enum LiveMarkdownEditorOps {
         }
         return MarkdownTextEdit(replaceRange: checkboxRange, replacement: next, selectedRange: NSRange(location: NSMaxRange(checkboxRange) + 1, length: 0))
     }
+
+    /// 行首 Markdown 触发符识别：用于在中文输入法下直通 `-`、`#`、`>`、`*`、`` ` ``、`[`、`]` 与紧随空格，
+    /// 避免触发微信输入法等第三方输入法的符号候选栏，同时不影响正文中的正常中文输入。
+    public static func directPrefixInsertion(forASCIIChar char: String, lineBeforeCaret: String) -> String? {
+        let trimmedLeft = lineBeforeCaret.drop(while: { $0 == " " || $0 == "\t" })
+        let prefix = String(trimmedLeft)
+
+        switch char {
+        case "-":
+            if prefix.isEmpty || prefix == "-" || prefix == "--" { return "-" }
+        case "*":
+            if prefix.isEmpty || prefix == "*" || prefix == "**" { return "*" }
+        case "#":
+            if prefix.count <= 5 && prefix.allSatisfy({ $0 == "#" }) { return "#" }
+        case ">":
+            if prefix.isEmpty { return ">" }
+        case "`":
+            if prefix.count <= 2 && prefix.allSatisfy({ $0 == "`" }) { return "`" }
+        case "[":
+            if prefix == "- " || prefix == "* " || prefix == "+ " { return "[" }
+        case "]":
+            if prefix == "- [ " || prefix == "- [x" || prefix == "- [X"
+                || prefix == "* [ " || prefix == "* [x" || prefix == "* [X" {
+                return "]"
+            }
+        case " ":
+            if prefix == "-" || prefix == "*" || prefix == "+" || prefix == ">" { return " " }
+            if !prefix.isEmpty && prefix.count <= 6 && prefix.allSatisfy({ $0 == "#" }) { return " " }
+            if prefix == "- [" || prefix == "* [" || prefix == "+ [" { return " " }
+            if prefix == "- [ ]" || prefix == "- [x]" || prefix == "- [X]"
+                || prefix == "* [ ]" || prefix == "* [x]" || prefix == "* [X]" {
+                return " "
+            }
+            if prefix.hasSuffix("."), prefix.count >= 2, prefix.count <= 6,
+               prefix.dropLast().allSatisfy(\.isNumber) {
+                return " "
+            }
+        default:
+            break
+        }
+        return nil
+    }
 }
