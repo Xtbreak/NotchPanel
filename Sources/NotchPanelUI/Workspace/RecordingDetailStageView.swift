@@ -142,9 +142,12 @@ struct RecordingDetailStageView: View {
                         .foregroundStyle(NotchTheme.textPrimary)
 
                     HStack(spacing: 8) {
-                        Text(item.groupName)
-                            .foregroundStyle(NotchTheme.textSecondary)
-                        Text("·").foregroundStyle(NotchTheme.textTertiary)
+                        let group = item.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !group.isEmpty && group != "录音" && group != "默认" {
+                            Text(group)
+                                .foregroundStyle(NotchTheme.textSecondary)
+                            Text("·").foregroundStyle(NotchTheme.textTertiary)
+                        }
                         Text(NotchFormatters.shortRelativeDate(item.createdAt))
                             .monospacedDigit()
                             .foregroundStyle(NotchTheme.textTertiary)

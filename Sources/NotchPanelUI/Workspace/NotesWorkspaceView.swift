@@ -215,9 +215,12 @@ private struct NoteListRow: View {
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
-                    Text(note.groupName)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                    let group = note.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !group.isEmpty && group != "默认" {
+                        Text(group)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(NotchTheme.textSecondary)
+                    }
                     Text(NotchFormatters.shortRelativeDate(note.updatedAt))
                         .font(.system(size: 9.5))
                         .monospacedDigit()
