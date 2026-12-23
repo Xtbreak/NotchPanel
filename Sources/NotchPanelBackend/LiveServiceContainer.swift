@@ -3,7 +3,7 @@ import NotchPanelCore
 
 public enum LiveServiceContainer {
     public static func makeDefault(baseDirectory: URL? = nil) throws -> ServiceContainer {
-        let targetDir = baseDirectory ?? URL(fileURLWithPath: AppSettings.defaultDataDirectoryPath, isDirectory: true)
+        let targetDir = baseDirectory ?? LiveDataDirectoryService.resolveActiveDirectory()
         return try make(baseDirectory: targetDir, secretBackend: nil, launchAtLoginBackend: nil,
                         agentRoots: nil, claudeStatuslinePort: nil)
     }
@@ -17,6 +17,7 @@ public enum LiveServiceContainer {
     ) throws -> ServiceContainer {
         let database = try SQLiteDatabase(baseDir: baseDirectory)
         let root = database.baseDir
+        let todoStore = SQLiteTodoStore(database: database)
         let clipboard = SQLiteClipboardStore(database: database)
         let settings = KeychainAndSettingsStore(baseDir: root, secretBackend: secretBackend,
                                                 launchAtLoginBackend: launchAtLoginBackend)
@@ -28,7 +29,7 @@ public enum LiveServiceContainer {
         } ?? LiveAgentMonitorService()
 
         return ServiceContainer(
-            todoStore: SQLiteTodoStore(database: database),
+            todoStore: todoStore,
             noteStore: SQLiteNoteStore(database: database),
             recordingStore: SQLiteRecordingStore(database: database),
             clipboardStore: clipboard,
@@ -41,6 +42,8 @@ public enum LiveServiceContainer {
                 ignoreConcealedPasswords: initial?.clipboard.ignoreConcealedPasswords ?? true
             ),
             agentMonitor: monitor,
+            todoInboxService: LiveTodoInboxService(baseDir: root, todoStore: todoStore),
+            dataDirectoryService: LiveDataDirectoryService(currentDirectoryURL: root),
             simulationDriver: nil,
             isMockMode: false
         )
