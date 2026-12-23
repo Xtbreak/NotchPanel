@@ -217,6 +217,74 @@ struct CloudAITests {
         }
     }
 
+    @Test func recordingSummary() async throws {
+        let prompt = SummaryPromptPreset(name: " 周会纪要 ", summary: "", systemPrompt: "按负责人整理行动项")
+        let markdown = "#  发布计划  \n\n- 周五上线"
+        let service = offline { request in
+            #expect(request.timeoutInterval == 45)
+            #expect(request.url?.absoluteString == "https://api.deepseek.com/v1/chat/completions")
+            let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? Object
+            #expect(body?["model"] as? String == "deepseek-chat")
+            #expect((body?["thinking"] as? Object)?["type"] as? String == "disabled")
+            #expect(body?["response_format"] == nil)
+            let messages = try #require(body?["messages"] as? [[String: String]])
+            #expect(messages.map { $0["role"] } == ["system", "user"])
+            #expect(messages.first?["content"] == prompt.systemPrompt + "\n请直接输出 Markdown 正文，不要用代码围栏包裹整篇回答，第一行使用 # 标题作为笔记标题")
+            #expect(messages.last?["content"] == "录音标题：例会\n\n转写内容：\n周五上线")
+            return try response("```markdown\n\n\(markdown)\n```")
+        }
+        let result = try await service.summarizeRecordingToNote(
+            transcript: "周五上线", recordingTitle: "例会", prompt: prompt,
+            config: .init(baseURL: " https://api.deepseek.com/v1 ", model: " deepseek-chat\n"))
+        #expect(result == RecordingSummaryResult(title: "发布计划", groupName: "周会纪要", markdownBody: markdown))
+    }
+
+    @Test func recordingSummaryFallback() async throws {
+        let prompt = SummaryPromptPreset(name: "会议纪要", summary: "", systemPrompt: " \n")
+        let service = offline { request in
+            let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? Object
+            let messages = body?["messages"] as? [[String: String]]
+            #expect(messages?.first?["content"]?.hasPrefix("请将下面录音转写整理为结构清晰的中文 Markdown 笔记，第一行用 # 标题概括主题") == true)
+            return try response("```\n## 要点\n# 后续标题\n```")
+        }
+        for (recording, title) in [("例会", "例会 · 会议纪要"), (" ", "会议纪要")] {
+            let result = try await service.summarizeRecordingToNote(
+                transcript: "正文", recordingTitle: recording, prompt: prompt, config: .init())
+            #expect(result.title == title)
+            #expect(result.markdownBody == "## 要点\n# 后续标题")
+        }
+    }
+
+    @Test func recordingSummaryRejectsInvalidInput() async throws {
+        let service = offline { _ in
+            Issue.record("输入无效时不应发出请求")
+            return try response("正文")
+        }
+        let cases: [(Bool, String, APIConnectionErrorCode)] = [(false, "正文", .disabled), (true, " \n\t", .response)]
+        for (enabled, transcript, expected) in cases {
+            do {
+                _ = try await service.summarizeRecordingToNote(
+                    transcript: transcript, recordingTitle: "", prompt: .init(name: "", summary: "", systemPrompt: ""),
+                    config: .init(enabled: enabled))
+                Issue.record("应拒绝无效输入")
+            } catch let failure as CloudFailure {
+                #expect(failure.code == expected)
+            }
+        }
+    }
+
+    @Test func recordingSummaryRejectsEmptyMarkdown() async throws {
+        let service = offline { _ in try response("```markdown\n \n```") }
+        do {
+            _ = try await service.summarizeRecordingToNote(
+                transcript: "正文", recordingTitle: "", prompt: .init(name: "", summary: "", systemPrompt: ""),
+                config: .init())
+            Issue.record("应拒绝空白正文")
+        } catch let failure as CloudFailure {
+            #expect(failure.code == .response)
+        }
+    }
+
     @Test func namingProbe() async {
         let token = UUID().uuidString
         let service = LiveCloudAIService(readSecret: { account in

@@ -103,6 +103,16 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
         return try await naming.request(text: text, kind: kind, config: config, key: key(.namingAPIKey))
     }
 
+    public func summarizeRecordingToNote(transcript: String, recordingTitle: String,
+                                         prompt: SummaryPromptPreset, config: NamingAPIConfig) async throws -> RecordingSummaryResult {
+        guard config.enabled else { throw CloudFailure(.disabled) }
+        guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw CloudFailure(.response)
+        }
+        return try await naming.summarize(transcript: transcript, recordingTitle: recordingTitle,
+                                          prompt: prompt, config: config, key: key(.namingAPIKey))
+    }
+
     public func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult {
         guard config.enabled else { return .failure(.disabled) }
         do {

@@ -31,6 +31,54 @@ struct SmartNamingClient: Sendable {
 
     func request(text: String?, kind: SmartMetadataKind, config: NamingAPIConfig,
                  key: String) async throws -> SmartMetadataResult {
+        var body: [String: Any] = ["response_format": ["type": "json_object"]]
+        if let text {
+            let source = kind == .note ? "笔记" : "录音转写"
+            body["messages"] = [
+                ["role": "system", "content": "为下面的\(source)拟简短标题与分组名，只返回 JSON，字段为 title 和 group。"],
+                ["role": "user", "content": text]
+            ]
+        } else {
+            body["max_tokens"] = 32
+            body["messages"] = [["role": "user", "content": #"只返回 JSON：{"title":"OK"}"#]]
+        }
+        let content = try await completion(body, config: config, key: key, timeout: text == nil ? 10 : 15)
+        return try Self.parseMetadata(content)
+    }
+
+    func summarize(transcript: String, recordingTitle: String, prompt: SummaryPromptPreset,
+                   config: NamingAPIConfig, key: String) async throws -> RecordingSummaryResult {
+        let instruction = prompt.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "请将下面录音转写整理为结构清晰的中文 Markdown 笔记，第一行用 # 标题概括主题"
+            : prompt.systemPrompt
+        let messages = [
+            ["role": "system", "content": instruction + "\n请直接输出 Markdown 正文，不要用代码围栏包裹整篇回答，第一行使用 # 标题作为笔记标题"],
+            ["role": "user", "content": "录音标题：\(recordingTitle)\n\n转写内容：\n\(transcript)"]
+        ]
+        var markdown = try await completion(["messages": messages], config: config, key: key, timeout: 45)
+        if markdown.hasPrefix("```"), markdown.hasSuffix("```"),
+           let start = markdown.firstIndex(where: \.isNewline),
+           let end = markdown.lastIndex(where: \.isNewline) {
+            let opening = markdown[..<start].trimmingCharacters(in: .whitespaces).lowercased()
+            if (opening == "```markdown" || opening == "```"),
+               markdown[end...].trimmingCharacters(in: .whitespacesAndNewlines) == "```" {
+                markdown = markdown[start..<end].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        guard !markdown.isEmpty else { throw CloudFailure(.response) }
+
+        let name = prompt.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = name.isEmpty ? "录音总结" : name
+        let recording = recordingTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = recording.isEmpty ? group : "\(recording) · \(group)"
+        let firstLine = markdown.prefix { !$0.isNewline }
+        let heading = firstLine.hasPrefix("# ") ? firstLine.dropFirst(2).trimmingCharacters(in: .whitespaces) : ""
+        return RecordingSummaryResult(title: heading.isEmpty ? fallback : heading,
+                                      groupName: group, markdownBody: markdown)
+    }
+
+    private func completion(_ fields: [String: Any], config: NamingAPIConfig,
+                            key: String, timeout: TimeInterval) async throws -> String {
         do {
             let baseURL = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
             let model = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -38,34 +86,25 @@ struct SmartNamingClient: Sendable {
             if !url.path.hasSuffix("/chat/completions") {
                 url.append(path: "chat/completions")
             }
-            var request = URLRequest(url: url, timeoutInterval: text == nil ? 10 : 15)
+            var request = URLRequest(url: url, timeoutInterval: timeout)
             request.httpMethod = "POST"
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            var body: [String: Any] = ["model": model, "response_format": ["type": "json_object"]]
+            var body = fields
+            body["model"] = model
             if url.host()?.lowercased().hasSuffix(".deepseek.com") == true {
                 body["thinking"] = ["type": "disabled"]
-            }
-            if let text {
-                let source = kind == .note ? "笔记" : "录音转写"
-                body["messages"] = [
-                    ["role": "system", "content": "为下面的\(source)拟简短标题与分组名，只返回 JSON，字段为 title 和 group。"],
-                    ["role": "user", "content": text]
-                ]
-            } else {
-                body["max_tokens"] = 32
-                body["messages"] = [["role": "user", "content": #"只返回 JSON：{"title":"OK"}"#]]
             }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             let (data, status) = try await transport(request)
             guard (200..<300).contains(status) else {
                 throw CloudFailure.remote(status, String(decoding: data, as: UTF8.self))
             }
-            return try Self.parse(data)
+            return try Self.content(data)
         } catch { throw CloudFailure(CloudFailure.classify(error)) }
     }
 
-    private static func parse(_ data: Data) throws -> SmartMetadataResult {
+    private static func content(_ data: Data) throws -> String {
         typealias Object = [String: Any]
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else {
             throw CloudFailure(.response)
@@ -74,8 +113,14 @@ struct SmartNamingClient: Sendable {
             throw CloudFailure.remote(200, String(decoding: data, as: UTF8.self))
         }
         guard let choices = json["choices"] as? [Object], let message = choices.first?["message"] as? Object,
-              var content = (message["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+              let content = (message["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         else { throw CloudFailure(.response) }
+        return content
+    }
+
+    private static func parseMetadata(_ raw: String) throws -> SmartMetadataResult {
+        typealias Object = [String: Any]
+        var content = raw
         if content.hasPrefix("```"), content.hasSuffix("```"), content.count >= 6 {
             content = String(content.dropFirst(3).dropLast(3))
             if content.lowercased().hasPrefix("json") { content.removeFirst(4) }
