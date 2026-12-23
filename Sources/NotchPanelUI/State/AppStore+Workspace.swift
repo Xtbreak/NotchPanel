@@ -218,37 +218,57 @@ extension AppStore {
     // MARK: - Settings & Preview
 
     public func saveSettings(_ updated: AppSettings) {
+        var normalized = updated
+        normalized.agentMonitor.antigravityEnabled = false
         let oldAgent = settings.agentMonitor
         let oldHotkeys = (settings.summonShortcut, settings.recordingShortcut)
         let oldClip = settings.clipboard
-        settings = updated
-        recordingSourceMode = updated.audio.defaultSourceMode
-        if !updated.agentMonitor.hoverPopoverEnabled {
+        settings = normalized
+        recordingSourceMode = normalized.audio.defaultSourceMode
+        if !normalized.agentMonitor.hoverPopoverEnabled {
             hoverDelayTask?.cancel()
             isHoverPopoverVisible = false
         }
 
         Task { [weak self] in
             guard let self else { return }
-            try? await self.services.settingsStore.save(updated)
-            if oldHotkeys.0 != updated.summonShortcut || oldHotkeys.1 != updated.recordingShortcut {
+            try? await self.services.settingsStore.save(normalized)
+            if oldHotkeys.0 != normalized.summonShortcut || oldHotkeys.1 != normalized.recordingShortcut {
                 await self.services.hotkeyService.apply(
-                    summon: updated.summonShortcut,
-                    recording: updated.recordingShortcut
+                    summon: normalized.summonShortcut,
+                    recording: normalized.recordingShortcut
                 )
             }
-            if oldAgent != updated.agentMonitor {
-                await self.services.agentMonitor.updateSettings(updated.agentMonitor)
-                if updated.agentMonitor.enabled {
+            if oldAgent != normalized.agentMonitor {
+                await self.services.agentMonitor.updateSettings(normalized.agentMonitor)
+                if normalized.agentMonitor.enabled {
                     await self.services.agentMonitor.start()
                 } else {
                     await self.services.agentMonitor.stop()
                 }
             }
-            if oldClip != updated.clipboard {
-                await self.services.clipboardMonitor.start(maxItems: updated.clipboard.maxItems)
+            if oldClip != normalized.clipboard {
+                await self.services.clipboardMonitor.start(maxItems: normalized.clipboard.maxItems)
             }
         }
+    }
+
+    public func refreshAgentConnectionStatus() async {
+        guard !isRefreshingAgentStatus else { return }
+        isRefreshingAgentStatus = true
+        await services.agentMonitor.refreshNow()
+        try? await Task.sleep(for: .milliseconds(180))
+        isRefreshingAgentStatus = false
+    }
+
+    public func triggerTestBarBlink(for source: AgentSource) {
+        let event = AgentCompletionEvent(
+            source: source,
+            sessionID: "preview-\(source.rawValue)",
+            projectName: source.displayName
+        )
+        lastCompletedAgent = event
+        completionFlashToken = event.id
     }
 
     public func saveAPIConfiguration(

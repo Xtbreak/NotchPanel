@@ -1,9 +1,11 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 鼠标悬停刘海时在下方轻弹的近黑石墨状态气泡，列出所有活跃 AI 会话明细
+/// 鼠标悬停刘海时在下方轻弹的近黑石墨状态气泡：
+/// 展示左右竖条分别对应哪个 AI、各来源连接状态与账号使用额度明细。
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
+    public let barSlots: [AgentQuotaBarSlot]
     public let isAIMonitorEnabled: Bool
     public let isRecording: Bool
     public let recordingSourceMode: AudioSourceMode
@@ -12,6 +14,7 @@ public struct NotchHoverPopoverView: View {
 
     public init(
         snapshot: AgentMonitorSnapshot,
+        barSlots: [AgentQuotaBarSlot],
         isAIMonitorEnabled: Bool,
         isRecording: Bool,
         recordingSourceMode: AudioSourceMode,
@@ -19,6 +22,7 @@ public struct NotchHoverPopoverView: View {
         onOpenWorkspace: @escaping () -> Void
     ) {
         self.snapshot = snapshot
+        self.barSlots = barSlots
         self.isAIMonitorEnabled = isAIMonitorEnabled
         self.isRecording = isRecording
         self.recordingSourceMode = recordingSourceMode
@@ -51,18 +55,16 @@ public struct NotchHoverPopoverView: View {
                 Text("AI 监控已关闭")
                     .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
-            } else if snapshot.sessions.isEmpty {
-                Text("暂无活跃会话")
+            } else if barSlots.isEmpty {
+                Text("未选择额度监控来源")
                     .font(.system(size: 11.5))
                     .foregroundStyle(NotchTheme.textSecondary)
             } else {
-                Text("AI 活跃会话")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                barLegendHeader
 
                 VStack(spacing: 6) {
-                    ForEach(snapshot.sessions) { session in
-                        sessionRow(session)
+                    ForEach(displayedStatuses) { status in
+                        sourceStatusCard(status)
                     }
                 }
             }
@@ -85,70 +87,123 @@ public struct NotchHoverPopoverView: View {
         }
     }
 
+    private var displayedStatuses: [AgentSourceConnectionStatus] {
+        let enabledSources = barSlots.map(\.source)
+        let extra = AgentSource.quotaSupportedSources.filter { src in
+            !enabledSources.contains(src) && snapshot.status(for: src)?.state != .disabled && snapshot.status(for: src) != nil
+        }
+        return (enabledSources + extra).map { source in
+            snapshot.status(for: source) ?? AgentSourceConnectionStatus(
+                source: source,
+                state: .waitingSession,
+                summary: "检测中"
+            )
+        }
+    }
+
+    private var barLegendHeader: some View {
+        HStack(spacing: 8) {
+            ForEach(barSlots) { slot in
+                let accent = slot.usedPercent.map {
+                    NotchTheme.agentQuotaBarColor(source: slot.source, percent: $0)
+                } ?? NotchTheme.agentAccentColor(for: slot.source).opacity(0.55)
+
+                HStack(spacing: 5) {
+                    Capsule(style: .continuous)
+                        .fill(accent)
+                        .frame(width: 3, height: 11)
+
+                    Text(barSlots.count > 1 ? "\(slot.position.shortLabel)：\(slot.source.displayName)" : "竖条：\(slot.source.displayName)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(NotchTheme.textPrimary)
+
+                    Text(slot.usedPercent.map { "\(Int($0.rounded()))%" } ?? "—")
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : accent)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6)
+                )
+            }
+        }
+    }
+
     @ViewBuilder
-    private func sessionRow(_ session: AgentSessionSnapshot) -> some View {
-        let isPrimary = session.id == snapshot.primarySessionID
+    private func sourceStatusCard(_ status: AgentSourceConnectionStatus) -> some View {
+        let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
+        let sideTag = barSlots.first(where: { $0.source == status.source }).map { slot in
+            barSlots.count > 1 ? "\(slot.position.shortLabel)竖条" : "当前竖条"
+        }
+
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Text(session.source.shortTag)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(isPrimary ? Color.black : NotchTheme.textSecondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        isPrimary ? NotchTheme.quotaNormal : Color.white.opacity(0.08),
-                        in: Capsule()
-                    )
+                Circle()
+                    .fill(NotchTheme.connectionColor(for: status.state))
+                    .frame(width: 6, height: 6)
 
-                Text(session.projectName)
-                    .font(.system(size: 12, weight: .medium))
+                Text(status.source.displayName)
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(NotchTheme.textPrimary)
-                    .lineLimit(1)
+
+                if let sideTag {
+                    Text(sideTag)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(NotchTheme.agentAccentColor(for: status.source))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(NotchTheme.agentAccentColor(for: status.source).opacity(0.14), in: Capsule())
+                }
 
                 Spacer()
 
-                Text(session.state.displayLabel)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(session.state == .running ? NotchTheme.contextNormal : NotchTheme.textTertiary)
+                Text(status.summary)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(NotchTheme.connectionColor(for: status.state))
             }
 
             HStack(spacing: 10) {
-                metricPill(
-                    label: "上下文",
-                    valueText: session.contextUsedPercent.map { "\(Int($0.rounded()))%" } ?? "—",
-                    color: NotchTheme.contextColor(for: session.contextUsedPercent ?? 0)
-                )
-
-                if let five = session.fiveHourQuota {
+                if let five = latestSession?.fiveHourQuota {
                     metricPill(
-                        label: "5h",
+                        label: "5小时",
                         valueText: "\(Int(five.usedPercent.rounded()))%",
-                        color: NotchTheme.quotaColor(for: five.usedPercent)
+                        color: NotchTheme.agentQuotaBarColor(source: status.source, percent: five.usedPercent)
                     )
                 }
-
-                if let weekly = session.weeklyQuota {
+                if let weekly = latestSession?.weeklyQuota {
                     metricPill(
-                        label: "周",
+                        label: "周额度",
                         valueText: "\(Int(weekly.usedPercent.rounded()))%",
-                        color: NotchTheme.quotaColor(for: weekly.usedPercent)
+                        color: NotchTheme.agentQuotaBarColor(source: status.source, percent: weekly.usedPercent)
                     )
-                } else if session.fiveHourQuota == nil {
-                    metricPill(label: "额度", valueText: "本地不可见", color: NotchTheme.textTertiary)
+                }
+                if latestSession?.fiveHourQuota == nil && latestSession?.weeklyQuota == nil,
+                   let pct = status.latestQuotaPercent {
+                    metricPill(
+                        label: status.latestQuotaLabel ?? "额度",
+                        valueText: "\(Int(pct.rounded()))%",
+                        color: NotchTheme.agentQuotaBarColor(source: status.source, percent: pct)
+                    )
                 }
 
                 Spacer()
 
-                Text(session.modelName)
-                    .font(.system(size: 10))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                    .lineLimit(1)
+                if let session = latestSession {
+                    Text(session.state.displayLabel)
+                        .font(.system(size: 10))
+                        .foregroundStyle(session.state == .running ? NotchTheme.contextNormal : NotchTheme.textTertiary)
+                }
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
-        .obsidianCard(cornerRadius: 8, isSelected: isPrimary)
+        .obsidianCard(cornerRadius: 8)
     }
 
     @ViewBuilder

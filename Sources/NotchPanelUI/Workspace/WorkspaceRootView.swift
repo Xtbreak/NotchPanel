@@ -206,8 +206,7 @@ public struct WorkspaceRootView: View {
                     .help("切换到录音页")
                 }
 
-                if store.settings.agentMonitor.enabled,
-                   (store.agentSnapshot.displayedQuotaPercent != nil || store.agentSnapshot.displayedContextPercent != nil) {
+                if store.settings.agentMonitor.enabled && !store.quotaBarSlots.isEmpty {
                     aiMicroCapsule
                 }
 
@@ -251,39 +250,58 @@ public struct WorkspaceRootView: View {
     }
 
     private var aiMicroCapsule: some View {
-        HStack(spacing: 8) {
-            if let q = store.agentSnapshot.displayedQuotaPercent {
+        let slots = store.quotaBarSlots
+        return HStack(spacing: 7) {
+            ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.10))
+                        .frame(width: 0.5, height: 9)
+                }
+
+                let dotColor: Color = {
+                    if let percent = slot.usedPercent {
+                        return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
+                    }
+                    return NotchTheme.agentAccentColor(for: slot.source).opacity(0.45)
+                }()
+
                 HStack(spacing: 3.5) {
-                    Circle().fill(NotchTheme.quotaColor(for: q)).frame(width: 4.5, height: 4.5)
-                    Text("\(Int(q.rounded()))%")
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 4.5, height: 4.5)
+
+                    if slots.count > 1 {
+                        Text(slot.position.shortLabel)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(NotchTheme.textTertiary)
+                    }
+
+                    Text(slot.source.shortTag)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(NotchTheme.textTertiary)
+
+                    Text(slot.usedPercent.map { "\(Int($0.rounded()))%" } ?? "—")
                         .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .foregroundStyle(slot.usedPercent == nil ? NotchTheme.textTertiary : NotchTheme.textSecondary)
                 }
-                .help(store.agentSnapshot.displayedQuotaLabel ?? "AI 额度")
-            }
-
-            if store.agentSnapshot.displayedQuotaPercent != nil && store.agentSnapshot.displayedContextPercent != nil {
-                Rectangle()
-                    .fill(Color.white.opacity(0.10))
-                    .frame(width: 0.5, height: 9)
-            }
-
-            if let c = store.agentSnapshot.displayedContextPercent {
-                HStack(spacing: 3.5) {
-                    Circle().fill(NotchTheme.contextColor(for: c)).frame(width: 4.5, height: 4.5)
-                    Text("\(Int(c.rounded()))%")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(NotchTheme.textSecondary)
-                }
-                .help("AI 上下文使用率")
+                .help(quotaSlotTooltip(slot, isDual: slots.count > 1))
             }
         }
         .padding(.horizontal, 8.5)
         .padding(.vertical, 4)
         .background(NotchTheme.surfaceGraphite.opacity(0.85), in: Capsule())
         .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+    }
+
+    private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot, isDual: Bool) -> String {
+        let side = isDual ? "\(slot.position.shortLabel)竖条 · " : "竖条 · "
+        if let percent = slot.usedPercent {
+            let label = slot.quotaLabel ?? "使用额度"
+            return "\(side)\(slot.source.displayName) \(label) \(Int(percent.rounded()))%"
+        }
+        return "\(side)\(slot.source.displayName) \(slot.connectionState.displayLabel)"
     }
 
     @ViewBuilder

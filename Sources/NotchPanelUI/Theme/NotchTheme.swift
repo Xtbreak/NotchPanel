@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import NotchPanelCore
 import SwiftUI
 
 /// 显式指向原生 SwiftUI.State 属性包装器，兼容仅安装 Command Line Tools（无完整 Xcode）的本机 Swift 6.4 构建环境
@@ -49,7 +50,32 @@ public enum NotchTheme {
     public static let warningAmber = Color(red: 0.92, green: 0.67, blue: 0.28)
     public static let criticalCoral = Color(red: 0.92, green: 0.39, blue: 0.43)
     public static let completionPulse = Color(red: 0.74, green: 0.94, blue: 1.0)
+    public static let claudeLavender = Color(red: 0.72, green: 0.56, blue: 0.96)
     public static let completedCheckMuted = Color.white.opacity(0.28)
+
+    public static func agentAccentColor(for source: AgentSource) -> Color {
+        switch source {
+        case .codex: return quotaNormal
+        case .claude: return claudeLavender
+        case .antigravity: return contextNormal
+        }
+    }
+
+    public static func agentQuotaBarColor(source: AgentSource, percent: Double) -> Color {
+        if percent >= 85 { return criticalCoral }
+        if percent >= 65 { return warningAmber }
+        return agentAccentColor(for: source)
+    }
+
+    public static func connectionColor(for state: AgentConnectionState) -> Color {
+        switch state {
+        case .connected: return contextNormal
+        case .waitingQuota: return warningAmber
+        case .waitingSession: return textSecondary
+        case .missingData: return criticalCoral.opacity(0.85)
+        case .disabled: return textTertiary.opacity(0.6)
+        }
+    }
 
     public static func priorityColor(_ priority: String) -> Color {
         switch priority {

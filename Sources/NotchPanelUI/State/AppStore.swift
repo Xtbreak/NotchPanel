@@ -49,10 +49,15 @@ public final class AppStore {
     public var asrConnectionState: ASRConnectionState = .idle
     public var hadAudioGap: Bool = false
 
-    // AI 监控与脉冲完成提醒
+    // AI 监控与对应竖条 2 秒闪烁提醒
     public var agentSnapshot: AgentMonitorSnapshot = .empty
     public var completionFlashToken: UUID?
     public var lastCompletedAgent: AgentCompletionEvent?
+    public var isRefreshingAgentStatus: Bool = false
+
+    public var quotaBarSlots: [AgentQuotaBarSlot] {
+        agentSnapshot.resolvedQuotaBarSlots(using: settings.agentMonitor)
+    }
 
     // 记录展开前的前台应用，供剪贴板点击直接粘贴使用
     public var previousFrontmostPID: pid_t?
@@ -76,6 +81,7 @@ public final class AppStore {
 
     public func bootstrap() async {
         settings = await services.settingsStore.load()
+        settings.agentMonitor.antigravityEnabled = false
         selectedTab = settings.defaultTab
         recordingSourceMode = settings.audio.defaultSourceMode
         isLaunchAtLoginEnabled = services.settingsStore.isLaunchAtLoginEnabled()

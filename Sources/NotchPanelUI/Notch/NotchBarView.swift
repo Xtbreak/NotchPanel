@@ -3,44 +3,43 @@ import SwiftUI
 
 /// 刘海常驻微交互条：
 /// - 总宽度固定为 physicalNotchWidth + 22pt，右侧严格 0pt 贴合物理刘海
-/// - 左侧 22pt 固定黑底内精确排布：4pt + 6pt 呼吸黄灯 + 3pt + 2.5pt 额度条 + 2.5pt + 2.5pt 上下文条 + 1.5pt
-/// - AI 消息完成时，竖条触发短促锐利脉冲快闪，与录音慢速平滑呼吸一眼区分
+/// - 左侧 22pt 固定黑底内精确排布：4pt + 6pt 录音呼吸黄灯 + 3pt + 7.5pt 额度竖条区 + 1.5pt
+/// - 竖条仅展示 AI 账号使用额度（单来源展示 1 条，多选开启双条时分别展示左 / 右来源）
+/// - 对应 AI 回复完成时，仅该来源所在竖条闪烁 2 秒，与录音慢速平滑呼吸一眼区分
 public struct NotchBarView: View {
     public let geometry: NotchGeometrySnapshot
     public let isRecording: Bool
     public let isAIMonitorEnabled: Bool
-    public let quotaPercent: Double?
-    public let contextPercent: Double?
-    public let completionFlashToken: UUID?
+    public let barSlots: [AgentQuotaBarSlot]
+    public let completionEvent: AgentCompletionEvent?
     public let onTap: () -> Void
     public let onHoverChange: (Bool) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isBreathingHigh = false
-    @ViewState private var pulseIntensity: Double = 0
+    @ViewState private var blinkIntensities: [AgentSource: Double] = [:]
+    @ViewState private var blinkTasks: [AgentSource: Task<Void, Never>] = [:]
 
     public init(
         geometry: NotchGeometrySnapshot,
         isRecording: Bool,
         isAIMonitorEnabled: Bool,
-        quotaPercent: Double?,
-        contextPercent: Double?,
-        completionFlashToken: UUID?,
+        barSlots: [AgentQuotaBarSlot],
+        completionEvent: AgentCompletionEvent?,
         onTap: @escaping () -> Void,
         onHoverChange: @escaping (Bool) -> Void
     ) {
         self.geometry = geometry
         self.isRecording = isRecording
         self.isAIMonitorEnabled = isAIMonitorEnabled
-        self.quotaPercent = quotaPercent
-        self.contextPercent = contextPercent
-        self.completionFlashToken = completionFlashToken
+        self.barSlots = barSlots
+        self.completionEvent = completionEvent
         self.onTap = onTap
         self.onHoverChange = onHoverChange
     }
 
     public var body: some View {
         ZStack(alignment: .leading) {
-            // 纯黑刘海一体底板（圆角贴合 MacBook 物理刘海底部弧度）
             UnevenRoundedRectangle(
                 topLeadingRadius: 0,
                 bottomLeadingRadius: 10,
@@ -54,32 +53,13 @@ public struct NotchBarView: View {
             HStack(spacing: 0) {
                 Color.clear.frame(width: 4)
 
-                // 1. 录音呼吸黄灯（6pt 直径，平滑循环呼吸）
                 recordingDot
                     .frame(width: 6, height: 6)
 
                 Color.clear.frame(width: 3)
 
-                // 2. 额度竖条 + 上下文竖条（2.5pt + 2.5pt 间距 + 2.5pt）
-                HStack(spacing: 2.5) {
-                    verticalMicroBar(
-                        percent: isAIMonitorEnabled ? quotaPercent : nil,
-                        fillColor: NotchTheme.quotaColor(for: quotaPercent ?? 0)
-                    )
-                    verticalMicroBar(
-                        percent: isAIMonitorEnabled ? contextPercent : nil,
-                        fillColor: NotchTheme.contextColor(for: contextPercent ?? 0)
-                    )
-                }
-                .overlay(alignment: .center) {
-                    // 3. AI 消息完成脉冲快闪光晕（短促锐利冰蓝白闪光）
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
-                        .fill(NotchTheme.completionPulse)
-                        .frame(width: 9, height: 16)
-                        .opacity(pulseIntensity * 0.92)
-                        .blur(radius: pulseIntensity > 0 ? 1.8 : 0)
-                        .allowsHitTesting(false)
-                }
+                quotaBarsArea
+                    .frame(width: 7.5, height: 16, alignment: .center)
 
                 Color.clear.frame(width: 1.5)
             }
@@ -99,12 +79,16 @@ public struct NotchBarView: View {
         .onAppear {
             syncBreathingAnimation(recording: isRecording)
         }
+        .onDisappear {
+            blinkTasks.values.forEach { $0.cancel() }
+            blinkTasks.removeAll()
+        }
         .onChange(of: isRecording) { _, newValue in
             syncBreathingAnimation(recording: newValue)
         }
-        .onChange(of: completionFlashToken) { _, newValue in
-            guard newValue != nil else { return }
-            triggerCompletionPulse()
+        .onChange(of: completionEvent?.id) { _, newID in
+            guard newID != nil, let event = completionEvent, isAIMonitorEnabled else { return }
+            triggerCorrespondingBlink(for: event.source)
         }
     }
 
@@ -120,24 +104,65 @@ public struct NotchBarView: View {
     }
 
     @ViewBuilder
-    private func verticalMicroBar(percent: Double?, fillColor: Color) -> some View {
+    private var quotaBarsArea: some View {
+        if !isAIMonitorEnabled || barSlots.isEmpty {
+            Color.clear
+        } else if barSlots.count == 1, let single = barSlots.first {
+            quotaMicroBar(slot: single, barWidth: 3.0)
+        } else {
+            HStack(spacing: 2.5) {
+                ForEach(barSlots.prefix(2)) { slot in
+                    quotaMicroBar(slot: slot, barWidth: 2.5)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func quotaMicroBar(slot: AgentQuotaBarSlot, barWidth: CGFloat) -> some View {
         let barHeight: CGFloat = 16
-        let clamped = max(0, min(100, percent ?? 0))
-        let fillHeight = percent == nil ? 0 : max(3, barHeight * CGFloat(clamped / 100.0))
+        let blink = blinkIntensities[slot.source] ?? 0
+        let isBlinking = blink > 0.001
+        let accent = NotchTheme.agentAccentColor(for: slot.source)
+
+        let normalFillColor: Color = {
+            if let percent = slot.usedPercent {
+                return NotchTheme.agentQuotaBarColor(source: slot.source, percent: percent)
+            }
+            return accent.opacity(0.45)
+        }()
+
+        let normalHeight: CGFloat = {
+            guard let percent = slot.usedPercent else { return 2.5 }
+            let clamped = max(0, min(100, percent))
+            return max(3, barHeight * CGFloat(clamped / 100.0))
+        }()
+
+        let activeFillHeight: CGFloat = isBlinking && blink > 0.35 ? barHeight : normalHeight
+        let activeFillColor: Color = isBlinking && blink > 0.35 ? Color.white : normalFillColor
+        let barOpacity: Double = isBlinking ? (0.20 + 0.80 * blink) : 1.0
 
         ZStack(alignment: .bottom) {
             Capsule(style: .continuous)
-                .fill(Color.white.opacity(percent == nil ? 0.0 : 0.24))
-                .frame(width: 2.5, height: barHeight)
+                .fill(Color.white.opacity(slot.usedPercent == nil ? 0.14 : 0.24))
+                .frame(width: barWidth, height: barHeight)
 
-            if percent != nil {
+            Capsule(style: .continuous)
+                .fill(activeFillColor)
+                .frame(width: barWidth, height: activeFillHeight)
+                .animation(.easeOut(duration: 0.20), value: normalHeight)
+        }
+        .opacity(barOpacity)
+        .overlay(alignment: .center) {
+            if isBlinking && blink > 0.35 {
                 Capsule(style: .continuous)
-                    .fill(pulseIntensity > 0.35 ? NotchTheme.completionPulse : fillColor)
-                    .frame(width: 2.5, height: fillHeight)
-                    .animation(.easeOut(duration: 0.25), value: fillHeight)
+                    .fill(accent.opacity(0.85 * blink))
+                    .frame(width: barWidth + 2.4, height: barHeight + 1.5)
+                    .blur(radius: 2.2)
+                    .allowsHitTesting(false)
             }
         }
-        .frame(width: 2.5, height: barHeight)
+        .frame(width: barWidth, height: barHeight)
     }
 
     private func syncBreathingAnimation(recording: Bool) {
@@ -153,21 +178,57 @@ public struct NotchBarView: View {
         }
     }
 
-    /// 3 拍短促锐利脉冲快闪，与缓慢的录音呼吸灯肉眼一眼区分
-    private func triggerCompletionPulse() {
-        Task { @MainActor in
-            for _ in 0..<3 {
-                withAnimation(.easeOut(duration: 0.07)) {
-                    pulseIntensity = 1.0
-                }
-                try? await Task.sleep(for: .milliseconds(110))
-                withAnimation(.easeIn(duration: 0.11)) {
-                    pulseIntensity = 0.08
-                }
-                try? await Task.sleep(for: .milliseconds(120))
+    /// 对应来源竖条持续 2 秒清晰闪烁（与缓慢的录音呼吸灯一眼区分）
+    private func triggerCorrespondingBlink(for source: AgentSource) {
+        let targetSource: AgentSource
+        if barSlots.contains(where: { $0.source == source }) {
+            targetSource = source
+        } else if barSlots.count == 1, let fallback = barSlots.first?.source {
+            targetSource = fallback
+        } else {
+            return
+        }
+
+        blinkTasks[targetSource]?.cancel()
+        blinkTasks[targetSource] = Task { @MainActor in
+            defer {
+                blinkTasks.removeValue(forKey: targetSource)
             }
-            withAnimation(.easeOut(duration: 0.16)) {
-                pulseIntensity = 0
+
+            if reduceMotion {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    blinkIntensities[targetSource] = 1.0
+                }
+                try? await Task.sleep(for: .milliseconds(1700))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.15)) {
+                    blinkIntensities[targetSource] = 0
+                }
+                return
+            }
+
+            // 5 次明暗高对比闪烁 + 柔和收尾，总时长约 2.0 秒
+            for cycle in 0..<5 {
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.08)) {
+                    blinkIntensities[targetSource] = 1.0
+                }
+                try? await Task.sleep(for: .milliseconds(210))
+                guard !Task.isCancelled else { return }
+                if cycle < 4 {
+                    withAnimation(.easeIn(duration: 0.08)) {
+                        blinkIntensities[targetSource] = 0.08
+                    }
+                    try? await Task.sleep(for: .milliseconds(180))
+                } else {
+                    withAnimation(.easeOut(duration: 0.23)) {
+                        blinkIntensities[targetSource] = 0
+                    }
+                    try? await Task.sleep(for: .milliseconds(230))
+                }
+            }
+            if !Task.isCancelled {
+                blinkIntensities[targetSource] = 0
             }
         }
     }

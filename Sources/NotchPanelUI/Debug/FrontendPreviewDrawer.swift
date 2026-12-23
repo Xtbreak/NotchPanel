@@ -35,7 +35,7 @@ public struct FrontendPreviewDrawer: View {
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("额度竖条：\(Int(quotaSlider))%")
+                        Text("Codex 额度：\(Int(quotaSlider))%")
                             .font(.system(size: 11.5))
                             .monospacedDigit()
                         Spacer()
@@ -44,7 +44,7 @@ public struct FrontendPreviewDrawer: View {
                             .onChange(of: quotaSlider) { _, _ in syncMetrics() }
                     }
                     HStack {
-                        Text("上下文竖条：\(Int(contextSlider))%")
+                        Text("Claude 额度：\(Int(contextSlider))%")
                             .font(.system(size: 11.5))
                             .monospacedDigit()
                         Spacer()
@@ -58,12 +58,12 @@ public struct FrontendPreviewDrawer: View {
             .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("2. 触发 AI 回复完成脉冲快闪（与录音呼吸对比）")
+                Text("2. 触发对应竖条 2 秒闪烁")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(NotchTheme.textSecondary)
 
                 HStack(spacing: 8) {
-                    ForEach(AgentSource.allCases) { source in
+                    ForEach(AgentSource.quotaSupportedSources) { source in
                         Button("\(source.displayName) 完成") {
                             Task { await store.services.simulationDriver?.triggerSimulatedCompletion(source: source) }
                         }

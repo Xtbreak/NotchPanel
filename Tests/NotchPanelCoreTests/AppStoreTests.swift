@@ -72,11 +72,43 @@ struct AppStoreTests {
         try? await Task.sleep(for: .milliseconds(80))
 
         #expect(!store.agentSnapshot.sessions.isEmpty)
+        #expect(store.agentSnapshot.sourceStatuses.count == 2)
+        #expect(store.quotaBarSlots.map(\.source) == [.codex, .claude])
+        #expect(store.quotaBarSlots.map(\.position) == [.left, .right])
+
+        // 互换左右竖条并切换单/双竖条模式
+        var swapped = store.settings
+        swapped.agentMonitor.leftBarSource = .claude
+        swapped.agentMonitor.rightBarSource = .codex
+        store.saveSettings(swapped)
+        #expect(store.quotaBarSlots.map(\.source) == [.claude, .codex])
+
+        swapped.agentMonitor.showDualBars = false
+        swapped.agentMonitor.barDisplayPreference = .codex
+        store.saveSettings(swapped)
+        #expect(store.quotaBarSlots.count == 1)
+        #expect(store.quotaBarSlots.first?.source == .codex)
+        #expect(store.quotaBarSlots.first?.position == .single)
+
+        swapped.agentMonitor.showDualBars = true
+        swapped.agentMonitor.claudeEnabled = false
+        store.saveSettings(swapped)
+        #expect(store.quotaBarSlots.count == 1)
+        #expect(store.quotaBarSlots.first?.source == .codex)
+
+        swapped.agentMonitor.claudeEnabled = true
+        store.saveSettings(swapped)
+        try? await Task.sleep(for: .milliseconds(60))
+        await store.refreshAgentConnectionStatus()
+        #expect(store.agentSnapshot.status(for: .codex)?.state == .connected)
 
         await store.services.simulationDriver?.triggerSimulatedCompletion(source: .codex)
         try? await Task.sleep(for: .milliseconds(80))
         #expect(store.completionFlashToken != nil)
         #expect(store.lastCompletedAgent?.source == .codex)
+
+        store.triggerTestBarBlink(for: .claude)
+        #expect(store.lastCompletedAgent?.source == .claude)
 
         var updated = store.settings
         updated.agentMonitor.hoverPopoverEnabled = false

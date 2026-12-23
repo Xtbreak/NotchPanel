@@ -194,6 +194,7 @@ public final class NotchWindowController {
                         _ = self.store.isHoverPopoverVisible
                         _ = self.store.activeReminder
                         _ = self.store.agentSnapshot
+                        _ = self.store.settings.agentMonitor
                         _ = self.store.isRecording
                     } onChange: {
                         continuation.resume()
@@ -244,9 +245,8 @@ private struct NotchBarContainerView: View {
             geometry: geometry,
             isRecording: store.isRecording,
             isAIMonitorEnabled: store.settings.agentMonitor.enabled,
-            quotaPercent: store.agentSnapshot.displayedQuotaPercent,
-            contextPercent: store.agentSnapshot.displayedContextPercent,
-            completionFlashToken: store.completionFlashToken,
+            barSlots: store.quotaBarSlots,
+            completionEvent: store.lastCompletedAgent,
             onTap: onTap,
             onHoverChange: { hovering in
                 store.handleNotchHover(hovering)
@@ -281,6 +281,7 @@ private struct HoverPopoverHostView: View {
     var body: some View {
         NotchHoverPopoverView(
             snapshot: store.agentSnapshot,
+            barSlots: store.quotaBarSlots,
             isAIMonitorEnabled: store.settings.agentMonitor.enabled,
             isRecording: store.isRecording,
             recordingSourceMode: store.recordingSourceMode,
