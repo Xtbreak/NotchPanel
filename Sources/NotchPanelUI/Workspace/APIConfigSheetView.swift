@@ -32,10 +32,6 @@ public struct APIConfigSheetView: View {
         Color(red: 0.122, green: 0.131, blue: 0.145)
     }
 
-    private var inputSurface: Color {
-        Color(red: 0.067, green: 0.072, blue: 0.082)
-    }
-
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             headerBar
@@ -126,9 +122,10 @@ public struct APIConfigSheetView: View {
                     onOpenLink: { openURL(asrConsoleURL) }
                 ) {
                     HStack(spacing: 7) {
-                        obsidianSecureField(
-                            placeholder: store.hasASRKey ? "留空沿用已保存密钥" : "输入 sk- 开头的百炼密钥",
+                        ObsidianAPISecretField(
+                            emptyPlaceholder: "输入 sk- 开头的百炼密钥",
                             text: $asrKeyInput,
+                            hasSavedSecret: store.hasASRKey,
                             disabled: !asrConfig.enabled
                         )
                         testButton(isTesting: isTestingASR, disabled: !asrConfig.enabled || isTestingASR) {
@@ -138,7 +135,7 @@ public struct APIConfigSheetView: View {
                 }
 
                 labeledField(label: "工作空间 ID", hint: nil, badge: nil, isOptional: true) {
-                    obsidianTextField(
+                    ObsidianAPITextField(
                         placeholder: "仅企业或子空间账号需要填写",
                         text: $asrConfig.workspaceID,
                         disabled: !asrConfig.enabled
@@ -170,7 +167,7 @@ public struct APIConfigSheetView: View {
 
             VStack(alignment: .leading, spacing: 9) {
                 labeledField(label: "接口 Base URL", hint: nil, badge: nil, isOptional: false) {
-                    obsidianTextField(
+                    ObsidianAPITextField(
                         placeholder: "https://api.deepseek.com/v1",
                         text: $namingConfig.baseURL,
                         disabled: !namingConfig.enabled
@@ -178,7 +175,7 @@ public struct APIConfigSheetView: View {
                 }
 
                 labeledField(label: "模型名称", hint: nil, badge: nil, isOptional: false) {
-                    obsidianTextField(
+                    ObsidianAPITextField(
                         placeholder: "deepseek-chat",
                         text: $namingConfig.model,
                         disabled: !namingConfig.enabled
@@ -194,9 +191,10 @@ public struct APIConfigSheetView: View {
                     onOpenLink: { openURL(namingConsoleLink.url) }
                 ) {
                     HStack(spacing: 7) {
-                        obsidianSecureField(
-                            placeholder: store.hasNamingKey ? "留空沿用已保存密钥" : "输入模型服务 API Key",
+                        ObsidianAPISecretField(
+                            emptyPlaceholder: "输入模型服务 API Key",
                             text: $namingKeyInput,
+                            hasSavedSecret: store.hasNamingKey,
                             disabled: !namingConfig.enabled
                         )
                         testButton(isTesting: isTestingNaming, disabled: !namingConfig.enabled || isTestingNaming) {
@@ -354,30 +352,6 @@ public struct APIConfigSheetView: View {
     }
 
     private func openURL(_ url: URL) { NSWorkspace.shared.open(url) }
-
-    private func obsidianInputShell<Content: View>(disabled: Bool, @ViewBuilder content: () -> Content) -> some View {
-        content()
-            .textFieldStyle(.plain)
-            .font(.system(size: 11.5))
-            .foregroundStyle(NotchTheme.textPrimary)
-            .padding(.horizontal, 9)
-            .frame(height: 30)
-            .background(inputSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(disabled ? 0.04 : 0.08), lineWidth: 0.7)
-            )
-            .iBeamCursor(enabled: !disabled)
-            .disabled(disabled)
-    }
-
-    private func obsidianTextField(placeholder: String, text: Binding<String>, disabled: Bool) -> some View {
-        obsidianInputShell(disabled: disabled) { TextField(placeholder, text: text) }
-    }
-
-    private func obsidianSecureField(placeholder: String, text: Binding<String>, disabled: Bool) -> some View {
-        obsidianInputShell(disabled: disabled) { SecureField(placeholder, text: text) }
-    }
 
     private func testButton(isTesting: Bool, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
