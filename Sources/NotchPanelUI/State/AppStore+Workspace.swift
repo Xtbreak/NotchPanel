@@ -303,8 +303,7 @@ extension AppStore {
     // MARK: - Settings & Preview
 
     public func saveSettings(_ updated: AppSettings) {
-        var normalized = updated
-        normalized.agentMonitor.antigravityEnabled = false
+        let normalized = updated
         let oldAgent = settings.agentMonitor
         let oldHotkeys = (settings.summonShortcut, settings.recordingShortcut)
         let oldClip = settings.clipboard
@@ -312,6 +311,8 @@ extension AppStore {
         recordingSourceMode = normalized.audio.defaultSourceMode
         if !normalized.agentMonitor.hoverPopoverEnabled {
             hoverDelayTask?.cancel()
+            isRingHovered = false
+            isPopoverHovered = false
             isHoverPopoverVisible = false
         }
 
@@ -338,12 +339,52 @@ extension AppStore {
         }
     }
 
+    public func handleNotchHover(_ hovering: Bool) {
+        isRingHovered = hovering
+        syncHoverPopoverState()
+    }
+
+    public func handlePopoverHover(_ hovering: Bool) {
+        isPopoverHovered = hovering
+        syncHoverPopoverState()
+    }
+
+    private func syncHoverPopoverState() {
+        hoverDelayTask?.cancel()
+        guard settings.agentMonitor.hoverPopoverEnabled, !isWorkspaceExpanded, activeReminder == nil else {
+            isHoverPopoverVisible = false; isRingHovered = false; isPopoverHovered = false
+            return
+        }
+        if isRingHovered || isPopoverHovered {
+            isHoverPopoverVisible = true
+        } else if isHoverPopoverVisible {
+            hoverDelayTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled, let self, !self.isRingHovered, !self.isPopoverHovered else { return }
+                self.isHoverPopoverVisible = false
+            }
+        }
+    }
+
     public func refreshAgentConnectionStatus() async {
         guard !isRefreshingAgentStatus else { return }
         isRefreshingAgentStatus = true
         await services.agentMonitor.refreshNow()
         try? await Task.sleep(for: .milliseconds(180))
         isRefreshingAgentStatus = false
+    }
+
+    public func refreshQuota(for source: AgentSource) async {
+        guard settings.agentMonitor.isSourceEnabled(source),
+              !refreshingQuotaSources.contains(source) else { return }
+        refreshingQuotaSources.insert(source)
+        defer { refreshingQuotaSources.remove(source) }
+        let errorMessage = await services.agentMonitor.refreshQuota(for: source)
+        if let errorMessage, !errorMessage.isEmpty {
+            showNotice(errorMessage)
+        } else {
+            showNotice("\(source.displayName) 额度已刷新")
+        }
     }
 
     public func triggerTestBarBlink(for source: AgentSource) {

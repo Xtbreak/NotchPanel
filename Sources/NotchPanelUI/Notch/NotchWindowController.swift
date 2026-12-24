@@ -2,50 +2,6 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// 无焦点悬浮面板基类：点击不抢占前台应用焦点，允许键盘输入时由子类按需开启，并补齐非激活窗内的标准编辑快捷键。
-final class NonActivatingPanel: NSPanel {
-    var allowsKeyWindow: Bool = false
-
-    override var canBecomeKey: Bool { allowsKeyWindow }
-    override var canBecomeMain: Bool { false }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if handleStandardEditingKeyEquivalent(event) {
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
-    }
-
-    private func handleStandardEditingKeyEquivalent(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown,
-              let chars = event.charactersIgnoringModifiers?.lowercased() else {
-            return false
-        }
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let selector: Selector?
-        if flags == .command {
-            switch chars {
-            case "v": selector = #selector(NSText.paste(_:))
-            case "c": selector = #selector(NSText.copy(_:))
-            case "x": selector = #selector(NSText.cut(_:))
-            case "a": selector = #selector(NSText.selectAll(_:))
-            case "z": selector = Selector(("undo:"))
-            default: selector = nil
-            }
-        } else if flags == [.command, .shift], chars == "z" {
-            selector = Selector(("redo:"))
-        } else {
-            selector = nil
-        }
-
-        guard let selector else { return false }
-        if let responder = firstResponder, responder.tryToPerform(selector, with: self) {
-            return true
-        }
-        return NSApp.sendAction(selector, to: nil, from: self)
-    }
-}
-
 extension NSScreen {
     var notchDisplayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)
@@ -61,6 +17,7 @@ public final class NotchWindowController {
         let displayID: CGDirectDisplayID
         let panel: NonActivatingPanel
         let host: NSHostingView<NotchBarContainerView>
+        let tracker: NotchHoverTrackingView
         var geometry: NotchGeometrySnapshot
     }
 
@@ -172,10 +129,18 @@ public final class NotchWindowController {
             let geometry = NotchGeometrySnapshot.forScreen(screen)
             let frame = geometry.collapsedBarFrame
 
+            let ringRect = CGRect(
+                x: NotchGeometrySnapshot.ringLeadingPadding,
+                y: 0,
+                width: NotchGeometrySnapshot.fixedLeftExtension - NotchGeometrySnapshot.ringLeadingPadding,
+                height: frame.height
+            )
+
             if var existing = barEntries[displayID] {
                 existing.geometry = geometry
                 existing.panel.setFrame(frame, display: true)
                 existing.host.rootView = makeBarContainer(displayID: displayID, geometry: geometry)
+                existing.tracker.trackingRectInBounds = ringRect
                 existing.panel.orderFrontRegardless()
                 barEntries[displayID] = existing
             } else {
@@ -195,9 +160,14 @@ public final class NotchWindowController {
                 panel.hidesOnDeactivate = false
 
                 let host = NSHostingView(rootView: makeBarContainer(displayID: displayID, geometry: geometry))
-                host.frame = CGRect(origin: .zero, size: frame.size)
-                host.autoresizingMask = [.width, .height]
-                panel.contentView = host
+                let tracker = NotchHoverTrackingView.wrap(
+                    host,
+                    frame: CGRect(origin: .zero, size: frame.size),
+                    trackingRect: ringRect
+                ) { [weak self] hovering in
+                    self?.handleRingHover(displayID: displayID, hovering: hovering)
+                }
+                panel.contentView = tracker
                 panel.setFrame(frame, display: true)
                 panel.orderFrontRegardless()
 
@@ -205,6 +175,7 @@ public final class NotchWindowController {
                     displayID: displayID,
                     panel: panel,
                     host: host,
+                    tracker: tracker,
                     geometry: geometry
                 )
             }
@@ -227,6 +198,16 @@ public final class NotchWindowController {
         fallbackGeometry = currentGeometry
     }
 
+    private func handleRingHover(displayID: CGDirectDisplayID, hovering: Bool) {
+        let hasIndicator = (store.settings.agentMonitor.enabled && !store.quotaBarSlots.isEmpty) || store.isRecording
+        if hovering && hasIndicator {
+            hoveredDisplayID = displayID
+            store.handleNotchHover(true)
+        } else if !hovering && hoveredDisplayID == displayID {
+            store.handleNotchHover(false)
+        }
+    }
+
     private func makeBarContainer(displayID: CGDirectDisplayID, geometry: NotchGeometrySnapshot) -> NotchBarContainerView {
         NotchBarContainerView(
             store: store,
@@ -234,16 +215,7 @@ public final class NotchWindowController {
             onTap: { [weak self] in
                 self?.onToggleWorkspaceOnDisplay?(displayID)
             },
-            onHoverChange: { [weak self] hovering in
-                guard let self else { return }
-                if hovering {
-                    self.hoveredDisplayID = displayID
-                    self.store.handleNotchHover(true)
-                } else if self.hoveredDisplayID == displayID {
-                    self.hoveredDisplayID = nil
-                    self.store.handleNotchHover(false)
-                }
-            }
+            onHoverChange: { _ in }
         )
     }
 
@@ -270,7 +242,9 @@ public final class NotchWindowController {
                 self.onToggleWorkspaceOnDisplay?(target)
             }
         })
-        panel.contentView = host
+        panel.contentView = NotchHoverTrackingView.wrap(host, frame: CGRect(origin: .zero, size: frame.size)) { [weak self] in
+            self?.store.handlePopoverHover($0)
+        }
         hoverPanel = panel
     }
 
@@ -324,6 +298,7 @@ public final class NotchWindowController {
                         _ = self.store.isHoverPopoverVisible
                         _ = self.store.activeReminder
                         _ = self.store.agentSnapshot
+                        _ = self.store.refreshingQuotaSources
                         _ = self.store.settings.agentMonitor
                         _ = self.store.isRecording
                     } onChange: {
@@ -356,7 +331,7 @@ public final class NotchWindowController {
                 let targetSize = panel.contentView?.fittingSize ?? CGSize(width: 320, height: 140)
                 let frame = geom.belowNotchFloatingFrame(
                     width: 320,
-                    height: max(56, min(320, targetSize.height))
+                    height: max(56, min(460, targetSize.height))
                 )
                 panel.setFrame(frame, display: true)
                 panel.orderFrontRegardless()
@@ -418,6 +393,10 @@ private struct HoverPopoverHostView: View {
             isRecording: store.isRecording,
             recordingSourceMode: store.recordingSourceMode,
             recordingElapsed: store.recordingElapsed,
+            refreshingSources: store.refreshingQuotaSources,
+            onRefreshQuota: { source in
+                Task { await store.refreshQuota(for: source) }
+            },
             onOpenWorkspace: onOpen
         )
     }

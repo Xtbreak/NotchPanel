@@ -73,6 +73,7 @@ public final class AppStore {
     public var completionFlashToken: UUID?
     public var lastCompletedAgent: AgentCompletionEvent?
     public var isRefreshingAgentStatus: Bool = false
+    public var refreshingQuotaSources: Set<AgentSource> = []
 
     public var quotaBarSlots: [AgentQuotaBarSlot] {
         agentSnapshot.resolvedQuotaBarSlots(using: settings.agentMonitor)
@@ -88,6 +89,8 @@ public final class AppStore {
     var streamTasks: [Task<Void, Never>] = []
     var recordingTimerTask: Task<Void, Never>?
     var hoverDelayTask: Task<Void, Never>?
+    var isRingHovered: Bool = false
+    var isPopoverHovered: Bool = false
     var noticeClearTask: Task<Void, Never>?
     var pendingDeletionCommitTask: Task<Void, Never>?
     var deadlineTimerTask: Task<Void, Never>?
@@ -104,7 +107,6 @@ public final class AppStore {
 
     public func bootstrap() async {
         settings = await services.settingsStore.load()
-        settings.agentMonitor.antigravityEnabled = false
         selectedTab = settings.defaultTab
         recordingSourceMode = settings.audio.defaultSourceMode
         isLaunchAtLoginEnabled = services.settingsStore.isLaunchAtLoginEnabled()
@@ -185,6 +187,8 @@ public final class AppStore {
             selectedTab = settings.defaultTab
         }
         isHoverPopoverVisible = false
+        isRingHovered = false
+        isPopoverHovered = false
         hoverDelayTask?.cancel()
         isWorkspaceExpanded = true
     }
@@ -192,23 +196,6 @@ public final class AppStore {
     public func collapseWorkspace() {
         flushPendingNoteSaves()
         isWorkspaceExpanded = false
-    }
-
-    public func handleNotchHover(_ hovering: Bool) {
-        hoverDelayTask?.cancel()
-        if !hovering || !settings.agentMonitor.hoverPopoverEnabled || isWorkspaceExpanded || activeReminder != nil {
-            isHoverPopoverVisible = false
-            return
-        }
-        hoverDelayTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled,
-                  let self,
-                  self.settings.agentMonitor.hoverPopoverEnabled,
-                  !self.isWorkspaceExpanded,
-                  self.activeReminder == nil else { return }
-            self.isHoverPopoverVisible = true
-        }
     }
 
     public func showNotice(_ message: String) {

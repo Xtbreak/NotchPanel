@@ -221,13 +221,8 @@ public struct WorkspaceRootView: View {
             .frame(width: centerNotchReserveWidth, height: headerHeight)
             .allowsHitTesting(false)
 
-            // 刘海右侧：紧贴刘海的 AI 额度胶囊 + 右侧录音态 / 设置 / 调试 / 收起
+            // 刘海右侧：录音态 / 调试 / 设置
             HStack(spacing: 7) {
-                if store.settings.agentMonitor.enabled && !store.quotaBarSlots.isEmpty {
-                    aiMicroCapsule
-                        .padding(.leading, 8)
-                }
-
                 Spacer(minLength: 4)
 
                 if store.isRecording {
@@ -301,65 +296,6 @@ public struct WorkspaceRootView: View {
                 }
             }
         }
-    }
-
-    private var aiMicroCapsule: some View {
-        let slots = store.quotaBarSlots
-        return HStack(spacing: 7) {
-            ForEach(Array(slots.enumerated()), id: \.element.id) { index, slot in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.10))
-                        .frame(width: 0.5, height: 9)
-                }
-
-                let remaining = slot.remainingPercent
-                let dotColor: Color = {
-                    if let remaining {
-                        return NotchTheme.quotaColor(remainingPercent: remaining)
-                    }
-                    return NotchTheme.textTertiary.opacity(0.6)
-                }()
-
-                HStack(spacing: 4.5) {
-                    Circle()
-                        .stroke(dotColor, lineWidth: 1.7)
-                        .frame(width: 7, height: 7)
-
-                    if slots.count > 1 {
-                        Text(slot.position.compactTag)
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(NotchTheme.textTertiary)
-                    }
-
-                    Text(slot.source.displayName)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textSecondary)
-                        .lineLimit(1)
-
-                    Text(remaining.map { "\(Int($0.rounded()))%" } ?? "—")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(remaining == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
-                }
-                .fixedSize(horizontal: true, vertical: false)
-                .help(quotaSlotTooltip(slot, isDual: slots.count > 1))
-            }
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .background(NotchTheme.surfaceGraphite.opacity(0.85), in: Capsule())
-        .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
-    }
-
-    private func quotaSlotTooltip(_ slot: AgentQuotaBarSlot, isDual: Bool) -> String {
-        let prefix = isDual ? "\(slot.position.shortLabel) · " : ""
-        if let remaining = slot.remainingPercent {
-            let label = slot.quotaLabel ?? "额度"
-            let tier = AgentQuotaTier.from(remainingPercent: remaining).displayLabel
-            return "\(prefix)\(slot.source.displayName) \(label)剩余 \(Int(remaining.rounded()))%（\(tier)）"
-        }
-        return "\(prefix)\(slot.source.displayName) \(slot.connectionState.displayLabel)"
     }
 
     @ViewBuilder

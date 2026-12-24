@@ -86,9 +86,6 @@ public struct NotchBarView: View {
         .onTapGesture {
             onTap()
         }
-        .onHover { hovering in
-            onHoverChange(hovering)
-        }
         .onAppear {
             if isRecording {
                 recordingDotOpacity = isRecordingPaused ? 0.45 : 0.92

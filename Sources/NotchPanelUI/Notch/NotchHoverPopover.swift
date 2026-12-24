@@ -10,6 +10,8 @@ public struct NotchHoverPopoverView: View {
     public let isRecording: Bool
     public let recordingSourceMode: AudioSourceMode
     public let recordingElapsed: TimeInterval
+    public let refreshingSources: Set<AgentSource>
+    public let onRefreshQuota: ((AgentSource) -> Void)?
     public let onOpenWorkspace: () -> Void
 
     public init(
@@ -19,6 +21,8 @@ public struct NotchHoverPopoverView: View {
         isRecording: Bool,
         recordingSourceMode: AudioSourceMode,
         recordingElapsed: TimeInterval,
+        refreshingSources: Set<AgentSource> = [],
+        onRefreshQuota: ((AgentSource) -> Void)? = nil,
         onOpenWorkspace: @escaping () -> Void
     ) {
         self.snapshot = snapshot
@@ -27,6 +31,8 @@ public struct NotchHoverPopoverView: View {
         self.isRecording = isRecording
         self.recordingSourceMode = recordingSourceMode
         self.recordingElapsed = recordingElapsed
+        self.refreshingSources = refreshingSources
+        self.onRefreshQuota = onRefreshQuota
         self.onOpenWorkspace = onOpenWorkspace
     }
 
@@ -105,11 +111,10 @@ public struct NotchHoverPopoverView: View {
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
         let ringTag: String? = barSlots.count > 1 ? slot?.position.shortLabel : nil
         let remainingPercent = status.latestQuotaPercent.map { max(0, min(100, 100 - $0)) }
-        let tier = remainingPercent.map { AgentQuotaTier.from(remainingPercent: $0) }
         let primaryColor = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
 
         VStack(alignment: .leading, spacing: 9) {
-            // 1. 头部：环标 + 来源名 + 档位 + 右侧实时状态（不重复百分比）
+            // 1. 头部：环标 + 来源名 + 右侧实时状态（不重复百分比）
             HStack(spacing: 6) {
                 if let slot {
                     ringSlotGlyph(slot: slot, color: primaryColor)
@@ -132,19 +137,34 @@ public struct NotchHoverPopoverView: View {
                         .background(Color.white.opacity(0.08), in: Capsule())
                 }
 
-                if let tier {
-                    let tierColor = NotchTheme.quotaTierColor(for: tier)
-                    Text(tier.displayLabel)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(tierColor)
-                        .padding(.horizontal, 5.5)
-                        .padding(.vertical, 1.5)
-                        .background(tierColor.opacity(0.14), in: Capsule())
-                }
-
                 Spacer(minLength: 4)
 
                 statusBadge(status: status, session: latestSession)
+
+                if let onRefreshQuota {
+                    let isRefreshing = refreshingSources.contains(status.source)
+                    Button {
+                        onRefreshQuota(status.source)
+                    } label: {
+                        Group {
+                            if isRefreshing {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .scaleEffect(0.62)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(NotchTheme.textSecondary)
+                            }
+                        }
+                        .frame(width: 20, height: 20)
+                        .background(Color.white.opacity(0.06), in: Circle())
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isRefreshing)
+                    .help("手动刷新 \(status.source.displayName) 额度")
+                }
             }
 
             // 2. 额度明细：5小时额度与周额度独立进度条 + 重置时间
@@ -236,8 +256,18 @@ public struct NotchHoverPopoverView: View {
         status: AgentSourceConnectionStatus,
         session: AgentSessionSnapshot?
     ) -> [QuotaRowData] {
+        if !status.quotaPools.isEmpty && status.source != .claude {
+            return status.quotaPools.map { pool in
+                QuotaRowData(
+                    id: pool.id,
+                    title: pool.label,
+                    remainingPercent: pool.remainingPercent,
+                    resetText: pool.resetsAt.map { Self.formatResetTime($0) }
+                )
+            }
+        }
         var rows: [QuotaRowData] = []
-        if let five = session?.fiveHourQuota {
+        if let five = status.fiveHourQuota ?? session?.fiveHourQuota {
             rows.append(QuotaRowData(
                 id: "5h",
                 title: "5 小时额度",
@@ -245,13 +275,23 @@ public struct NotchHoverPopoverView: View {
                 resetText: five.resetsAt.map { Self.formatResetTime($0) }
             ))
         }
-        if let weekly = session?.weeklyQuota {
+        if let weekly = status.weeklyQuota ?? session?.weeklyQuota {
             rows.append(QuotaRowData(
                 id: "weekly",
                 title: "周额度",
                 remainingPercent: weekly.remainingPercent,
                 resetText: weekly.resetsAt.map { Self.formatResetTime($0) }
             ))
+        }
+        if status.source == .claude && !status.quotaPools.isEmpty {
+            rows.append(contentsOf: status.quotaPools.map { pool in
+                QuotaRowData(
+                    id: pool.id,
+                    title: pool.label,
+                    remainingPercent: pool.remainingPercent,
+                    resetText: pool.resetsAt.map { Self.formatResetTime($0) }
+                )
+            })
         }
         if rows.isEmpty, let used = status.latestQuotaPercent {
             rows.append(QuotaRowData(
