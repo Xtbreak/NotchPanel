@@ -28,10 +28,6 @@ public struct RecordingSummarySheetView: View {
         _selectedID = ViewState(initialValue: initialSelected)
     }
 
-    private var dialogSurface: Color { Color(red: 0.094, green: 0.102, blue: 0.114) }
-    private var sectionSurface: Color { Color(red: 0.122, green: 0.131, blue: 0.145) }
-    private var inputSurface: Color { Color(red: 0.067, green: 0.072, blue: 0.082) }
-
     private var selectedIndex: Int {
         presets.firstIndex(where: { $0.id == selectedID }) ?? 0
     }
@@ -68,44 +64,31 @@ public struct RecordingSummarySheetView: View {
 
             footerBar
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, NotchSpace.md)
         .padding(.vertical, 14)
         .frame(width: 752)
         .fixedSize(horizontal: false, vertical: true)
-        .background(dialogSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.75)
-        )
-        .shadow(color: Color.black.opacity(0.58), radius: 22, x: 0, y: 12)
+        .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
         .preferredColorScheme(.dark)
     }
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: NotchSpace.xs) {
             Text("总结录音到笔记")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(NotchTheme.textPrimary)
+                .font(NotchType.headline)
+                .foregroundStyle(NotchPalette.textPrimary)
             Text(recording.title)
-                .font(.system(size: 11))
-                .foregroundStyle(NotchTheme.textTertiary)
+                .font(NotchType.caption)
+                .foregroundStyle(NotchPalette.textTertiary)
                 .lineLimit(1)
             Spacer()
-            Button {
+            NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)") {
                 if !isGenerating {
                     persistPresets()
                     onClose()
                 }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textSecondary)
-                    .frame(width: 24, height: 24)
-                    .background(Color.white.opacity(0.06), in: Circle())
             }
-            .buttonStyle(.plain)
             .disabled(isGenerating)
-            .help("关闭 (Esc)")
         }
     }
 
@@ -113,19 +96,19 @@ public struct RecordingSummarySheetView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("总结样式")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textPrimary)
+                    .font(NotchType.calloutSemibold)
+                    .foregroundStyle(NotchPalette.textPrimary)
                 Spacer()
                 Button {
                     addCustomPreset()
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "plus")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                         Text("新建")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(NotchType.captionMedium)
                     }
-                    .foregroundStyle(NotchTheme.quotaNormal)
+                    .foregroundStyle(NotchPalette.accent)
                 }
                 .buttonStyle(.plain)
                 .disabled(isGenerating)
@@ -141,48 +124,37 @@ public struct RecordingSummarySheetView: View {
         }
         .padding(10)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .background(sectionSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.055), lineWidth: 0.6)
-        )
+        .obsidianCard(cornerRadius: NotchRadius.m)
     }
 
     private func presetRow(_ preset: SummaryPromptPreset) -> some View {
         let selected = preset.id == selectedID
         let hovered = hoveredPresetID == preset.id
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         return HStack(spacing: 6) {
+            Capsule(style: .continuous)
+                .fill(selected ? NotchPalette.accent : Color.clear)
+                .frame(width: 2, height: 16)
+
             Text(preset.name.isEmpty ? "未命名样式" : preset.name)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                .font(selected ? NotchType.calloutSemibold : NotchType.callout)
+                .foregroundStyle(selected ? NotchPalette.textPrimary : NotchPalette.textSecondary)
                 .lineLimit(1)
             Spacer(minLength: 2)
             if !preset.isBuiltIn && presets.count > 1 && hovered && !isGenerating {
-                Button {
+                NotchIconButton(systemName: "trash", tint: NotchPalette.danger, size: 22, helpText: "删除样式") {
                     deletePreset(id: preset.id)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.criticalCoral.opacity(0.85))
-                        .frame(width: 18, height: 18)
                 }
-                .buttonStyle(.plain)
-                .help("删除样式")
             }
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 7.5)
+        .padding(.leading, NotchSpace.xxs)
+        .padding(.trailing, NotchSpace.xs)
+        .frame(height: 30)
         .background(
-            selected ? NotchTheme.surfaceSelected : (hovered ? Color.white.opacity(0.04) : Color.clear),
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+            selected ? NotchPalette.surface2 : (hovered ? NotchPalette.hoverOverlay : Color.clear),
+            in: shape
         )
-        .overlay {
-            if selected {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.6)
-            }
-        }
-        .contentShape(Rectangle())
+        .contentShape(shape)
         .onHover { hoveredPresetID = $0 ? preset.id : (hoveredPresetID == preset.id ? nil : hoveredPresetID) }
         .onTapGesture {
             guard !isGenerating else { return }
@@ -195,10 +167,10 @@ public struct RecordingSummarySheetView: View {
     private var presetEditorPane: some View {
         let idx = selectedIndex
         return VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 3.5) {
+            VStack(alignment: .leading, spacing: NotchSpace.xxs) {
                 Text("样式名称")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.textSecondary)
                 ObsidianAPITextField(
                     placeholder: "例如：周会纪要",
                     text: Binding(
@@ -209,19 +181,19 @@ public struct RecordingSummarySheetView: View {
                 )
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: NotchSpace.xxs) {
+                HStack(spacing: NotchSpace.xs) {
                     Text("提示词")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.textSecondary)
                     Spacer()
                     if isBuiltInModified {
                         Button("恢复默认") {
                             restoreSelectedBuiltIn()
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(NotchTheme.warningAmber)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.warning)
                         .disabled(isGenerating)
                     }
                     Button("保存样式") {
@@ -229,8 +201,8 @@ public struct RecordingSummarySheetView: View {
                         statusMessage = (false, "已保存样式「\(selectedPreset.name.isEmpty ? "未命名样式" : selectedPreset.name)」")
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(NotchTheme.quotaNormal)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.accent)
                     .disabled(isGenerating)
                 }
 
@@ -242,19 +214,15 @@ public struct RecordingSummarySheetView: View {
                     disabled: isGenerating
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(inputSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(NotchPalette.inset, in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.7)
+                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                        .strokeBorder(NotchPalette.borderHairline, lineWidth: 0.75)
                 )
             }
         }
-        .padding(11)
-        .background(sectionSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.055), lineWidth: 0.6)
-        )
+        .padding(NotchSpace.sm)
+        .obsidianCard(cornerRadius: NotchRadius.m)
     }
 
     private var footerBar: some View {
@@ -264,26 +232,26 @@ public struct RecordingSummarySheetView: View {
                     ProgressView()
                         .controlSize(.mini)
                     Text("正在按「\(selectedPreset.name)」总结并生成笔记...")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(NotchTheme.quotaNormal)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.accent)
                         .lineLimit(1)
                 } else if let status = statusMessage {
                     Image(systemName: status.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(status.isError ? NotchTheme.criticalCoral : NotchTheme.contextNormal)
+                        .font(.system(size: 11))
+                        .foregroundStyle(status.isError ? NotchPalette.danger : NotchPalette.success)
                     Text(status.text)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(status.isError ? NotchTheme.criticalCoral : NotchTheme.contextNormal)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(status.isError ? NotchPalette.danger : NotchPalette.success)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(status.text)
                 } else {
                     Image(systemName: "sparkles")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.contextNormal.opacity(0.88))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchPalette.success)
                     Text("模型：\(store.settings.naming.model)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textSecondary)
                         .lineLimit(1)
                 }
             }

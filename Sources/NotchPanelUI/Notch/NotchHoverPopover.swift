@@ -1,8 +1,8 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 鼠标悬停刘海时在下方轻弹的近黑石墨状态气泡：
-/// 单一信息源无重复呈现：环标与来源、5小时/周额度独立进度条及重置时间、当前项目与模型。
+/// 鼠标触碰刘海额度环时弹出的墨岩状态气泡：
+/// 无重复汇总行；单来源清爽平铺，多来源独立无阴影分层卡；各额度池独立细进度条与重置时间一目了然。
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
     public let barSlots: [AgentQuotaBarSlot]
@@ -13,6 +13,9 @@ public struct NotchHoverPopoverView: View {
     public let refreshingSources: Set<AgentSource>
     public let onRefreshQuota: ((AgentSource) -> Void)?
     public let onOpenWorkspace: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         snapshot: AgentMonitorSnapshot,
@@ -37,58 +40,74 @@ public struct NotchHoverPopoverView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let statuses = displayedStatuses
+        let isSingleFlat = statuses.count == 1 && !isRecording
+
+        VStack(alignment: .leading, spacing: NotchSpace.xs) {
             if isRecording {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(NotchTheme.recordingAmber)
-                        .frame(width: 6, height: 6)
-                    Text("录音中 · \(recordingSourceMode.shortBadge)")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(NotchTheme.recordingAmber)
-                    Spacer()
-                    Text(NotchFormatters.clockDuration(recordingElapsed))
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(NotchTheme.textSecondary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(NotchTheme.recordingAmber.opacity(0.11), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                recordingBanner
             }
 
             if !isAIMonitorEnabled {
                 Text("AI 监控已关闭")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                    .font(NotchType.callout)
+                    .foregroundStyle(NotchPalette.textSecondary)
+                    .padding(NotchSpace.xxs)
             } else if barSlots.isEmpty {
                 Text("未选择额度监控来源")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                    .font(NotchType.callout)
+                    .foregroundStyle(NotchPalette.textSecondary)
+                    .padding(NotchSpace.xxs)
             } else {
-                VStack(spacing: 7) {
-                    ForEach(displayedStatuses) { status in
-                        sourceDetailCard(status)
+                VStack(spacing: NotchSpace.xs) {
+                    ForEach(statuses) { status in
+                        sourceDetailCard(status, embedded: isSingleFlat)
                     }
                 }
             }
         }
-        .padding(10)
-        .frame(width: 320)
+        .padding(NotchSpace.sm)
+        .frame(width: 324)
         .background {
             ZStack {
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchTheme.popoverGraphite.opacity(0.95)
+                if !reduceTransparency {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                }
+                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
+                .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
         }
         .onTapGesture {
             onOpenWorkspace()
         }
+        .preferredColorScheme(.dark)
+    }
+
+    private var recordingBanner: some View {
+        HStack(spacing: NotchSpace.xs) {
+            Circle()
+                .fill(NotchPalette.recording)
+                .frame(width: 6, height: 6)
+            Text("录音中 · \(recordingSourceMode.shortBadge)")
+                .font(NotchType.calloutSemibold)
+                .foregroundStyle(NotchPalette.textPrimary)
+            Spacer()
+            Text(NotchFormatters.clockDuration(recordingElapsed))
+                .font(NotchType.captionMono)
+                .monospacedDigit()
+                .foregroundStyle(NotchPalette.recording)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(NotchPalette.recording.opacity(0.14), in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                .strokeBorder(NotchPalette.recording.opacity(0.28), lineWidth: 0.75)
+        )
     }
 
     private var displayedStatuses: [AgentSourceConnectionStatus] {
@@ -106,15 +125,15 @@ public struct NotchHoverPopoverView: View {
     }
 
     @ViewBuilder
-    private func sourceDetailCard(_ status: AgentSourceConnectionStatus) -> some View {
+    private func sourceDetailCard(_ status: AgentSourceConnectionStatus, embedded: Bool) -> some View {
         let slot = barSlots.first(where: { $0.source == status.source })
         let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
         let ringTag: String? = barSlots.count > 1 ? slot?.position.shortLabel : nil
         let remainingPercent = status.latestQuotaPercent.map { max(0, min(100, 100 - $0)) }
-        let primaryColor = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
+        let primaryColor = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchPalette.textTertiary
 
-        VStack(alignment: .leading, spacing: 9) {
-            // 1. 头部：环标 + 来源名 + 右侧实时状态（不重复百分比）
+        let content = VStack(alignment: .leading, spacing: 10) {
+            // 1. 头部：环标 + 来源名 + 可选环位 + 状态指示 + 手动刷新
             HStack(spacing: 6) {
                 if let slot {
                     ringSlotGlyph(slot: slot, color: primaryColor)
@@ -125,123 +144,107 @@ public struct NotchHoverPopoverView: View {
                 }
 
                 Text(status.source.displayName)
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textPrimary)
+                    .font(NotchType.headline)
+                    .foregroundStyle(NotchPalette.textPrimary)
 
                 if let ringTag {
                     Text(ringTag)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Color.white.opacity(0.08), in: Capsule())
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.textSecondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(NotchPalette.hoverOverlay, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: NotchSpace.xxs)
 
                 statusBadge(status: status, session: latestSession)
 
                 if let onRefreshQuota {
                     let isRefreshing = refreshingSources.contains(status.source)
-                    Button {
+                    NotchIconButton(
+                        systemName: "arrow.clockwise",
+                        isLoading: isRefreshing,
+                        size: 24,
+                        helpText: "手动刷新 \(status.source.displayName) 额度"
+                    ) {
                         onRefreshQuota(status.source)
-                    } label: {
-                        Group {
-                            if isRefreshing {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .scaleEffect(0.62)
-                            } else {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(NotchTheme.textSecondary)
-                            }
-                        }
-                        .frame(width: 20, height: 20)
-                        .background(Color.white.opacity(0.06), in: Circle())
-                        .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isRefreshing)
-                    .help("手动刷新 \(status.source.displayName) 额度")
                 }
             }
 
-            // 2. 额度明细：5小时额度与周额度独立进度条 + 重置时间
+            // 2. 额度池明细：不与头部重复
             let quotaRows = resolvedQuotaRows(status: status, session: latestSession)
             if !quotaRows.isEmpty {
-                VStack(spacing: 7) {
+                VStack(spacing: NotchSpace.xs) {
                     ForEach(quotaRows) { row in
                         quotaProgressRow(row)
                     }
                 }
             } else {
                 Text(status.summary)
-                    .font(.system(size: 11))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                    .font(NotchType.calloutRegular)
+                    .foregroundStyle(NotchPalette.textSecondary)
             }
 
             // 3. 当前会话上下文：项目名 + 模型名
             if let session = latestSession,
                (!session.projectName.isEmpty || !session.modelName.isEmpty) {
                 Rectangle()
-                    .fill(NotchTheme.subtleBorder)
+                    .fill(NotchPalette.separatorColor(for: contrast))
                     .frame(height: 0.5)
 
-                HStack(spacing: 8) {
+                HStack(spacing: NotchSpace.xs) {
                     if !session.projectName.isEmpty {
-                        HStack(spacing: 4) {
+                        HStack(spacing: NotchSpace.xxs) {
                             Image(systemName: "folder")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(NotchTheme.textTertiary)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(NotchPalette.textTertiary)
                             Text(session.projectName)
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(NotchTheme.textSecondary)
+                                .font(NotchType.captionMedium)
+                                .foregroundStyle(NotchPalette.textSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
                     }
 
-                    Spacer(minLength: 6)
+                    Spacer(minLength: NotchSpace.xxs)
 
                     if !session.modelName.isEmpty {
                         Text(session.modelName)
-                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                            .foregroundStyle(NotchTheme.textTertiary)
+                            .font(NotchType.captionMono)
+                            .foregroundStyle(NotchPalette.textTertiary)
                             .lineLimit(1)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                            .background(NotchPalette.hoverOverlay, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
                     }
                 }
             }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9.5)
-        .obsidianCard(cornerRadius: 10)
+
+        if embedded {
+            content.padding(NotchSpace.xxs)
+        } else {
+            content
+                .padding(.horizontal, NotchSpace.sm)
+                .padding(.vertical, 10)
+                .obsidianCard(cornerRadius: NotchRadius.m)
+        }
     }
 
     @ViewBuilder
     private func statusBadge(status: AgentSourceConnectionStatus, session: AgentSessionSnapshot?) -> some View {
         if status.state == .connected, let session {
             let isRunning = session.state == .running
-            HStack(spacing: 4.5) {
-                Circle()
-                    .fill(isRunning ? NotchTheme.contextNormal : NotchTheme.textTertiary.opacity(0.65))
-                    .frame(width: 5, height: 5)
-                Text(isRunning ? "运行中" : Self.relativeUpdateLabel(session.state, updatedAt: session.updatedAt))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(isRunning ? NotchTheme.contextNormal : NotchTheme.textTertiary)
-            }
+            NotchStatusBadge(
+                label: isRunning ? "运行中" : Self.relativeUpdateLabel(session.state, updatedAt: session.updatedAt),
+                color: isRunning ? NotchPalette.success : NotchPalette.textTertiary,
+                textColor: isRunning ? NotchPalette.success : NotchPalette.textTertiary
+            )
         } else {
-            HStack(spacing: 4.5) {
-                Circle()
-                    .fill(NotchTheme.connectionColor(for: status.state))
-                    .frame(width: 5, height: 5)
-                Text(status.state.displayLabel)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(NotchTheme.connectionColor(for: status.state))
-            }
+            let color = NotchTheme.connectionColor(for: status.state)
+            NotchStatusBadge(label: status.state.displayLabel, color: color)
         }
     }
 
@@ -307,23 +310,23 @@ public struct NotchHoverPopoverView: View {
     private func quotaProgressRow(_ row: QuotaRowData) -> some View {
         let color = NotchTheme.quotaColor(remainingPercent: row.remainingPercent)
         let ratio = max(0, min(1, row.remainingPercent / 100.0))
-        return VStack(alignment: .leading, spacing: 4.5) {
+        return VStack(alignment: .leading, spacing: NotchSpace.xxs) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(row.title)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.textSecondary)
 
                 if let resetText = row.resetText {
                     Text(resetText)
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textTertiary)
                         .lineLimit(1)
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: NotchSpace.xxs)
 
                 Text("\(Int(row.remainingPercent.rounded()))%")
-                    .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                    .font(NotchType.calloutMono)
                     .monospacedDigit()
                     .foregroundStyle(color)
             }
@@ -331,15 +334,15 @@ public struct NotchHoverPopoverView: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule(style: .continuous)
-                        .fill(Color.white.opacity(0.08))
+                        .fill(NotchPalette.borderHairline)
                     if ratio > 0 {
                         Capsule(style: .continuous)
                             .fill(color)
-                            .frame(width: max(5, geo.size.width * CGFloat(ratio)))
+                            .frame(width: max(4, geo.size.width * CGFloat(ratio)))
                     }
                 }
             }
-            .frame(height: 4.5)
+            .frame(height: 4)
         }
     }
 
@@ -352,26 +355,26 @@ public struct NotchHoverPopoverView: View {
                 return CGFloat(max(0.08, min(1.0, remaining / 100.0)))
             }()
             ZStack {
-                Circle().stroke(Color.white.opacity(0.20), lineWidth: 1.9)
+                Circle().stroke(NotchPalette.borderStrong, lineWidth: 2.0)
                 if progress > 0 {
                     Circle()
                         .trim(from: 1 - progress, to: 1)
-                        .stroke(color, style: StrokeStyle(lineWidth: 1.9, lineCap: .round))
+                        .stroke(color, style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
             }
-            .frame(width: 12, height: 12)
+            .frame(width: 13, height: 13)
         } else {
             let isOuter = slot.position == .left
             ZStack {
                 Circle()
-                    .stroke(isOuter ? color : Color.white.opacity(0.18), lineWidth: isOuter ? 1.8 : 1.1)
-                    .frame(width: 12, height: 12)
+                    .stroke(isOuter ? color : NotchPalette.borderStrong, lineWidth: isOuter ? 1.8 : 1.1)
+                    .frame(width: 13, height: 13)
                 Circle()
-                    .stroke(isOuter ? Color.white.opacity(0.18) : color, lineWidth: isOuter ? 1.1 : 1.8)
-                    .frame(width: 7, height: 7)
+                    .stroke(isOuter ? NotchPalette.borderStrong : color, lineWidth: isOuter ? 1.1 : 1.8)
+                    .frame(width: 7.5, height: 7.5)
             }
-            .frame(width: 13, height: 13)
+            .frame(width: 14, height: 14)
         }
     }
 

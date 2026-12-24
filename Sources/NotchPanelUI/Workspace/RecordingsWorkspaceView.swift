@@ -4,11 +4,11 @@ import NotchPanelCore
 import SwiftUI
 
 /// 录音室级精简布局：
-/// - 音源切换移入设置页，页面以录音状态、精密计时与主录音控制为视觉焦点
-/// - 去除厚重堆叠灰块，直接以 #111214 近黑石墨为底，靠清晰层级、留白与 0.5pt 细线区分控制区、列表与详情
+/// - 左侧控制台与历史列表以 0.5pt 细线分隔，选中行采用 surface2 与 2pt Signal Blue 指示条
 public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var loadedRecordingID: UUID?
     @ViewState private var isPlayingAudio = false
@@ -26,9 +26,9 @@ public struct RecordingsWorkspaceView: View {
     public var body: some View {
         HStack(spacing: 0) {
             leftColumn
-                .frame(width: 260)
+                .frame(width: 264)
             Rectangle()
-                .fill(NotchTheme.subtleBorder)
+                .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(width: 0.5)
             RecordingDetailStageView(
                 store: store,
@@ -51,15 +51,13 @@ public struct RecordingsWorkspaceView: View {
         }
     }
 
-    // MARK: - 左侧：双态声波录音控制舱 + 极简历史列表
     private var leftColumn: some View {
         VStack(spacing: 0) {
             RecorderControlDeckView(store: store)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(NotchSpace.sm)
 
             Rectangle()
-                .fill(NotchTheme.subtleBorder)
+                .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(height: 0.5)
 
             recordingsList
@@ -67,28 +65,44 @@ public struct RecordingsWorkspaceView: View {
     }
 
     private var recordingsList: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 3) {
-                if store.recordings.isEmpty {
-                    Text("暂无录音")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
-                        .padding(16)
-                } else {
-                    ForEach(store.recordings) { item in
-                        RecordingRowView(
-                            item: item,
-                            isSelected: store.selectedRecordingID == item.id && !store.isRecording,
-                            onSelect: { store.selectedRecordingID = item.id },
-                            onDelete: {
-                                if loadedRecordingID == item.id { stopPlayback() }
-                                store.deleteRecording(id: item.id)
-                            }
-                        )
+        ZStack(alignment: .bottom) {
+            if store.recordings.isEmpty {
+                NotchEmptyStateView(
+                    symbolName: "waveform",
+                    message: "还没有录音",
+                    actionTitle: "开始录音",
+                    action: {
+                        Task { await store.startRecording() }
                     }
+                )
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: NotchSpace.xxs) {
+                        ForEach(store.recordings) { item in
+                            RecordingRowView(
+                                item: item,
+                                isSelected: store.selectedRecordingID == item.id && !store.isRecording,
+                                onSelect: { store.selectedRecordingID = item.id },
+                                onDelete: {
+                                    if loadedRecordingID == item.id { stopPlayback() }
+                                    store.deleteRecording(id: item.id)
+                                }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, NotchSpace.xs)
+                    .padding(.top, NotchSpace.xs)
+                    .padding(.bottom, NotchSpace.lg)
                 }
+
+                LinearGradient(
+                    colors: [NotchPalette.canvas.opacity(0.0), NotchPalette.canvas.opacity(0.92)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: NotchSpace.lg)
+                .allowsHitTesting(false)
             }
-            .padding(8)
         }
     }
 
@@ -198,60 +212,67 @@ private struct RecordingRowView: View {
     let onSelect: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 8) {
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        HStack(spacing: NotchSpace.xs) {
+            Capsule(style: .continuous)
+                .fill(isSelected ? NotchPalette.accent : Color.clear)
+                .frame(width: 2, height: 22)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textPrimary.opacity(0.84))
+                    .font(isSelected ? NotchType.bodySemibold : NotchType.body)
+                    .foregroundStyle(isSelected ? NotchPalette.textPrimary : NotchPalette.textPrimary.opacity(0.86))
                     .lineLimit(1)
 
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     Text(NotchFormatters.shortRelativeDate(item.createdAt))
-                        .font(.system(size: 10))
+                        .font(NotchType.caption)
                         .monospacedDigit()
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .foregroundStyle(NotchPalette.textTertiary)
                     Text("·")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textTertiary)
                     Text(NotchFormatters.clockDuration(item.durationSeconds))
-                        .font(.system(size: 10))
+                        .font(NotchType.captionMono)
                         .monospacedDigit()
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .foregroundStyle(NotchPalette.textSecondary)
                     if item.processingStatus != .ready {
                         Text(item.processingStatus.displayLabel)
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(NotchTheme.warningAmber)
+                            .font(NotchType.captionMedium)
+                            .foregroundStyle(NotchPalette.warning)
                     }
                 }
             }
-            Spacer()
+
+            Spacer(minLength: NotchSpace.xxs)
+
             if isHovering {
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.criticalCoral.opacity(0.85))
-                }
-                .buttonStyle(.plain)
+                NotchIconButton(
+                    systemName: "trash",
+                    tint: NotchPalette.danger,
+                    size: 24,
+                    helpText: "删除录音",
+                    action: onDelete
+                )
+                .transition(.opacity)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.leading, NotchSpace.xxs)
+        .padding(.trailing, NotchSpace.xs)
+        .padding(.vertical, NotchSpace.xs)
         .background(
             isSelected
-                ? NotchTheme.surfaceGraphite
-                : (isHovering ? Color.white.opacity(0.035) : Color.clear),
-            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                ? NotchPalette.surface2
+                : (isHovering ? NotchPalette.hoverOverlay : Color.clear),
+            in: shape
         )
-        .overlay {
-            if isSelected {
-                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.65)
-            }
-        }
-        .contentShape(Rectangle())
+        .contentShape(shape)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
         .onTapGesture { onSelect() }
         .onHover { isHovering = $0 }
     }

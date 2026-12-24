@@ -25,19 +25,11 @@ public struct APIConfigSheetView: View {
         _namingConfig = ViewState(initialValue: store.settings.naming)
     }
 
-    private var dialogSurface: Color {
-        Color(red: 0.094, green: 0.102, blue: 0.114)
-    }
-
-    private var sectionSurface: Color {
-        Color(red: 0.122, green: 0.131, blue: 0.145)
-    }
-
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: NotchSpace.sm) {
             headerBar
 
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: NotchSpace.sm) {
                 asrSection
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 namingSection
@@ -45,42 +37,25 @@ public struct APIConfigSheetView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
 
-            Rectangle()
-                .fill(NotchTheme.subtleBorder)
-                .frame(height: 0.5)
+            SettingsRowDivider()
 
             footerBar
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, NotchSpace.md)
         .padding(.vertical, 14)
         .frame(width: 748)
         .fixedSize(horizontal: false, vertical: true)
-        .background(dialogSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.75)
-        )
-        .shadow(color: Color.black.opacity(0.58), radius: 22, x: 0, y: 12)
+        .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
         .preferredColorScheme(.dark)
     }
 
     private var headerBar: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: NotchSpace.xs) {
             Text("语音转写与智能命名 API")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(NotchTheme.textPrimary)
+                .font(NotchType.headline)
+                .foregroundStyle(NotchPalette.textPrimary)
             Spacer()
-            Button {
-                onClose()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(NotchTheme.textSecondary)
-                    .frame(width: 24, height: 24)
-                    .background(Color.white.opacity(0.06), in: Circle())
-            }
-            .buttonStyle(.plain)
-            .help("关闭 (Esc)")
+            NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)", action: onClose)
         }
     }
 
@@ -141,12 +116,8 @@ public struct APIConfigSheetView: View {
             .opacity(asrConfig.enabled ? 1.0 : 0.48)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(12)
-        .background(sectionSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.055), lineWidth: 0.6)
-        )
+        .padding(NotchSpace.sm)
+        .obsidianCard(cornerRadius: NotchRadius.m)
     }
 
     private var namingSection: some View {
@@ -198,12 +169,8 @@ public struct APIConfigSheetView: View {
             .opacity(namingConfig.enabled ? 1.0 : 0.48)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(12)
-        .background(sectionSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.055), lineWidth: 0.6)
-        )
+        .padding(NotchSpace.sm)
+        .obsidianCard(cornerRadius: NotchRadius.m)
     }
 
     private var footerBar: some View {
@@ -211,21 +178,21 @@ public struct APIConfigSheetView: View {
             HStack(spacing: 5) {
                 if let feedback = latestFeedback {
                     Image(systemName: feedback.result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(feedback.result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral)
+                        .font(.system(size: 11))
+                        .foregroundStyle(feedback.result.ok ? NotchPalette.success : NotchPalette.danger)
                     Text("\(feedback.prefix)：\(feedback.result.message)")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(feedback.result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(feedback.result.ok ? NotchPalette.success : NotchPalette.danger)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help("\(feedback.prefix)：\(feedback.result.message)")
                 } else {
                     Image(systemName: "key.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NotchTheme.contextNormal.opacity(0.88))
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchPalette.success)
                     Text("密钥存于系统 Keychain")
-                        .font(.system(size: 11))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textSecondary)
                         .lineLimit(1)
                 }
             }
@@ -254,22 +221,17 @@ public struct APIConfigSheetView: View {
     }
 
     private func sectionHeader(title: String, isOn: Binding<Bool>) -> some View {
-        HStack(alignment: .center, spacing: 6) {
+        HStack(alignment: .center, spacing: NotchSpace.xs) {
             Text(title)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(NotchTheme.textPrimary)
+                .font(NotchType.bodySemibold)
+                .foregroundStyle(NotchPalette.textPrimary)
 
-            Spacer(minLength: 4)
+            Spacer(minLength: NotchSpace.xxs)
 
-            Text(isOn.wrappedValue ? "已开启" : "未开启")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(isOn.wrappedValue ? NotchTheme.contextNormal : NotchTheme.textTertiary)
-                .padding(.horizontal, 6.5)
-                .padding(.vertical, 2)
-                .background(
-                    (isOn.wrappedValue ? NotchTheme.contextNormal.opacity(0.14) : Color.white.opacity(0.04)),
-                    in: Capsule()
-                )
+            NotchStatusBadge(
+                label: isOn.wrappedValue ? "已开启" : "未开启",
+                color: isOn.wrappedValue ? NotchPalette.success : NotchPalette.textTertiary
+            )
 
             Toggle("", isOn: isOn)
                 .notchSwitchStyle()
@@ -285,32 +247,32 @@ public struct APIConfigSheetView: View {
         onOpenLink: (() -> Void)? = nil,
         @ViewBuilder field: () -> Field
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: NotchSpace.xxs) {
+            HStack(spacing: 6) {
                 Text(label)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.textSecondary)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.textSecondary)
                 if isOptional {
                     Text("可选")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textTertiary)
                 }
                 if let badge {
                     Text(badge)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.contextNormal)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.success)
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: NotchSpace.xxs)
                 if let linkTitle, let onOpenLink {
                     Button(linkTitle, action: onOpenLink)
                         .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(NotchTheme.quotaNormal)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.accent)
                         .lineLimit(1)
                 } else if let hint {
                     Text(hint)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textTertiary)
                         .lineLimit(1)
                 }
             }
@@ -371,15 +333,15 @@ public struct APIConfigSheetView: View {
         }()
         return Button(action: action) {
             Text(label)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(NotchType.callout)
                 .foregroundStyle(tint)
-                .frame(width: 72, height: 30)
+                .frame(width: 72, height: NotchTheme.controlHeight)
                 .background(
-                    Color.white.opacity(disabled ? 0.04 : 0.08),
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    disabled ? NotchPalette.surface1.opacity(0.5) : NotchPalette.surface2,
+                    in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                         .strokeBorder(borderColor, lineWidth: 0.75)
                 )
         }

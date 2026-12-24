@@ -165,6 +165,7 @@ public final class WorkspacePanelController {
             shadowBottomPadding: Self.shadowBottomPadding
         )
         let host = NSHostingView(rootView: root)
+        host.wantsLayer = true
         host.frame = animContainer.bounds
         host.autoresizingMask = [.width, .height]
 
@@ -233,35 +234,38 @@ public final class WorkspacePanelController {
         panel.setFrame(windowFrame, display: true)
         animContainer.syncTopCenterAnchor()
         animContainer.layer?.removeAllAnimations()
+        hostingView?.layer?.removeAllAnimations()
 
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            animContainer.layer?.transform = CATransform3DIdentity
-            CATransaction.commit()
-            panel.alphaValue = 1
-            panel.allowsKeyWindow = true
-            panel.makeKeyAndOrderFront(nil)
-            installDismissMonitors()
-            return
-        }
-
-        // 先设置模型终态为 identity，再叠加从顶部向下延展的弹簧形变与整窗淡入
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         animContainer.layer?.transform = CATransform3DIdentity
+        hostingView?.layer?.opacity = 1
         CATransaction.commit()
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion {
+            panel.alphaValue = 0
+            panel.allowsKeyWindow = true
+            panel.makeKeyAndOrderFront(nil)
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = NotchMotion.fastDuration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1
+            }
+            installDismissMonitors()
+            return
+        }
 
         panel.alphaValue = 0
         panel.allowsKeyWindow = true
         panel.makeKeyAndOrderFront(nil)
 
+        // Slow 档顶部锚定弹簧展开
         let spring = CASpringAnimation(keyPath: "transform")
-        spring.fromValue = CATransform3DMakeScale(0.975, 0.90, 1.0)
+        spring.fromValue = CATransform3DMakeScale(0.98, 0.92, 1.0)
         spring.toValue = CATransform3DIdentity
-        spring.mass = 0.9
-        spring.stiffness = 380
+        spring.mass = 1.0
+        spring.stiffness = 310
         spring.damping = 30
         spring.initialVelocity = 0
         spring.duration = spring.settlingDuration
@@ -290,36 +294,63 @@ public final class WorkspacePanelController {
         let suppressAnimation = store.suppressNextCollapseAnimation
         store.suppressNextCollapseAnimation = false
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion || suppressAnimation {
+        if suppressAnimation {
             animContainer.layer?.removeAllAnimations()
+            hostingView?.layer?.removeAllAnimations()
             panel.orderOut(nil)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             animContainer.layer?.transform = CATransform3DIdentity
+            hostingView?.layer?.opacity = 1
             CATransaction.commit()
             return
         }
 
+        if reduceMotion {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = NotchMotion.fastDuration
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 0
+            } completionHandler: { [weak self, weak panel] in
+                Task { @MainActor in
+                    guard let self, self.animationGeneration == currentGen, !self.store.isWorkspaceExpanded else { return }
+                    panel?.orderOut(nil)
+                }
+            }
+            return
+        }
+
+        // 收起两段协同：内容层先在 80ms 内淡出，随后主容器在 150ms 内平滑微收，消除背景与内容不同步感
+        if let contentLayer = hostingView?.layer {
+            let contentFade = CABasicAnimation(keyPath: "opacity")
+            contentFade.fromValue = contentLayer.presentation()?.opacity ?? 1
+            contentFade.toValue = 0
+            contentFade.duration = 0.08
+            contentFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            contentFade.fillMode = .forwards
+            contentFade.isRemovedOnCompletion = false
+            contentLayer.add(contentFade, forKey: "notchContentFadeOut")
+        }
+
         animContainer.syncTopCenterAnchor()
         let currentTransform = animContainer.layer?.presentation()?.transform ?? CATransform3DIdentity
-        let targetTransform = CATransform3DMakeScale(0.975, 0.91, 1.0)
+        let targetTransform = CATransform3DMakeScale(0.98, 0.92, 1.0)
 
         let shrink = CABasicAnimation(keyPath: "transform")
         shrink.fromValue = currentTransform
         shrink.toValue = targetTransform
-        shrink.duration = 0.14
+        shrink.duration = 0.15
         shrink.timingFunction = CAMediaTimingFunction(name: .easeIn)
         shrink.fillMode = .forwards
         shrink.isRemovedOnCompletion = false
         animContainer.layer?.removeAnimation(forKey: "notchPanelExpand")
         animContainer.layer?.add(shrink, forKey: "notchPanelCollapse")
 
-        // WindowServer 整窗透明度与根图层缩放严格同步，背景与卡片零错位
         NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
+            ctx.duration = 0.15
             ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0
-        } completionHandler: { [weak self, weak panel, weak animContainer] in
+        } completionHandler: { [weak self, weak panel, weak animContainer, weak host = hostingView] in
             Task { @MainActor in
                 guard let self, self.animationGeneration == currentGen, !self.store.isWorkspaceExpanded else { return }
                 panel?.orderOut(nil)
@@ -327,6 +358,8 @@ public final class WorkspacePanelController {
                 CATransaction.setDisableActions(true)
                 animContainer?.layer?.removeAllAnimations()
                 animContainer?.layer?.transform = CATransform3DIdentity
+                host?.layer?.removeAllAnimations()
+                host?.layer?.opacity = 1
                 CATransaction.commit()
             }
         }

@@ -6,19 +6,20 @@ import NotchPanelCore
 /// - 区分全文刷新与选区增量刷新，并根据当前合法插入点独立计算 `typingAttributes`
 @MainActor
 enum LiveMarkdownStyler {
-    private static let bodyFont = NSFont.systemFont(ofSize: 13.2, weight: .regular)
-    private static let codeFont = NSFont.monospacedSystemFont(ofSize: 12.2, weight: .regular)
-    private static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 12.5, weight: .medium)
+    private static let bodyFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+    private static let emptyLineFont = NSFont.systemFont(ofSize: 7.5, weight: .regular)
+    private static let codeFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+    private static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium)
 
-    private static let textPrimary = NSColor(calibratedRed: 0.94, green: 0.95, blue: 0.97, alpha: 1.0)
-    private static let textSecondary = NSColor(calibratedRed: 0.65, green: 0.68, blue: 0.73, alpha: 1.0)
-    private static let textMuted = NSColor(calibratedRed: 0.45, green: 0.48, blue: 0.54, alpha: 1.0)
+    private static let textPrimary = NSColor(calibratedRed: 0.929, green: 0.933, blue: 0.941, alpha: 1.0)
+    private static let textSecondary = NSColor(calibratedRed: 0.627, green: 0.639, blue: 0.663, alpha: 1.0)
+    private static let textMuted = NSColor(calibratedRed: 0.435, green: 0.447, blue: 0.475, alpha: 1.0)
     private static let syntaxReveal = NSColor.white.withAlphaComponent(0.36)
-    private static let headingColor = NSColor(calibratedRed: 0.96, green: 0.97, blue: 0.99, alpha: 1.0)
-    private static let headingSourceAccent = NSColor(calibratedRed: 0.45, green: 0.80, blue: 0.96, alpha: 1.0)
-    private static let codeColor = NSColor(calibratedRed: 0.46, green: 0.85, blue: 0.72, alpha: 0.96)
-    private static let linkColor = NSColor(calibratedRed: 0.34, green: 0.70, blue: 1.0, alpha: 1.0)
-    private static let listMarkerColor = NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.92, alpha: 0.92)
+    private static let headingColor = NSColor(calibratedRed: 0.955, green: 0.960, blue: 0.970, alpha: 1.0)
+    private static let headingSourceAccent = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
+    private static let codeColor = NSColor(calibratedRed: 0.204, green: 0.780, blue: 0.482, alpha: 0.96)
+    private static let linkColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
+    private static let listMarkerColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.92)
 
     static var defaultTypingAttributes: [NSAttributedString.Key: Any] {
         [
@@ -287,24 +288,16 @@ enum LiveMarkdownStyler {
                 hideRange(range, isStructuralPrefix: false, in: storage)
             }
 
-        case .codeFenceOpen:
-            let p = makeParagraphStyle(lineSpacing: 2, spacingBefore: 5, headIndent: 10, firstLineHeadIndent: 10)
-            storage.addAttributes([
-                .font: codeFont,
-                .paragraphStyle: p,
-            ], range: fullRange)
-            if isActiveLine {
-                storage.addAttribute(.foregroundColor, value: syntaxReveal, range: range)
-            } else {
-                hideRange(range, isStructuralPrefix: false, in: storage)
-            }
-
-        case .codeFenceClose:
-            let p = makeParagraphStyle(lineSpacing: 2, spacingAfter: 5, headIndent: 10, firstLineHeadIndent: 10)
-            storage.addAttributes([
-                .font: codeFont,
-                .paragraphStyle: p,
-            ], range: fullRange)
+        case .codeFenceOpen, .codeFenceClose:
+            let isOpen = if case .codeFenceOpen = line.kind { true } else { false }
+            let p = makeParagraphStyle(
+                lineSpacing: 2,
+                spacingBefore: isOpen ? 5 : 0,
+                spacingAfter: isOpen ? 0 : 5,
+                headIndent: 10,
+                firstLineHeadIndent: 10
+            )
+            storage.addAttributes([.font: codeFont, .paragraphStyle: p], range: fullRange)
             if isActiveLine {
                 storage.addAttribute(.foregroundColor, value: syntaxReveal, range: range)
             } else {
@@ -320,7 +313,13 @@ enum LiveMarkdownStyler {
             ], range: fullRange)
 
         case .paragraph:
-            break
+            // 非编辑态纯空段压缩为约 0.55 行呼吸间距，消除段间过大空白
+            if line.lineRange.length == 0 && !isActiveLine && fullRange.length > 0 {
+                storage.addAttributes([
+                    .font: emptyLineFont,
+                    .paragraphStyle: makeParagraphStyle(lineSpacing: 1, spacingAfter: 2),
+                ], range: fullRange)
+            }
         }
 
         for span in line.inlineSpans {
@@ -398,13 +397,12 @@ enum LiveMarkdownStyler {
     }
 
     private static func headingFont(level: Int) -> NSFont {
-        let size: CGFloat = level == 1 ? 18.5 : (level == 2 ? 15.8 : (level == 3 ? 14.0 : 13.2))
-        let weight: NSFont.Weight = level <= 2 ? .bold : .semibold
-        return NSFont.systemFont(ofSize: size, weight: weight)
+        let size: CGFloat = level == 1 ? 17.5 : (level == 2 ? 15.0 : (level == 3 ? 13.5 : 12.5))
+        return NSFont.systemFont(ofSize: size, weight: .semibold)
     }
 
     private static func headingParagraphStyle(level: Int, lineIndex: Int) -> NSMutableParagraphStyle {
-        let spacingBefore: CGFloat = lineIndex == 0 ? 0 : (level == 1 ? 10 : (level == 2 ? 8 : 5))
+        let spacingBefore: CGFloat = lineIndex == 0 ? 0 : (level == 1 ? 10 : (level == 2 ? 7 : 4))
         return makeParagraphStyle(lineSpacing: 4, spacingBefore: spacingBefore, spacingAfter: level == 1 ? 3 : 2)
     }
 

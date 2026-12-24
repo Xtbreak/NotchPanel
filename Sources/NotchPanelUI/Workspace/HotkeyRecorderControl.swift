@@ -2,7 +2,7 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// 原生快捷键录制控件：黑曜石玻璃卡片风格，支持组合键录制、可选 Fn 单击 / 双击、录入内清除
+/// 原生快捷键录制控件：Fn 单击 / 双击统一采用分段控件，状态采用无胶囊色点徽章，所有操作等高 28pt。
 public struct HotkeyRecorderControl: View {
     public let title: String
     public let subtitle: String?
@@ -13,6 +13,8 @@ public struct HotkeyRecorderControl: View {
     public let onUpdate: (HotkeyBinding?) -> Void
     public let onRequestPermission: (() -> Void)?
 
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isRecordingCombo = false
     @ViewState private var keyMonitor: Any?
 
@@ -47,50 +49,51 @@ public struct HotkeyRecorderControl: View {
     }
 
     private var rowContent: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: NotchSpace.xs) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 7) {
+                HStack(spacing: NotchSpace.xs) {
                     Text(title)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textPrimary)
+                        .font(NotchType.bodyMedium)
+                        .foregroundStyle(NotchPalette.textPrimary)
 
                     if let status {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(statusColor(status))
-                                .frame(width: 5.5, height: 5.5)
-                            Text(status.displayLabel)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(NotchTheme.textSecondary)
-                            if status == .missingPermission, let onRequestPermission {
-                                Button("打开设置") { onRequestPermission() }
-                                    .buttonStyle(.plain)
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(NotchTheme.quotaNormal)
-                            }
+                        NotchStatusBadge(
+                            label: status.displayLabel,
+                            color: statusColor(status),
+                            textColor: status == .listening ? NotchPalette.textSecondary : statusColor(status)
+                        )
+                        if status == .missingPermission, let onRequestPermission {
+                            Button("打开设置") { onRequestPermission() }
+                                .buttonStyle(.plain)
+                                .font(NotchType.captionSemibold)
+                                .foregroundStyle(NotchPalette.accent)
                         }
                     }
                 }
 
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(NotchTheme.textSecondary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textSecondary)
                 }
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: NotchSpace.xs)
 
             if isRecordingCombo {
                 HStack(spacing: 6) {
                     Text("按下组合键...")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.recordingAmber)
+                        .font(NotchType.callout)
+                        .foregroundStyle(NotchPalette.warning)
                         .padding(.horizontal, 10)
                         .frame(height: NotchTheme.controlHeight)
                         .background(
-                            NotchTheme.recordingAmber.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                            NotchPalette.warning.opacity(0.14),
+                            in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                                .strokeBorder(NotchPalette.warning.opacity(0.32), lineWidth: 0.75)
                         )
 
                     if binding != nil {
@@ -98,80 +101,90 @@ public struct HotkeyRecorderControl: View {
                             stopCapturing()
                             onUpdate(nil)
                         }
-                        .buttonStyle(NotchPillButtonStyle(prominent: false))
+                        .buttonStyle(NotchButtonStyle(role: .secondary))
                     }
 
                     Button("取消") {
                         stopCapturing()
                     }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    .buttonStyle(NotchButtonStyle(role: .secondary))
                 }
             } else {
                 HStack(spacing: 6) {
                     if allowFnModes {
-                        fnChip("Fn 单击", target: .fnSingle)
-                        fnChip("Fn 双击", target: .fnDouble)
+                        fnSegmentedControl
                     }
 
                     if !allowFnModes || !isFnBinding {
+                        let keyShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                         Text(binding?.displayLabel ?? "未设置")
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(NotchType.calloutMono)
                             .monospacedDigit()
-                            .foregroundStyle(binding == nil ? NotchTheme.textTertiary : NotchTheme.textPrimary)
+                            .foregroundStyle(binding == nil ? NotchPalette.textTertiary : NotchPalette.textPrimary)
                             .padding(.horizontal, 10)
                             .frame(height: NotchTheme.controlHeight)
-                            .background(
-                                Color.white.opacity(0.065),
-                                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                                    .strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.7)
-                            )
+                            .background(NotchPalette.inset, in: keyShape)
+                            .overlay(keyShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
                     }
 
                     Button(binding == nil ? "录制" : "重新录制") {
                         startCapturing()
                     }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    .buttonStyle(NotchButtonStyle(role: .secondary))
                 }
             }
         }
-        .frame(minHeight: NotchTheme.controlHeight)
+        .frame(minHeight: 44)
     }
 
-    private func fnChip(_ label: String, target: HotkeyBinding) -> some View {
-        let selected = binding == target
-        let shape = RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-        return Button {
-            stopCapturing()
-            onUpdate(target)
-        } label: {
-            Text(label)
-                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? Color.white : NotchTheme.textSecondary)
-                .padding(.horizontal, 10)
-                .frame(height: NotchTheme.controlHeight)
-                .background(
-                    selected ? NotchTheme.controlAccent : NotchTheme.surfaceGraphite,
-                    in: shape
-                )
-                .overlay {
-                    if !selected {
-                        shape.strokeBorder(NotchTheme.cardSpecularStroke(), lineWidth: 0.7)
+    /// Fn 单击 / 双击统一分段控件：取消突兀实心蓝胶囊，与其他分段控件一致采用 surface1 槽 + surface2/accent 选中态。
+    private var fnSegmentedControl: some View {
+        let outerShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let innerShape = RoundedRectangle(cornerRadius: NotchRadius.s - 2, style: .continuous)
+        let options: [(String, HotkeyBinding)] = [
+            ("Fn 单击", .fnSingle),
+            ("Fn 双击", .fnDouble),
+        ]
+        return HStack(spacing: 2) {
+            ForEach(options, id: \.0) { label, target in
+                let selected = binding == target
+                Button {
+                    stopCapturing()
+                    withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
+                        onUpdate(target)
                     }
+                } label: {
+                    Text(label)
+                        .font(selected ? NotchType.calloutSemibold : NotchType.callout)
+                        .foregroundStyle(selected ? NotchPalette.accent : NotchPalette.textSecondary)
+                        .padding(.horizontal, 10)
+                        .frame(maxHeight: .infinity)
+                        .background(
+                            selected ? NotchPalette.selectedTint : Color.clear,
+                            in: innerShape
+                        )
+                        .overlay {
+                            if selected {
+                                innerShape.strokeBorder(NotchPalette.accent.opacity(0.32), lineWidth: 0.75)
+                            }
+                        }
+                        .contentShape(innerShape)
                 }
-                .contentShape(shape)
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(2)
+        .frame(height: NotchTheme.controlHeight)
+        .background(NotchPalette.inset, in: outerShape)
+        .overlay(outerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
     }
 
     private func statusColor(_ status: HotkeyListenerStatus) -> Color {
         switch status {
-        case .listening: return NotchTheme.contextNormal
-        case .missingPermission: return NotchTheme.warningAmber
-        case .disabled: return NotchTheme.textTertiary
-        case .error: return NotchTheme.criticalCoral
+        case .listening: return NotchPalette.success
+        case .missingPermission: return NotchPalette.warning
+        case .disabled: return NotchPalette.textTertiary
+        case .error: return NotchPalette.danger
         }
     }
 
@@ -223,8 +236,8 @@ private struct HotkeyCardWrapper: ViewModifier {
             content
         } else {
             content
-                .padding(11)
-                .obsidianCard(cornerRadius: NotchTheme.cardCornerRadius)
+                .padding(.horizontal, NotchSpace.sm)
+                .obsidianCard(cornerRadius: NotchRadius.m)
         }
     }
 }

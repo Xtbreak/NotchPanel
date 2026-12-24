@@ -73,7 +73,12 @@ struct NoteSafetyTests {
         store.smartNameNote(id: note.id)
         store.updateNoteContent(id: note.id, content: "初始内容\n新增关键段落")
 
-        try await Task.sleep(nanoseconds: 250_000_000)
+        for _ in 0..<60 {
+            if store.notes.first(where: { $0.id == note.id })?.title == "AI 标题" {
+                break
+            }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
 
         let updated = try #require(store.notes.first(where: { $0.id == note.id }))
         #expect(updated.content == "初始内容\n新增关键段落")
@@ -95,7 +100,12 @@ struct NoteSafetyTests {
         store.updateNote(note)
         #expect(store.notes.isEmpty)
 
-        try await Task.sleep(nanoseconds: 250_000_000)
+        for _ in 0..<60 {
+            if store.notes.first(where: { $0.id == note.id })?.title == "AI 标题" {
+                break
+            }
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
         #expect(store.notes.isEmpty)
 
         store.undoPendingDeletion()

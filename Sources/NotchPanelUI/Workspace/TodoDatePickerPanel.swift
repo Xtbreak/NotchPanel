@@ -206,9 +206,9 @@ private struct TodoObsidianCalendarView: View {
                 navArrowButton("chevron.left") { stepMonth(-1) }
                 Spacer()
                 Text(monthTitle)
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(NotchType.calloutSemibold)
                     .monospacedDigit()
-                    .foregroundStyle(NotchTheme.textPrimary)
+                    .foregroundStyle(NotchPalette.textPrimary)
                 Spacer()
                 navArrowButton("chevron.right") { stepMonth(1) }
             }
@@ -216,8 +216,8 @@ private struct TodoObsidianCalendarView: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
                 ForEach(Self.weekdaySymbols, id: \.self) { sym in
                     Text(sym)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .font(NotchType.captionMedium)
+                        .foregroundStyle(NotchPalette.textTertiary)
                         .frame(height: 15)
                 }
             }
@@ -227,62 +227,47 @@ private struct TodoObsidianCalendarView: View {
                     if let date = cell.date {
                         dayButton(cell: cell, date: date)
                     } else {
-                        Color.clear.frame(height: 21)
+                        Color.clear.frame(height: 22)
                     }
                 }
             }
 
-            Rectangle().fill(NotchTheme.subtleBorder).frame(height: 0.5)
+            Rectangle().fill(NotchPalette.separator).frame(height: 0.5)
 
             HStack(spacing: 6) {
                 Text("时间")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.textTertiary)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.textTertiary)
                 Spacer()
                 timeStepper(value: selectedHour, range: 0...23, step: 1) { selectedHour = $0 }
                 Text(":")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(NotchTheme.textTertiary)
+                    .font(NotchType.calloutMono)
+                    .foregroundStyle(NotchPalette.textTertiary)
                 timeStepper(value: selectedMinute, range: 0...59, step: 5) { selectedMinute = $0 }
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: NotchSpace.xs) {
                 Button("不设截止") { onCommit(nil) }
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(NotchTheme.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 10)
-                    .frame(height: 25)
-                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6.5, style: .continuous).strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
-                    .buttonStyle(.plain)
+                    .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
 
                 Spacer()
 
                 Button("确定") { onCommit(composedDate()) }
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 14)
-                    .frame(height: 25)
-                    .background(NotchTheme.controlAccent, in: RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                    .buttonStyle(.plain)
+                    .buttonStyle(NotchButtonStyle(role: .primary, compact: true))
             }
         }
-        .padding(11)
+        .padding(NotchSpace.sm)
         .frame(width: 248, height: 334)
         .background {
             ZStack {
                 VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchTheme.popoverGraphite.opacity(0.96)
+                NotchPalette.surface3.opacity(0.96)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.11), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
+                .strokeBorder(NotchPalette.borderStrong, lineWidth: 0.75)
         )
         .preferredColorScheme(.dark)
     }
@@ -295,24 +280,24 @@ private struct TodoObsidianCalendarView: View {
             selectedDate = date
         } label: {
             Text("\(cell.dayNumber)")
-                .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular, design: .monospaced))
+                .font(NotchType.captionMono)
                 .foregroundStyle(
                     isSelected
-                        ? Color(red: 0.07, green: 0.08, blue: 0.10)
-                        : (isToday ? NotchTheme.controlAccent : NotchTheme.textPrimary.opacity(0.88))
+                        ? NotchPalette.canvas
+                        : (isToday ? NotchPalette.accent : NotchPalette.textPrimary)
                 )
                 .frame(maxWidth: .infinity)
-                .frame(height: 21)
+                .frame(height: 22)
                 .background(
                     isSelected
-                        ? Color(red: 0.93, green: 0.95, blue: 0.97)
-                        : (isHovered ? Color.white.opacity(0.09) : Color.clear),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        ? NotchPalette.accent
+                        : (isHovered ? NotchPalette.hoverOverlay : Color.clear),
+                    in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
                 )
                 .overlay {
                     if isToday && !isSelected {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(NotchTheme.controlAccent.opacity(0.55), lineWidth: 0.8)
+                        RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
+                            .strokeBorder(NotchPalette.accent.opacity(0.55), lineWidth: 0.8)
                     }
                 }
         }
@@ -377,59 +362,52 @@ private struct TodoObsidianCalendarView: View {
 
     private func presetChip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(NotchTheme.textSecondary)
+            .font(NotchType.captionMedium)
+            .foregroundStyle(NotchPalette.textSecondary)
             .frame(maxWidth: .infinity)
-            .frame(height: 22)
-            .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+            .frame(height: 24)
+            .background(NotchPalette.surface1, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous).strokeBorder(NotchPalette.borderHairline, lineWidth: 0.6))
             .buttonStyle(.plain)
     }
 
     private func navArrowButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(NotchTheme.textSecondary)
-                .frame(width: 22, height: 22)
-                .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
+        NotchIconButton(systemName: symbol, size: 24, action: action)
     }
 
     private func timeStepper(value: Int, range: ClosedRange<Int>, step: Int, onChange: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 2) {
             Button {
                 let next = value - step
                 onChange(next < range.lowerBound ? range.upperBound - (range.upperBound % step) : next)
             } label: {
                 Image(systemName: "minus")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                    .frame(width: 14, height: 22)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(NotchPalette.textTertiary)
+                    .frame(width: 16, height: 22)
             }
             .buttonStyle(.plain)
 
             Text(String(format: "%02d", value))
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .font(NotchType.captionMono)
                 .monospacedDigit()
-                .foregroundStyle(NotchTheme.textPrimary)
-                .frame(width: 18)
+                .foregroundStyle(NotchPalette.textPrimary)
+                .frame(width: 20)
 
             Button {
                 let next = value + step
                 onChange(next > range.upperBound ? range.lowerBound : next)
             } label: {
                 Image(systemName: "plus")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(NotchTheme.textTertiary)
-                    .frame(width: 14, height: 22)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(NotchPalette.textTertiary)
+                    .frame(width: 16, height: 22)
             }
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 2)
         .frame(height: 24)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
+        .background(NotchPalette.surface1, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous).strokeBorder(NotchPalette.borderHairline, lineWidth: 0.6))
     }
 }

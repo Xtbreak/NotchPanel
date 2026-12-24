@@ -29,10 +29,10 @@ enum MarkdownDecorationRenderer {
                 height: max(22, bottomRect.maxY - topRect.minY + 4)
             )
             let path = NSBezierPath(roundedRect: cardRect, xRadius: 8, yRadius: 8)
-            NSColor(calibratedRed: 0.10, green: 0.11, blue: 0.13, alpha: 0.92).setFill()
+            NSColor(calibratedRed: 0.086, green: 0.090, blue: 0.102, alpha: 0.96).setFill()
             path.fill()
-            NSColor.white.withAlphaComponent(0.065).setStroke()
-            path.lineWidth = 0.7
+            NSColor.white.withAlphaComponent(0.07).setStroke()
+            path.lineWidth = 0.75
             path.stroke()
 
             if !group.language.isEmpty && !layoutManager.lineContainsSelection(startLine) {
@@ -107,10 +107,10 @@ enum MarkdownDecorationRenderer {
                 ) else { continue }
                 let level = min(4, indent / 2)
                 if level == 0 {
-                    NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.92, alpha: 0.92).setFill()
+                    NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.92).setFill()
                     NSBezierPath(ovalIn: dotRect).fill()
                 } else {
-                    NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.92, alpha: 0.75).setStroke()
+                    NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.72).setStroke()
                     let ring = NSBezierPath(ovalIn: dotRect)
                     ring.lineWidth = 1.0
                     ring.stroke()
@@ -125,7 +125,7 @@ enum MarkdownDecorationRenderer {
                 ) else { continue }
                 let circle = NSBezierPath(ovalIn: boxRect)
                 if checked {
-                    NSColor(calibratedRed: 0.28, green: 0.66, blue: 1.0, alpha: 0.95).setFill()
+                    NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.96).setFill()
                     circle.fill()
                     let check = NSBezierPath()
                     check.move(to: NSPoint(x: boxRect.minX + 3.4, y: boxRect.midY + 0.2))
@@ -148,7 +148,7 @@ enum MarkdownDecorationRenderer {
                     layoutManager: layoutManager,
                     origin: origin
                 ) else { continue }
-                NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.92, alpha: 0.58).setFill()
+                NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.55).setFill()
                 NSBezierPath(roundedRect: barRect, xRadius: 1.25, yRadius: 1.25).fill()
 
             case .horizontalRule:

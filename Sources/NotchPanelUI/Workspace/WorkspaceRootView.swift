@@ -1,8 +1,8 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 单层刘海一体顶栏 + 近黑石墨玻璃工作台主视图。
-/// 采用开口顶部 U 型描边（绝不在 y=0 处画线），从根源彻底消除顶部白边；纯黑刘海自然过渡到 #111214 主底。
+/// 单层刘海一体顶栏 + 墨岩工作台主视图。
+/// 开口顶部 U 型描边从几何根源杜绝顶部白边；纯黑刘海平滑延展至 #0E0F11 墨岩主底。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
     public let geometry: NotchGeometrySnapshot
@@ -12,6 +12,8 @@ public struct WorkspaceRootView: View {
 
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     init(
         store: AppStore,
@@ -28,7 +30,7 @@ public struct WorkspaceRootView: View {
     }
 
     private var headerHeight: CGFloat {
-        max(geometry.notchHeight, 38)
+        max(geometry.notchHeight, 40)
     }
 
     private var leftWingWidth: CGFloat {
@@ -46,8 +48,8 @@ public struct WorkspaceRootView: View {
     public var body: some View {
         let clipShape = UnevenRoundedRectangle(
             topLeadingRadius: 0,
-            bottomLeadingRadius: NotchTheme.outerCornerRadius,
-            bottomTrailingRadius: NotchTheme.outerCornerRadius,
+            bottomLeadingRadius: NotchRadius.panel,
+            bottomTrailingRadius: NotchRadius.panel,
             topTrailingRadius: 0,
             style: .continuous
         )
@@ -60,121 +62,38 @@ public struct WorkspaceRootView: View {
                 tabContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                if let pending = store.pendingDeletion {
-                    HStack(spacing: 10) {
-                        Text(pending.toastMessage)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(NotchTheme.textPrimary)
-                            .lineLimit(1)
-
-                        Rectangle()
-                            .fill(Color.white.opacity(0.12))
-                            .frame(width: 0.5, height: 12)
-
-                        Button {
-                            withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.85)) {
-                                store.undoPendingDeletion()
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "arrow.uturn.backward")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text("撤销")
-                                    .font(.system(size: 11.5, weight: .semibold))
-                            }
-                            .foregroundStyle(NotchTheme.controlAccent)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(NotchTheme.controlAccent.opacity(0.14), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                                store.commitPendingDeletion()
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(NotchTheme.textTertiary)
-                                .frame(width: 18, height: 18)
-                        }
-                        .buttonStyle(.plain)
-                        .help("关闭")
-                    }
-                    .padding(.leading, 13)
-                    .padding(.trailing, 8)
-                    .padding(.vertical, 5.5)
-                    .background(NotchTheme.popoverGraphite.opacity(0.97), in: Capsule())
-                    .overlay(Capsule().strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.75))
-                    .shadow(color: Color.black.opacity(0.46), radius: 12, x: 0, y: 5)
-                    .padding(.bottom, 12)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else if let notice = store.transientNotice {
-                    Text(notice)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(NotchTheme.textPrimary)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 6)
-                        .background(NotchTheme.popoverGraphite.opacity(0.96), in: Capsule())
-                        .overlay(Capsule().strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.75))
-                        .shadow(color: Color.black.opacity(0.42), radius: 10, x: 0, y: 4)
-                        .padding(.bottom, 12)
-                        .transition(.opacity)
-                }
+                bottomToastOverlay
             }
-            .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: store.pendingDeletion != nil)
+            .animation(
+                NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion),
+                value: store.pendingDeletion != nil
+            )
+            .animation(
+                NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion),
+                value: store.transientNotice
+            )
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
             ZStack(alignment: .top) {
-                // VisualEffectView 避开顶缘 12pt，确保不触发系统顶边内高光；顶缘由纯黑刘海自然衔接
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                    .padding(.top, 12)
-                NotchTheme.graphitePanelTint(notchHeight: headerHeight, totalHeight: panelFrame.height)
+                if !reduceTransparency {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                        .padding(.top, 12)
+                }
+                NotchTheme.graphitePanelTint(
+                    notchHeight: headerHeight,
+                    totalHeight: panelFrame.height,
+                    reduceTransparency: reduceTransparency
+                )
             }
         }
-        .overlay {
-            if store.isAPIConfigSheetPresented {
-                ZStack {
-                    Color.black.opacity(0.64)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.isAPIConfigSheetPresented = false
-                        }
-
-                    APIConfigSheetView(store: store) {
-                        store.isAPIConfigSheetPresented = false
-                    }
-                    .padding(.top, headerHeight + 4)
-                    .padding(.bottom, 10)
-                }
-                .transition(.opacity)
-            } else if let recID = store.summarizingRecordingID,
-                      let recording = store.recordings.first(where: { $0.id == recID }) {
-                ZStack {
-                    Color.black.opacity(0.64)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            store.closeRecordingSummarySheet()
-                        }
-
-                    RecordingSummarySheetView(store: store, recording: recording) {
-                        store.closeRecordingSummarySheet()
-                    }
-                    .padding(.top, headerHeight + 4)
-                    .padding(.bottom, 10)
-                }
-                .transition(.opacity)
-            }
-        }
+        .overlay { sheetOverlay }
         .clipShape(clipShape)
         .overlay {
-            // 仅描左、底、右三边，顶部 y=0 处零描边，从几何根源杜绝顶部白边
-            OpenTopPanelBorderShape(bottomRadius: NotchTheme.outerCornerRadius)
-                .stroke(NotchTheme.openTopPanelBorderStroke, lineWidth: 0.8)
+            OpenTopPanelBorderShape(bottomRadius: NotchRadius.panel)
+                .stroke(NotchTheme.openTopPanelBorderStroke(contrast: contrast), lineWidth: contrast == .increased ? 1.0 : 0.75)
         }
-        .shadow(color: Color.black.opacity(0.44), radius: 14, x: 0, y: 9)
+        .shadow(color: Color.black.opacity(0.45), radius: 20, x: 0, y: 10)
         .padding(.horizontal, shadowHorizontalPadding)
         .padding(.bottom, shadowBottomPadding)
         .sheet(isPresented: $store.isPreviewDrawerOpen) {
@@ -183,118 +102,215 @@ public struct WorkspaceRootView: View {
         .preferredColorScheme(.dark)
     }
 
-    private var unifiedNotchHeader: some View {
-        HStack(spacing: 0) {
-            // 刘海左侧：主业务 Tab 胶囊均匀分布（仿 TO-DO Panel 独立微底胶囊）
-            HStack(spacing: 0) {
-                ForEach(Array(WorkspaceTab.defaultLandingCandidates.enumerated()), id: \.element.id) { index, tab in
-                    if index > 0 {
-                        Spacer(minLength: 4)
+    // MARK: - 底部撤销条与轻提示
+    @ViewBuilder
+    private var bottomToastOverlay: some View {
+        if let pending = store.pendingDeletion {
+            HStack(spacing: NotchSpace.sm) {
+                Text(pending.toastMessage)
+                    .font(NotchType.callout)
+                    .foregroundStyle(NotchPalette.textPrimary)
+                    .lineLimit(1)
+
+                Rectangle()
+                    .fill(NotchPalette.borderStrong)
+                    .frame(width: 0.5, height: 12)
+
+                Button {
+                    withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
+                        store.undoPendingDeletion()
                     }
-                    tabButton(tab)
+                } label: {
+                    HStack(spacing: NotchSpace.xxs) {
+                        Image(systemName: "arrow.uturn.backward")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("撤销")
+                            .font(NotchType.calloutSemibold)
+                    }
+                    .foregroundStyle(NotchPalette.accent)
+                    .padding(.horizontal, NotchSpace.xs)
+                    .padding(.vertical, 3)
+                    .background(NotchPalette.selectedTint, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                NotchIconButton(systemName: "xmark", size: 22, helpText: "关闭") {
+                    withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
+                        store.commitPendingDeletion()
+                    }
                 }
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 12)
-            .frame(width: leftWingWidth)
+            .padding(.leading, NotchSpace.sm)
+            .padding(.trailing, NotchSpace.xs)
+            .padding(.vertical, 5)
+            .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
+            .padding(.bottom, NotchSpace.sm)
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        } else if let notice = store.transientNotice {
+            Text(notice)
+                .font(NotchType.callout)
+                .foregroundStyle(NotchPalette.textPrimary)
+                .padding(.horizontal, NotchSpace.sm)
+                .padding(.vertical, 6)
+                .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
+                .padding(.bottom, NotchSpace.sm)
+                .transition(.opacity)
+        }
+    }
 
-            // 物理刘海 + 22pt 常驻指示区精确留白 + 展开态开口 U 型刘海细描边（避开顶部 y=0，底缘留 2pt 清晰可见）
+    @ViewBuilder
+    private var sheetOverlay: some View {
+        if store.isAPIConfigSheetPresented {
+            ZStack {
+                Color.black.opacity(0.64)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.isAPIConfigSheetPresented = false }
+
+                APIConfigSheetView(store: store) {
+                    store.isAPIConfigSheetPresented = false
+                }
+                .padding(.top, headerHeight + NotchSpace.xxs)
+                .padding(.bottom, NotchSpace.sm)
+            }
+            .transition(.opacity)
+        } else if let recID = store.summarizingRecordingID,
+                  let recording = store.recordings.first(where: { $0.id == recID }) {
+            ZStack {
+                Color.black.opacity(0.64)
+                    .contentShape(Rectangle())
+                    .onTapGesture { store.closeRecordingSummarySheet() }
+
+                RecordingSummarySheetView(store: store, recording: recording) {
+                    store.closeRecordingSummarySheet()
+                }
+                .padding(.top, headerHeight + NotchSpace.xxs)
+                .padding(.bottom, NotchSpace.sm)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - 顶栏：左翼等宽分段 Tab + 中央刘海唇线 + 右翼统一控制区
+    private var unifiedNotchHeader: some View {
+        HStack(spacing: 0) {
+            leftSegmentedTabs
+                .padding(.horizontal, NotchSpace.sm)
+                .frame(width: leftWingWidth)
+
             ZStack(alignment: .top) {
                 Color.clear
                     .frame(width: centerNotchReserveWidth, height: headerHeight)
 
-                OpenTopPanelBorderShape(bottomRadius: 11)
+                OpenTopPanelBorderShape(bottomRadius: NotchRadius.m)
                     .stroke(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color.white.opacity(0.0), location: 0.0),
-                                .init(color: Color.white.opacity(0.11), location: 0.22),
-                                .init(color: Color.white.opacity(0.18), location: 1.0),
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 0.85
+                        NotchTheme.notchLipStroke(contrast: contrast),
+                        lineWidth: contrast == .increased ? 1.0 : 0.75
                     )
                     .frame(width: centerNotchReserveWidth, height: min(headerHeight, geometry.notchHeight + 2))
             }
             .frame(width: centerNotchReserveWidth, height: headerHeight)
             .allowsHitTesting(false)
 
-            // 刘海右侧：录音态 / 调试 / 设置
-            HStack(spacing: 7) {
-                Spacer(minLength: 4)
+            HStack(spacing: NotchSpace.xs) {
+                Spacer(minLength: NotchSpace.xxs)
 
                 if store.isRecording {
-                    Button {
-                        store.selectedTab = .recordings
-                    } label: {
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(store.isRecordingPaused ? NotchTheme.warningAmber : NotchTheme.recordingAmber)
-                                .frame(width: 5.5, height: 5.5)
-                            Text(
-                                store.isRecordingPaused
-                                    ? "已暂停 \(NotchFormatters.clockDuration(store.recordingElapsed))"
-                                    : NotchFormatters.clockDuration(store.recordingElapsed)
-                            )
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .monospacedDigit()
-                        }
-                        .foregroundStyle(store.isRecordingPaused ? NotchTheme.textSecondary : NotchTheme.recordingAmber)
-                        .padding(.horizontal, 8.5)
-                        .padding(.vertical, 4)
-                        .background(NotchTheme.surfaceGraphite, in: Capsule())
-                        .overlay(Capsule().strokeBorder(NotchTheme.recordingAmber.opacity(0.28), lineWidth: 0.6))
-                    }
-                    .buttonStyle(.plain)
-                    .help("切换到录音页")
+                    recordingStatusPill
                 }
 
                 if store.services.isMockMode {
-                    Button {
-                        store.isPreviewDrawerOpen = true
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "slider.horizontal.3")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(NotchTheme.textSecondary)
-                                .frame(width: 24, height: 24)
-                                .background(NotchTheme.surfaceGraphite.opacity(0.85), in: Circle())
-                                .overlay(Circle().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
-
-                            Circle()
-                                .fill(NotchTheme.quotaNormal)
-                                .frame(width: 4, height: 4)
-                                .offset(x: -1, y: 1)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .help("Mock 调试面板")
+                    mockDrawerButton
                 }
 
-                tabButton(.settings)
+                settingsTabButton
             }
-            .padding(.trailing, 14)
+            .padding(.trailing, NotchSpace.sm)
             .frame(width: rightWingWidth, alignment: .leading)
         }
     }
 
-    @ViewBuilder
-    private func tabButton(_ tab: WorkspaceTab) -> some View {
-        TopbarTabPillButton(
-            tab: tab,
-            isSelected: store.selectedTab == tab,
-            namespace: tabNamespace,
-            reduceMotion: reduceMotion
-        ) {
-            if reduceMotion {
-                store.selectedTab = tab
-            } else {
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
-                    store.selectedTab = tab
+    private var leftSegmentedTabs: some View {
+        let outerShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        return HStack(spacing: 2) {
+            ForEach(WorkspaceTab.defaultLandingCandidates) { tab in
+                HeaderSegmentButton(
+                    tab: tab,
+                    isSelected: store.selectedTab == tab,
+                    namespace: tabNamespace,
+                    reduceMotion: reduceMotion
+                ) {
+                    selectTab(tab)
                 }
             }
+        }
+        .padding(2)
+        .frame(height: NotchTheme.controlHeight)
+        .background(NotchPalette.surface1, in: outerShape)
+        .overlay(
+            outerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75)
+        )
+    }
+
+    private var recordingStatusPill: some View {
+        let paused = store.isRecordingPaused
+        let dotColor = paused ? NotchPalette.warning : NotchPalette.recording
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        return Button {
+            selectTab(.recordings)
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 6, height: 6)
+                Text(
+                    paused
+                        ? "已暂停 \(NotchFormatters.clockDuration(store.recordingElapsed))"
+                        : NotchFormatters.clockDuration(store.recordingElapsed)
+                )
+                .font(NotchType.captionMono)
+                .monospacedDigit()
+            }
+            .foregroundStyle(paused ? NotchPalette.textSecondary : NotchPalette.textPrimary)
+            .padding(.horizontal, 10)
+            .frame(height: NotchTheme.controlHeight)
+            .background(
+                paused ? NotchPalette.surface1 : NotchPalette.recording.opacity(0.14),
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(
+                    paused ? NotchPalette.borderColor(for: contrast) : NotchPalette.recording.opacity(0.35),
+                    lineWidth: 0.75
+                )
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help("切换到录音页")
+    }
+
+    private var mockDrawerButton: some View {
+        NotchIconButton(
+            systemName: "slider.horizontal.3",
+            isSelected: store.isPreviewDrawerOpen,
+            helpText: "Mock 调试面板"
+        ) {
+            store.isPreviewDrawerOpen = true
+        }
+    }
+
+    private var settingsTabButton: some View {
+        SettingsHeaderButton(
+            isSelected: store.selectedTab == .settings,
+            reduceMotion: reduceMotion
+        ) {
+            selectTab(.settings)
+        }
+    }
+
+    private func selectTab(_ tab: WorkspaceTab) {
+        withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
+            store.selectedTab = tab
         }
     }
 
@@ -315,50 +331,99 @@ public struct WorkspaceRootView: View {
     }
 }
 
-/// 仿 TO-DO Panel 顶栏胶囊按钮：未选中即带柔和暗色胶囊背景与微描边，选中态以镜面玻璃胶囊平滑滑动高亮
-private struct TopbarTabPillButton: View {
+private struct HeaderSegmentButton: View {
     let tab: WorkspaceTab
     let isSelected: Bool
     let namespace: Namespace.ID
     let reduceMotion: Bool
     let action: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var isHovered = false
 
     var body: some View {
-        let fgColor = isSelected ? NotchTheme.textPrimary : (isHovered ? NotchTheme.textPrimary.opacity(0.90) : NotchTheme.textSecondary)
+        let innerShape = RoundedRectangle(cornerRadius: NotchRadius.s - 2, style: .continuous)
+        let fgColor = isSelected
+            ? NotchPalette.textPrimary
+            : (isHovered ? NotchPalette.textPrimary.opacity(0.88) : NotchPalette.textSecondary)
+
         Button(action: action) {
-            HStack(spacing: 4.5) {
+            HStack(spacing: NotchSpace.xxs) {
                 Image(systemName: tab.symbolName)
-                    .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                 Text(tab.title)
-                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                    .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
                     .lineLimit(1)
             }
             .foregroundStyle(fgColor)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 9.5)
-            .frame(height: 26)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
-                ZStack {
-                    Capsule(style: .continuous)
-                        .fill(Color.white.opacity(isHovered ? 0.08 : 0.042))
-                        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(isHovered ? 0.125 : 0.072), lineWidth: 0.65))
-
-                    if isSelected {
-                        Capsule(style: .continuous)
-                            .fill(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.085)], startPoint: .top, endPoint: .bottom))
-                            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.15), lineWidth: 0.75))
-                            .shadow(color: Color.black.opacity(0.28), radius: 6, x: 0, y: 2)
-                            .matchedGeometryEffect(id: "activeTabPill", in: namespace)
-                    }
+                if isSelected {
+                    innerShape
+                        .fill(NotchPalette.surface2)
+                        .overlay(innerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
+                        .matchedGeometryEffect(id: "activeHeaderSegment", in: namespace)
+                } else if isHovered {
+                    innerShape.fill(NotchPalette.hoverOverlay)
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(innerShape)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) { isHovered = hovering }
+            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
+        }
+    }
+}
+
+private struct SettingsHeaderButton: View {
+    let isSelected: Bool
+    let reduceMotion: Bool
+    let action: () -> Void
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ViewState private var isHovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let fgColor = isSelected
+            ? NotchPalette.accent
+            : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: WorkspaceTab.settings.symbolName)
+                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                Text(WorkspaceTab.settings.title)
+                    .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(fgColor)
+            .padding(.horizontal, 10)
+            .frame(height: NotchTheme.controlHeight)
+            .background(
+                isSelected
+                    ? NotchPalette.selectedTint
+                    : (isHovered ? NotchPalette.surface2 : NotchPalette.surface1),
+                in: shape
+            )
+            .overlay(
+                shape.strokeBorder(
+                    isSelected
+                        ? NotchPalette.accent.opacity(0.35)
+                        : NotchPalette.borderColor(for: contrast, strong: isHovered),
+                    lineWidth: 0.75
+                )
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
+                isHovered = hovering
+            }
         }
     }
 }

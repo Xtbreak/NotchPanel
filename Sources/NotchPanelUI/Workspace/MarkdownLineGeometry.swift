@@ -91,7 +91,7 @@ enum MarkdownLineGeometry {
             return frag.minY + min(frag.height * 0.5, 8.5)
         }
         let font = (storage.attribute(.font, at: loc, effectiveRange: nil) as? NSFont)
-            ?? NSFont.systemFont(ofSize: 13.2, weight: .regular)
+            ?? NSFont.systemFont(ofSize: 12.5, weight: .regular)
         let glyphIdx = layoutManager.glyphIndexForCharacter(at: loc)
         if glyphIdx < layoutManager.numberOfGlyphs {
             let glyphPoint = layoutManager.location(forGlyphAt: glyphIdx)

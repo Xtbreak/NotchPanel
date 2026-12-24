@@ -30,24 +30,12 @@ struct SettingsAgentSourceRow: View {
             return status.summary
         }()
 
-        HStack(spacing: 8) {
+        HStack(spacing: NotchSpace.xs) {
             Text(source.displayName)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(NotchTheme.textPrimary)
+                .font(NotchType.bodyMedium)
+                .foregroundStyle(NotchPalette.textPrimary)
 
-            HStack(spacing: 4) {
-                Circle()
-                    .fill(color)
-                    .frame(width: 5.5, height: 5.5)
-                Text(displaySummary)
-                    .font(.system(size: 11, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(color)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(color.opacity(0.11), in: Capsule())
+            NotchStatusBadge(label: displaySummary, color: color)
 
             Spacer(minLength: 6)
 
@@ -57,7 +45,7 @@ struct SettingsAgentSourceRow: View {
                     NSPasteboard.general.setString(command, forType: .string)
                     store.showNotice("已复制 \(source.displayName) 状态栏上报命令")
                 }
-                .buttonStyle(NotchPillButtonStyle(prominent: false))
+                .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
                 .help("复制到 \(source.displayName) 的状态栏钩子以被动上报最新额度")
             }
 
@@ -81,34 +69,24 @@ struct SettingsAgentSourceRow: View {
                             }
                         }
                     ),
-                    width: 86
+                    width: 88
                 )
                 .help(paceTooltip)
 
-                Button {
+                NotchIconButton(
+                    systemName: "arrow.clockwise",
+                    isLoading: isRefreshing,
+                    size: NotchTheme.controlHeight,
+                    helpText: refreshTooltip
+                ) {
                     Task { await store.refreshQuota(for: source) }
-                } label: {
-                    Group {
-                        if isRefreshing {
-                            ProgressView()
-                                .controlSize(.mini)
-                                .scaleEffect(0.65)
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10.5, weight: .semibold))
-                        }
-                    }
-                    .frame(width: 12, height: 12)
                 }
-                .buttonStyle(NotchPillButtonStyle(prominent: false))
-                .disabled(isRefreshing)
-                .help(refreshTooltip)
             }
 
             Toggle("", isOn: $isOn)
                 .notchSwitchStyle()
         }
-        .frame(minHeight: NotchTheme.controlHeight)
+        .frame(minHeight: 44)
     }
 
     private func forwardCommandToOffer(status: AgentSourceConnectionStatus) -> String? {
@@ -143,62 +121,13 @@ struct SettingsAgentSourceRow: View {
     }
 }
 
-struct SettingsPaceSpreadRow: View {
-    @Binding var isOn: Bool
-    @ViewState private var isHovering = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 5) {
-                Text("随机延后抖动")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.textPrimary)
-
-                Image(systemName: "info.circle")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(isHovering ? NotchTheme.textSecondary : NotchTheme.textTertiary.opacity(0.75))
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            if isHovering {
-                Text("只向后随机推迟（3 分钟档延后 0–60 秒），对话运行中自动缩至 2/3 间隔")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(NotchTheme.textPrimary.opacity(0.92))
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(NotchTheme.popoverGraphite.opacity(0.98), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(NotchTheme.hairlineBorder, lineWidth: 0.65)
-                    )
-                    .shadow(color: Color.black.opacity(0.32), radius: 6, x: 0, y: 2)
-                    .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .leading)))
-                    .allowsHitTesting(false)
-            }
-
-            Spacer(minLength: 8)
-
-            Toggle("", isOn: $isOn)
-                .notchSwitchStyle()
-        }
-        .frame(height: NotchTheme.controlHeight)
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.14)) {
-                isHovering = hovering
-            }
-        }
-    }
-}
-
 struct SettingsQuotaTierLegendRow: View {
     var body: some View {
-        HStack(spacing: 12) {
-            tierChip(label: "≥75%", color: NotchTheme.quotaFull)
-            tierChip(label: "50–74%", color: NotchTheme.quotaSufficient)
-            tierChip(label: "20–49%", color: NotchTheme.quotaModerate)
-            tierChip(label: "<20%", color: NotchTheme.quotaLow)
+        HStack(spacing: NotchSpace.sm) {
+            tierChip(label: "≥75%", color: NotchPalette.quotaFull)
+            tierChip(label: "50–74%", color: NotchPalette.quotaSufficient)
+            tierChip(label: "20–49%", color: NotchPalette.quotaModerate)
+            tierChip(label: "<20%", color: NotchPalette.quotaLow)
             Spacer()
         }
     }
@@ -209,8 +138,9 @@ struct SettingsQuotaTierLegendRow: View {
                 .stroke(color, lineWidth: 1.9)
                 .frame(width: 8, height: 8)
             Text(label)
-                .font(.system(size: 10.5))
-                .foregroundStyle(NotchTheme.textTertiary)
+                .font(NotchType.caption)
+                .monospacedDigit()
+                .foregroundStyle(NotchPalette.textTertiary)
         }
     }
 }
@@ -219,8 +149,10 @@ struct SettingsRingVisualLegend: View {
     @Bindable var store: AppStore
     let slots: [AgentQuotaBarSlot]
 
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: NotchSpace.xs) {
             Button {
                 if let first = slots.first {
                     store.triggerTestBarBlink(for: first.source)
@@ -228,22 +160,22 @@ struct SettingsRingVisualLegend: View {
             } label: {
                 ZStack {
                     if slots.count == 1, let single = slots.first {
-                        miniRing(remainingPercent: single.remainingPercent, diameter: 12, lineWidth: 2.4)
+                        miniRing(remainingPercent: single.remainingPercent, diameter: 13, lineWidth: 2.3)
                     } else if slots.count >= 2 {
-                        miniRing(remainingPercent: slots[0].remainingPercent, diameter: 15, lineWidth: 2.0)
-                        miniRing(remainingPercent: slots[1].remainingPercent, diameter: 9.2, lineWidth: 1.9)
+                        miniRing(remainingPercent: slots[0].remainingPercent, diameter: 16, lineWidth: 2.0)
+                        miniRing(remainingPercent: slots[1].remainingPercent, diameter: 9.5, lineWidth: 1.9)
                     }
                     Circle()
-                        .fill(NotchTheme.recordingAmber.opacity(0.75))
+                        .fill(NotchPalette.recordingAmber.opacity(0.80))
                         .frame(width: 3.6, height: 3.6)
                 }
-                .frame(width: 20, height: 20)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(width: 24, height: 24)
+                .background(Color.black, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
+                    RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
+                        .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
             }
             .buttonStyle(.plain)
             .help("点击预览 2 秒闪烁")
@@ -251,23 +183,18 @@ struct SettingsRingVisualLegend: View {
             if slots.count > 1 {
                 ForEach(slots) { slot in
                     let label = "\(slot.position.shortLabel)：\(slot.source.displayName)"
-                    let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchTheme.textTertiary
+                    let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchPalette.textTertiary
                     Button {
                         store.triggerTestBarBlink(for: slot.source)
                     } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(dotColor)
-                                .frame(width: 5.5, height: 5.5)
-                            Text(label)
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(NotchTheme.textPrimary)
-                        }
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.05), in: Capsule())
-                        .overlay(Capsule().strokeBorder(NotchTheme.subtleBorder, lineWidth: 0.6))
-                        .contentShape(Capsule())
+                        NotchStatusBadge(label: label, color: dotColor, textColor: NotchPalette.textSecondary)
+                            .padding(.horizontal, NotchSpace.xs)
+                            .frame(height: 24)
+                            .background(NotchPalette.hoverOverlay, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
+                                    .strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.6)
+                            )
                     }
                     .buttonStyle(.plain)
                     .help("点击预览\(label) 2 秒闪烁")
@@ -278,7 +205,7 @@ struct SettingsRingVisualLegend: View {
 
     @ViewBuilder
     private func miniRing(remainingPercent: Double?, diameter: CGFloat, lineWidth: CGFloat) -> some View {
-        let color = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? Color.white.opacity(0.36)
+        let color = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchPalette.textTertiary
         Circle()
             .stroke(color, lineWidth: lineWidth)
             .frame(width: diameter, height: diameter)
@@ -302,10 +229,10 @@ struct SettingsDualRingAssignmentRow: View {
             NotchDropdownOption(value: $0, title: $0.displayName)
         }
 
-        HStack(spacing: 8) {
+        HStack(spacing: NotchSpace.xs) {
             Text("外环")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(NotchTheme.textSecondary)
+                .font(NotchType.callout)
+                .foregroundStyle(NotchPalette.textSecondary)
 
             NotchDropdownPicker(
                 options: options,
@@ -325,23 +252,22 @@ struct SettingsDualRingAssignmentRow: View {
                 width: NotchTheme.settingsCompactDropdownWidth
             )
 
-            Button {
+            NotchIconButton(
+                systemName: "arrow.left.arrow.right",
+                size: NotchTheme.controlHeight,
+                helpText: "互换外环与内环"
+            ) {
                 var next = store.settings
                 next.agentMonitor.leftBarSource = resolvedInner
                 next.agentMonitor.rightBarSource = resolvedOuter
                 store.saveSettings(next)
-            } label: {
-                Image(systemName: "arrow.left.arrow.right")
-                    .font(.system(size: 10.5, weight: .semibold))
             }
-            .buttonStyle(NotchPillButtonStyle(prominent: false))
-            .help("互换外环与内环")
 
             Spacer()
 
             Text("内环")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(NotchTheme.textSecondary)
+                .font(NotchType.callout)
+                .foregroundStyle(NotchPalette.textSecondary)
 
             NotchDropdownPicker(
                 options: options,
@@ -361,7 +287,7 @@ struct SettingsDualRingAssignmentRow: View {
                 width: NotchTheme.settingsCompactDropdownWidth
             )
         }
-        .frame(minHeight: NotchTheme.controlHeight)
+        .frame(minHeight: 44)
     }
 }
 
@@ -373,7 +299,7 @@ struct SettingsSingleRingPickerRow: View {
     var body: some View {
         let singleOptions: [NotchDropdownOption<AgentBarDisplayPreference>] = {
             var list: [NotchDropdownOption<AgentBarDisplayPreference>] = [
-                NotchDropdownOption(value: .autoLatest, title: "跟随最近活跃")
+                NotchDropdownOption(value: .autoLatest, title: "跟随最近活跃"),
             ]
             if enabledSources.contains(.codex) {
                 list.append(NotchDropdownOption(value: .codex, title: "仅显示 Codex"))
@@ -394,10 +320,7 @@ struct SettingsSingleRingPickerRow: View {
             return .autoLatest
         }()
 
-        HStack {
-            Text("显示来源")
-                .font(.system(size: 12.5, weight: .semibold))
-            Spacer()
+        SettingsFormRow(title: "显示来源") {
             NotchDropdownPicker(
                 options: singleOptions,
                 selection: Binding(
@@ -411,6 +334,5 @@ struct SettingsSingleRingPickerRow: View {
                 width: NotchTheme.settingsDropdownWidth
             )
         }
-        .frame(minHeight: NotchTheme.controlHeight)
     }
 }

@@ -49,17 +49,29 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
         textView.autoresizingMask = [.width]
         textView.isRichText = false
         textView.allowsUndo = true
+        textView.usesRuler = false
+        textView.usesInspectorBar = false
+        textView.usesFontPanel = false
+        textView.smartInsertDeleteEnabled = false
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticTextCompletionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        if #available(macOS 14.0, *) {
+            textView.inlinePredictionType = .no
+        }
+        if #available(macOS 15.0, *) {
+            textView.writingToolsBehavior = .none
+        }
         textView.drawsBackground = false
-        textView.insertionPointColor = NSColor(calibratedRed: 0.36, green: 0.74, blue: 0.96, alpha: 1.0)
+        textView.insertionPointColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
         textView.selectedTextAttributes = [
-            .backgroundColor: NSColor(calibratedRed: 0.28, green: 0.66, blue: 1.0, alpha: 0.28),
+            .backgroundColor: NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.28),
         ]
-        textView.textContainerInset = NSSize(width: 14, height: 14)
+        textView.textContainerInset = NSSize(width: 16, height: 14)
         textView.typingAttributes = LiveMarkdownStyler.defaultTypingAttributes
         textView.string = text
 

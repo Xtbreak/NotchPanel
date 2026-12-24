@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import NotchPanelCore
 
 /// 定制 NSTextView：
@@ -178,14 +179,32 @@ final class LiveMarkdownNSTextView: NSTextView {
                     ))
                     return
                 }
+                // 防止在空无序列表项后继续敲 `-` 触发第三方输入法弹出浅色符号选择条
+                let trimmed = beforeCaret.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+                if ascii == "-" && (trimmed == "-" || trimmed == "- " || trimmed == "*" || trimmed == "* ") {
+                    applyEdit(MarkdownTextEdit(
+                        replaceRange: sel,
+                        replacement: "-",
+                        selectedRange: NSRange(location: sel.location + 1, length: 0)
+                    ))
+                    return
+                }
             }
         }
         super.keyDown(with: event)
     }
 
     private func isActiveInputMethodIME() -> Bool {
-        guard let source = inputContext?.selectedKeyboardInputSource, !source.isEmpty else { return false }
-        return !source.hasPrefix("com.apple.keylayout.")
+        if let source = inputContext?.selectedKeyboardInputSource, !source.isEmpty {
+            return !source.hasPrefix("com.apple.keylayout.")
+        }
+        // 非激活悬浮面板下 inputContext 可能滞后，使用 Carbon 当前输入源兜底
+        guard let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let idPtr = TISGetInputSourceProperty(current, kTISPropertyInputSourceID) else {
+            return false
+        }
+        let sourceID = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
+        return !sourceID.hasPrefix("com.apple.keylayout.")
     }
 
     private static func markdownPrefixASCII(for event: NSEvent) -> String? {
