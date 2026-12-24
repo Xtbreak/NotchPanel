@@ -34,10 +34,10 @@ public enum NotchPalette {
     public static let textPrimary = Color(red: 0.929, green: 0.933, blue: 0.941)
     /// 次要文字 #A0A3A9
     public static let textSecondary = Color(red: 0.627, green: 0.639, blue: 0.663)
-    /// 弱化元信息 #6F7279（仅用于 >= 10.5pt）
-    public static let textTertiary = Color(red: 0.435, green: 0.447, blue: 0.475)
-    /// 禁用态与已完成划掉文字 #4A4D53
-    public static let textDisabled = Color(red: 0.290, green: 0.302, blue: 0.325)
+    /// 弱化元信息 #858992（对比度约 5.4:1，兼顾层级与可读性）
+    public static let textTertiary = Color(red: 0.522, green: 0.537, blue: 0.573)
+    /// 禁用态与已完成划掉文字 #737882（保持弱化层级且清晰可读）
+    public static let textDisabled = Color(red: 0.451, green: 0.471, blue: 0.510)
 
     // MARK: - 单一信号色与语义色
     /// Signal Blue #4DA3FF：选中、焦点、开关、主按钮
@@ -181,6 +181,61 @@ public struct NotchFocusRingModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
+    }
+}
+
+/// 墨岩自定义开关样式：在非激活悬浮面板与失焦态下仍稳定呈现 Signal Blue 开启轨道，彻底避免系统 NSSwitch 变灰。
+public struct NotchSwitchToggleStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var isHovered = false
+
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        let isOn = configuration.isOn
+        let trackColor: Color = {
+            if isOn {
+                return isHovered && isEnabled ? NotchPalette.accent.opacity(0.92) : NotchPalette.accent
+            }
+            return isHovered && isEnabled ? Color.white.opacity(0.20) : Color.white.opacity(0.14)
+        }()
+
+        Button {
+            guard isEnabled else { return }
+            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
+                configuration.isOn.toggle()
+            }
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule(style: .continuous)
+                    .fill(trackColor)
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                isOn
+                                    ? Color.white.opacity(contrast == .increased ? 0.30 : 0.14)
+                                    : NotchPalette.borderColor(for: contrast, strong: isHovered),
+                                lineWidth: 0.75
+                            )
+                    }
+
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: 14, height: 14)
+                    .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
+                    .padding(2)
+            }
+            .frame(width: 32, height: 18)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1.0 : 0.40)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isOn)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
+        .onHover { isHovered = $0 }
     }
 }
 

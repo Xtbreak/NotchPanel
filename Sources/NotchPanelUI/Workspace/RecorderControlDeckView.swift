@@ -34,8 +34,20 @@ struct RecorderControlDeckView: View {
                     isPaused: store.isRecordingPaused,
                     reduceMotion: reduceMotion
                 )
-                .opacity(store.isRecordingPaused ? 0.28 : 0.90)
-                .saturation(store.isRecordingPaused ? 0.50 : 1.12)
+                .opacity(store.isRecordingPaused ? 0.25 : 0.85)
+                .saturation(store.isRecordingPaused ? 0.50 : 1.08)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.white.opacity(0.0), location: 0.0),
+                            .init(color: Color.white.opacity(0.0), location: 0.52),
+                            .init(color: Color.white.opacity(0.88), location: 0.78),
+                            .init(color: Color.white.opacity(0.95), location: 1.0),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
                 .transition(.opacity.animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)))
                 .allowsHitTesting(false)
             }
@@ -123,8 +135,9 @@ struct RecorderControlDeckView: View {
             .disabled(store.isSavingRecording)
             .help(store.isRecording ? "停止并保存录音" : "开始录音")
 
-            // 2. 暂停 / 继续键（28pt，仅录音中滑出）
+            // 2. 暂停 / 继续键（28pt，带半透明底板与描边，避免与声波叠合不清）
             if store.isRecording {
+                let pauseShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                 NotchIconButton(
                     systemName: store.isRecordingPaused ? "play.fill" : "pause.fill",
                     tint: store.isRecordingPaused ? NotchPalette.warning : NotchPalette.textPrimary,
@@ -133,6 +146,8 @@ struct RecorderControlDeckView: View {
                 ) {
                     Task { await store.toggleRecordingPause() }
                 }
+                .background(NotchPalette.surface2.opacity(0.88), in: pauseShape)
+                .overlay(pauseShape.strokeBorder(NotchPalette.borderStrong, lineWidth: 0.75))
                 .disabled(store.isSavingRecording)
                 .transition(
                     reduceMotion

@@ -64,7 +64,7 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                     .foregroundStyle(isOpen ? NotchPalette.textPrimary : NotchPalette.textSecondary)
             }
             .padding(.horizontal, 10)
-            .frame(minWidth: width ?? NotchTheme.settingsDropdownWidth, maxWidth: width, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
+            .frame(minWidth: width ?? 120, maxWidth: width ?? .infinity, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
                 ZStack {
                     RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)

@@ -356,9 +356,7 @@ extension View {
     public func notchSwitchStyle() -> some View {
         self
             .labelsHidden()
-            .toggleStyle(.switch)
-            .controlSize(.small)
-            .tint(NotchPalette.accent)
+            .toggleStyle(NotchSwitchToggleStyle())
     }
 
     public func iBeamCursor(enabled: Bool = true) -> some View {

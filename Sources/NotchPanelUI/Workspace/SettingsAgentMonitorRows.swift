@@ -14,21 +14,32 @@ struct SettingsAgentSourceRow: View {
         #"/bin/sh -c 'payload="$(cat)"; printf "%s" "$payload" | curl -sS -m 1 -X POST -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:43821/usage/antigravity >/dev/null 2>&1 &'"#
 
     var body: some View {
-        let status = store.agentSnapshot.status(for: source)
+        let rawStatus = store.agentSnapshot.status(for: source)
             ?? AgentSourceConnectionStatus(
                 source: source,
                 state: isOn ? .waitingSession : .disabled,
-                summary: isOn ? "检测中" : "未启用"
+                summary: isOn ? "检测中" : "已关闭"
             )
-        let color = NotchTheme.connectionColor(for: status.state)
+        // 明确区分开关状态与底层连接状态，避免开关已开启却仍显示“未启用”的矛盾
+        let effectiveState: AgentConnectionState = {
+            if !isOn { return .disabled }
+            if rawStatus.state == .disabled { return .waitingQuota }
+            return rawStatus.state
+        }()
+        let color = NotchTheme.connectionColor(for: effectiveState)
         let isRefreshing = store.refreshingQuotaSources.contains(source)
         let displaySummary: String = {
-            if status.state == .connected, let used = status.latestQuotaPercent {
+            if !isOn { return "已关闭" }
+            if rawStatus.state == .disabled {
+                return store.settings.agentMonitor.pace(for: source).every == .manual ? "已开启 · 手动刷新" : "待刷新"
+            }
+            if rawStatus.state == .connected, let used = rawStatus.latestQuotaPercent {
                 let remaining = Int(max(0, min(100, 100 - used)).rounded())
                 return "已连接 · 剩 \(remaining)%"
             }
-            return status.summary
+            return rawStatus.summary
         }()
+        let status = rawStatus
 
         HStack(spacing: NotchSpace.xs) {
             Text(source.displayName)

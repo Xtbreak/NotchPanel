@@ -97,7 +97,7 @@ struct TodoRowView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { beginInlineEdit() }
-                    .help("双击编辑待办内容")
+                    .help(item.text)
             }
 
             // 3. 右侧截止状态徽章与时间
@@ -138,14 +138,14 @@ struct TodoRowView: View {
                 .help("点击修改截止时间")
             }
 
-            // 4. 固定占位删除按钮（零位移）
+            // 4. 固定占位删除按钮（零位移，保持默认可辨识度）
             Button(action: onDelete) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(
                         isDeleteHovered
                             ? NotchPalette.danger
-                            : NotchPalette.textTertiary.opacity(isHovering ? 0.90 : 0.24)
+                            : NotchPalette.textSecondary.opacity(isHovering ? 0.98 : 0.68)
                     )
                     .frame(width: 20, height: 20)
                     .background(
@@ -276,29 +276,37 @@ private struct TodoDeadlineStatusBadge: View {
             let remaining = max(0, deadline.timeIntervalSince(now))
             let ratio = min(1, max(0, remaining / total))
             let percent = Int((ratio * 100).rounded())
-            let fillColor: Color = {
+            let semanticColor: Color = {
                 if ratio >= 0.55 { return NotchPalette.success }
                 if ratio >= 0.25 { return NotchPalette.warning }
                 return NotchPalette.danger
             }()
 
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    .fill(NotchPalette.borderHairline)
-                RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    .fill(fillColor.opacity(0.75))
-                    .frame(width: max(6, 36 * CGFloat(ratio)))
-                Text("\(percent)%")
-                    .font(.system(size: 9.5, weight: .semibold))
+            // 明确标注「剩 XX%」并与逾期标签保持同源柔和微徽章风格，避免误读为完成率
+            VStack(spacing: 0) {
+                Text("剩 \(percent)%")
+                    .font(.system(size: 9.5, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(NotchPalette.textPrimary)
-                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(semanticColor)
+                    .padding(.horizontal, 5)
+                    .frame(height: 15)
+
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(semanticColor.opacity(0.16))
+                        Rectangle()
+                            .fill(semanticColor.opacity(0.85))
+                            .frame(width: max(2, geo.size.width * CGFloat(ratio)))
+                    }
+                }
+                .frame(height: 2)
             }
-            .frame(width: 36, height: 16)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(semanticColor.opacity(0.10))
             .clipShape(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    .strokeBorder(NotchPalette.borderHairline, lineWidth: 0.5)
+                    .strokeBorder(semanticColor.opacity(0.28), lineWidth: 0.6)
             )
         }
     }

@@ -56,7 +56,7 @@ public struct RecordingSummarySheetView: View {
                 presetEditorPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(height: 256)
+            .frame(height: 236)
 
             Rectangle()
                 .fill(NotchTheme.subtleBorder)
@@ -202,7 +202,14 @@ public struct RecordingSummarySheetView: View {
                     }
                     .buttonStyle(.plain)
                     .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.accent)
+                    .foregroundStyle(NotchPalette.textPrimary.opacity(0.86))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
+                            .strokeBorder(NotchPalette.borderHairline, lineWidth: 0.6)
+                    )
                     .disabled(isGenerating)
                 }
 

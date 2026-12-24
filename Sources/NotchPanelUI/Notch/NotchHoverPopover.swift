@@ -173,7 +173,7 @@ public struct NotchHoverPopoverView: View {
                 }
             }
 
-            // 2. 额度池明细：不与头部重复
+            // 2. 额度池明细：不与头部重复；若无额度且摘要与头部状态一致则不再重复占行
             let quotaRows = resolvedQuotaRows(status: status, session: latestSession)
             if !quotaRows.isEmpty {
                 VStack(spacing: NotchSpace.xs) {
@@ -181,7 +181,7 @@ public struct NotchHoverPopoverView: View {
                         quotaProgressRow(row)
                     }
                 }
-            } else {
+            } else if status.summary != status.state.displayLabel && !status.summary.isEmpty {
                 Text(status.summary)
                     .font(NotchType.calloutRegular)
                     .foregroundStyle(NotchPalette.textSecondary)

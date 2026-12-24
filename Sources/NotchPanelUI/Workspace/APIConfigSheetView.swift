@@ -75,7 +75,7 @@ public struct APIConfigSheetView: View {
                             NotchDropdownOption(value: $0, title: $0.displayName)
                         },
                         selection: $asrConfig.region,
-                        width: 325,
+                        width: nil,
                         isDisabled: !asrConfig.enabled
                     )
                 }

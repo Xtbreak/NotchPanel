@@ -126,9 +126,9 @@ struct RecordingDetailStageView: View {
             return "\(mode) · 未配置转写密钥"
         }
         if store.hadAudioGap {
-            return "\(mode) · \(store.asrConnectionState.displayLabel) · 重连曾超出 30 秒缓冲（本地录音完整）"
+            return "\(mode) · 实时转写\(store.asrConnectionState.displayLabel) · 重连曾超出 30 秒缓冲（本地录音完整）"
         }
-        return "\(mode) · \(store.asrConnectionState.displayLabel)"
+        return "\(mode) · 实时转写\(store.asrConnectionState.displayLabel)"
     }
 
     private var liveTranscriptEmptyHint: String {

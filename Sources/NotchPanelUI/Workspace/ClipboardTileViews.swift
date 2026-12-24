@@ -36,7 +36,7 @@ struct ClipboardGridTile: View {
             if isKeyboardFocused {
                 shape.strokeBorder(NotchPalette.accent, lineWidth: 1.5)
             } else if item.isPinned {
-                shape.strokeBorder(NotchPalette.warning.opacity(isHovering ? 0.55 : 0.34), lineWidth: 0.75)
+                shape.strokeBorder(NotchPalette.warning.opacity(isHovering ? 0.46 : 0.26), lineWidth: 0.75)
             } else {
                 shape.strokeBorder(
                     NotchPalette.borderColor(for: contrast, strong: isHovering),
@@ -61,22 +61,44 @@ struct ClipboardGridTile: View {
     }
 
     private var textTileBody: some View {
-        ZStack {
+        let raw = item.textContent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? item.previewTitle
+        return ZStack {
             NotchPalette.surface1
             if isHovering {
                 NotchPalette.hoverOverlay
             }
-            Text(item.textContent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? item.previewTitle)
+            Text(Self.readablePreviewText(raw))
                 .font(NotchType.calloutRegular)
                 .lineSpacing(3.5)
                 .foregroundStyle(NotchPalette.textPrimary)
                 .lineLimit(4)
+                .allowsTightening(true)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 10)
                 .padding(.top, 10)
-                .padding(.bottom, 26)
+                .padding(.bottom, 28)
         }
+    }
+
+    /// 仅在路径分隔符与驼峰边界插入零宽软断点，避免打散短横线/下划线命令参数
+    private static func readablePreviewText(_ text: String) -> String {
+        guard text.count > 22 else { return text }
+        var out = ""
+        out.reserveCapacity(text.count + 12)
+        var prev: Character?
+        for ch in text {
+            if let p = prev {
+                if p == "/" || p == "." {
+                    out.append("\u{200B}")
+                } else if p.isLowercase && ch.isUppercase {
+                    out.append("\u{200B}")
+                }
+            }
+            out.append(ch)
+            prev = ch
+        }
+        return out
     }
 
     @ViewBuilder
@@ -157,15 +179,15 @@ struct ClipboardGridTile: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.top, isImage ? 14 : 4)
-        .padding(.bottom, 6)
+        .padding(.top, isImage ? 18 : 4)
+        .padding(.bottom, isImage ? 8 : 7)
         .background {
             if isImage {
                 LinearGradient(
                     colors: [
                         Color.black.opacity(0.0),
-                        Color.black.opacity(isHovering ? 0.56 : 0.34),
-                        Color.black.opacity(isHovering ? 0.84 : 0.64),
+                        Color.black.opacity(isHovering ? 0.62 : 0.42),
+                        Color.black.opacity(isHovering ? 0.88 : 0.72),
                     ],
                     startPoint: .top,
                     endPoint: .bottom

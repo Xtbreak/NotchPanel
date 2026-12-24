@@ -107,13 +107,18 @@ private struct TodoQuadrantCard: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 2) {
                     if items.isEmpty {
-                        Text("暂无待办")
-                            .font(NotchType.calloutRegular)
-                            .foregroundStyle(NotchPalette.textTertiary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, NotchSpace.xs)
-                            .padding(.vertical, 10)
-                            .transition(.opacity)
+                        HStack(spacing: 6) {
+                            Image(systemName: "checklist")
+                                .font(.system(size: 13, weight: .light))
+                                .foregroundStyle(NotchPalette.textTertiary)
+                            Text("暂无待办")
+                                .font(NotchType.calloutRegular)
+                                .foregroundStyle(NotchPalette.textTertiary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, NotchSpace.xs)
+                        .padding(.vertical, NotchSpace.sm)
+                        .transition(.opacity)
                     } else {
                         ForEach(items) { item in
                             TodoRowView(

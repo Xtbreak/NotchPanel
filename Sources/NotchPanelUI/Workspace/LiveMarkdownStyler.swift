@@ -7,13 +7,13 @@ import NotchPanelCore
 @MainActor
 enum LiveMarkdownStyler {
     private static let bodyFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-    private static let emptyLineFont = NSFont.systemFont(ofSize: 7.5, weight: .regular)
+    private static let emptyLineFont = NSFont.systemFont(ofSize: 5.5, weight: .regular)
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
     private static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium)
 
     private static let textPrimary = NSColor(calibratedRed: 0.929, green: 0.933, blue: 0.941, alpha: 1.0)
     private static let textSecondary = NSColor(calibratedRed: 0.627, green: 0.639, blue: 0.663, alpha: 1.0)
-    private static let textMuted = NSColor(calibratedRed: 0.435, green: 0.447, blue: 0.475, alpha: 1.0)
+    private static let textMuted = NSColor(calibratedRed: 0.540, green: 0.560, blue: 0.600, alpha: 1.0)
     private static let syntaxReveal = NSColor.white.withAlphaComponent(0.36)
     private static let headingColor = NSColor(calibratedRed: 0.955, green: 0.960, blue: 0.970, alpha: 1.0)
     private static let headingSourceAccent = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
@@ -402,8 +402,8 @@ enum LiveMarkdownStyler {
     }
 
     private static func headingParagraphStyle(level: Int, lineIndex: Int) -> NSMutableParagraphStyle {
-        let spacingBefore: CGFloat = lineIndex == 0 ? 0 : (level == 1 ? 10 : (level == 2 ? 7 : 4))
-        return makeParagraphStyle(lineSpacing: 4, spacingBefore: spacingBefore, spacingAfter: level == 1 ? 3 : 2)
+        let spacingBefore: CGFloat = lineIndex == 0 ? 0 : (level == 1 ? 8 : (level == 2 ? 6 : 4))
+        return makeParagraphStyle(lineSpacing: 4, spacingBefore: spacingBefore, spacingAfter: level == 1 ? 2 : 1.5)
     }
 
     private static func orderedListParagraphStyle(indent: Int, number: Int) -> NSMutableParagraphStyle {
