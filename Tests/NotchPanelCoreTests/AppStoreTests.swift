@@ -72,7 +72,10 @@ struct AppStoreTests {
         try? await Task.sleep(for: .milliseconds(80))
 
         #expect(!store.agentSnapshot.sessions.isEmpty)
-        #expect(store.agentSnapshot.sourceStatuses.count == 2)
+        #expect(store.agentSnapshot.sourceStatuses.count == 3)
+        #expect(store.settings.agentMonitor.codexPace == QuotaRefreshPace(every: .minutes3, spread: true))
+        #expect(store.settings.agentMonitor.claudePace == QuotaRefreshPace(every: .minutes3, spread: true))
+        #expect(store.settings.agentMonitor.antigravityPace == QuotaRefreshPace(every: .manual, spread: true))
         #expect(store.quotaBarSlots.map(\.source) == [.codex, .claude])
         #expect(store.quotaBarSlots.map(\.position) == [.left, .right])
         #expect(store.quotaBarSlots.map(\.position.shortLabel) == ["外环", "内环"])
@@ -107,8 +110,17 @@ struct AppStoreTests {
         #expect(store.quotaBarSlots.first?.source == .codex)
 
         swapped.agentMonitor.claudeEnabled = true
+        swapped.agentMonitor.antigravityEnabled = true
+        swapped.agentMonitor.leftBarSource = .codex
+        swapped.agentMonitor.rightBarSource = .antigravity
         store.saveSettings(swapped)
         try? await Task.sleep(for: .milliseconds(60))
+        #expect(store.quotaBarSlots.map(\.source) == [.codex, .antigravity])
+        #expect(!(store.agentSnapshot.status(for: .antigravity)?.quotaPools.isEmpty ?? true))
+
+        await store.refreshQuota(for: .antigravity)
+        #expect(!store.refreshingQuotaSources.contains(.antigravity))
+
         await store.refreshAgentConnectionStatus()
         #expect(store.agentSnapshot.status(for: .codex)?.state == .connected)
 

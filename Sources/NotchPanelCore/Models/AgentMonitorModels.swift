@@ -23,10 +23,10 @@ public enum AgentSource: String, CaseIterable, Identifiable, Codable, Sendable, 
         }
     }
 
-    public static let quotaSupportedSources: [AgentSource] = [.codex, .claude]
+    public static let quotaSupportedSources: [AgentSource] = [.codex, .claude, .antigravity]
 
     public var supportsLocalQuota: Bool {
-        self == .codex || self == .claude
+        true
     }
 }
 
@@ -59,6 +59,9 @@ public struct AgentSourceConnectionStatus: Identifiable, Codable, Sendable, Equa
     public let lastUpdatedAt: Date?
     public let statuslineListening: Bool
     public let statuslineConfigured: Bool
+    public let fiveHourQuota: QuotaWindow?
+    public let weeklyQuota: QuotaWindow?
+    public let quotaPools: [NamedQuotaWindow]
 
     public init(
         source: AgentSource,
@@ -69,7 +72,10 @@ public struct AgentSourceConnectionStatus: Identifiable, Codable, Sendable, Equa
         latestQuotaLabel: String? = nil,
         lastUpdatedAt: Date? = nil,
         statuslineListening: Bool = false,
-        statuslineConfigured: Bool = false
+        statuslineConfigured: Bool = false,
+        fiveHourQuota: QuotaWindow? = nil,
+        weeklyQuota: QuotaWindow? = nil,
+        quotaPools: [NamedQuotaWindow] = []
     ) {
         self.source = source
         self.state = state
@@ -80,6 +86,9 @@ public struct AgentSourceConnectionStatus: Identifiable, Codable, Sendable, Equa
         self.lastUpdatedAt = lastUpdatedAt
         self.statuslineListening = statuslineListening
         self.statuslineConfigured = statuslineConfigured
+        self.fiveHourQuota = fiveHourQuota
+        self.weeklyQuota = weeklyQuota
+        self.quotaPools = quotaPools
     }
 }
 
@@ -194,6 +203,32 @@ public struct QuotaWindow: Codable, Sendable, Equatable {
     public let resetsAt: Date?
 
     public init(kind: QuotaWindowKind, usedPercent: Double, resetsAt: Date? = nil) {
+        self.kind = kind
+        self.usedPercent = min(max(usedPercent, 0), 100)
+        self.resetsAt = resetsAt
+    }
+
+    public var remainingPercent: Double {
+        min(max(100 - usedPercent, 0), 100)
+    }
+}
+
+public struct NamedQuotaWindow: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let label: String
+    public let kind: QuotaWindowKind
+    public let usedPercent: Double
+    public let resetsAt: Date?
+
+    public init(
+        id: String,
+        label: String,
+        kind: QuotaWindowKind,
+        usedPercent: Double,
+        resetsAt: Date? = nil
+    ) {
+        self.id = id
+        self.label = label
         self.kind = kind
         self.usedPercent = min(max(usedPercent, 0), 100)
         self.resetsAt = resetsAt
@@ -332,11 +367,17 @@ public struct AgentMonitorSnapshot: Codable, Sendable, Equatable {
                 return .codex
             case .claude where enabled.contains(.claude):
                 return .claude
+            case .antigravity where enabled.contains(.antigravity):
+                return .antigravity
             default:
                 let latestWithQuota = sessions
                     .filter { enabled.contains($0.source) && $0.primaryQuota != nil }
                     .max(by: { $0.updatedAt < $1.updatedAt })?.source
                 if let latestWithQuota { return latestWithQuota }
+                let latestStatusQuota = sourceStatuses
+                    .filter { enabled.contains($0.source) && $0.latestQuotaPercent != nil }
+                    .max(by: { ($0.lastUpdatedAt ?? .distantPast) < ($1.lastUpdatedAt ?? .distantPast) })?.source
+                if let latestStatusQuota { return latestStatusQuota }
                 let latestAny = sessions
                     .filter { enabled.contains($0.source) }
                     .max(by: { $0.updatedAt < $1.updatedAt })?.source

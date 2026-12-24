@@ -9,6 +9,7 @@ public actor MockAgentMonitorService: AgentMonitorServiceProtocol {
     private var settings = AgentMonitorSettings()
     private var codexQuotaPercent: Double = 42
     private var claudeQuotaPercent: Double = 35
+    private var antigravityQuotaPercent: Double = 28
 
     public init() {
         var sc: AsyncStream<AgentMonitorSnapshot>.Continuation!
@@ -30,6 +31,11 @@ public actor MockAgentMonitorService: AgentMonitorServiceProtocol {
 
     public func refreshNow() async {
         publishSnapshot()
+    }
+
+    public func refreshQuota(for source: AgentSource) async -> String? {
+        publishSnapshot()
+        return nil
     }
 
     public func updateSettings(_ settings: AgentMonitorSettings) async {
@@ -92,7 +98,9 @@ public actor MockAgentMonitorService: AgentMonitorServiceProtocol {
                     activeSessionCount: 1,
                     latestQuotaPercent: primary?.usedPercent,
                     latestQuotaLabel: primary?.kind.displayLabel,
-                    lastUpdatedAt: now
+                    lastUpdatedAt: now,
+                    fiveHourQuota: fiveHour,
+                    weeklyQuota: weekly
                 )
             )
         } else {
@@ -127,11 +135,71 @@ public actor MockAgentMonitorService: AgentMonitorServiceProtocol {
                     latestQuotaLabel: primary?.kind.displayLabel,
                     lastUpdatedAt: now.addingTimeInterval(-180),
                     statuslineListening: true,
-                    statuslineConfigured: true
+                    statuslineConfigured: true,
+                    fiveHourQuota: fiveHour,
+                    weeklyQuota: weekly
                 )
             )
         } else {
             statuses.append(AgentSourceConnectionStatus(source: .claude, state: .disabled, summary: "未启用"))
+        }
+
+        if settings.antigravityEnabled {
+            let geminiFive = NamedQuotaWindow(
+                id: "gemini-5h",
+                label: "Gemini · 5小时",
+                kind: .fiveHour,
+                usedPercent: antigravityQuotaPercent,
+                resetsAt: now.addingTimeInterval(10_800)
+            )
+            let geminiWeek = NamedQuotaWindow(
+                id: "gemini-weekly",
+                label: "Gemini · 周额度",
+                kind: .weekly,
+                usedPercent: min(100, antigravityQuotaPercent * 0.75),
+                resetsAt: now.addingTimeInterval(432_000)
+            )
+            let thirdPartyFive = NamedQuotaWindow(
+                id: "3p-5h",
+                label: "3rd-party · 5小时",
+                kind: .fiveHour,
+                usedPercent: min(100, antigravityQuotaPercent + 12),
+                resetsAt: now.addingTimeInterval(10_800)
+            )
+            let fiveHour = QuotaWindow(kind: .fiveHour, usedPercent: thirdPartyFive.usedPercent, resetsAt: thirdPartyFive.resetsAt)
+            let weekly = QuotaWindow(kind: .weekly, usedPercent: geminiWeek.usedPercent, resetsAt: geminiWeek.resetsAt)
+            let session = AgentSessionSnapshot(
+                id: "mock-antigravity",
+                source: .antigravity,
+                projectName: "NotchPanel",
+                modelName: "gemini-4-neon",
+                state: .idle,
+                contextUsedPercent: 26,
+                contextUsedTokens: 260_000,
+                contextWindowTokens: 1_000_000,
+                fiveHourQuota: fiveHour,
+                weeklyQuota: weekly,
+                updatedAt: now.addingTimeInterval(-60)
+            )
+            sessions.append(session)
+            let primary = session.primaryQuota
+            statuses.append(
+                AgentSourceConnectionStatus(
+                    source: .antigravity,
+                    state: .connected,
+                    summary: "已连接 · \(Int((primary?.usedPercent ?? 0).rounded()))%",
+                    activeSessionCount: 1,
+                    latestQuotaPercent: primary?.usedPercent,
+                    latestQuotaLabel: primary?.kind.displayLabel,
+                    lastUpdatedAt: now.addingTimeInterval(-60),
+                    statuslineListening: true,
+                    fiveHourQuota: fiveHour,
+                    weeklyQuota: weekly,
+                    quotaPools: [geminiFive, geminiWeek, thirdPartyFive]
+                )
+            )
+        } else {
+            statuses.append(AgentSourceConnectionStatus(source: .antigravity, state: .disabled, summary: "未启用"))
         }
 
         let preferred: AgentSessionSnapshot? = {

@@ -38,21 +38,21 @@ enum ClaudeLogAdapter {
     }
 }
 
-struct StatuslineReport: Sendable {
+struct StatuslinePayload: Sendable {
     let quotas: LogQuotas
-    let received: Date
+    let observedAt: Date?
 }
 
-func normalizeStatuslineQuota(_ report: StatuslineReport?, now: Date) -> LogQuotas {
-    guard let report, now.timeIntervalSince(report.received) < 21_600 else { return LogQuotas() }
-    return report.quotas.normalized(now)
-}
+typealias StatuslineDelivery = (AgentSource, StatuslinePayload) -> Void
+protocol StatuslineListening: AnyObject {}
+typealias StatuslineFactory = (DispatchQueue, DispatchGroup, @escaping StatuslineDelivery) -> (any StatuslineListening)?
 
-func parseStatuslineHTTPRequest(_ data: Data) -> LogQuotas? {
+func parseStatuslineHTTPRequest(_ data: Data) -> (source: AgentSource, payload: StatuslinePayload)? {
     guard data.count <= 65_536, let split = data.range(of: Data("\r\n\r\n".utf8)),
           let header = String(data: data[..<split.lowerBound], encoding: .utf8) else { return nil }
     let lines = header.components(separatedBy: "\r\n")
-    guard lines.first == "POST /usage/claude HTTP/1.1" || lines.first == "POST /usage/claude HTTP/1.0" else { return nil }
+    guard let request = lines.first?.split(separator: " "), request.count == 3, request[0] == "POST",
+          request[2] == "HTTP/1.1" || request[2] == "HTTP/1.0" else { return nil }
     let body = data[split.upperBound...]
     for line in lines.dropFirst() {
         let pair = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
@@ -64,24 +64,30 @@ func parseStatuslineHTTPRequest(_ data: Data) -> LogQuotas? {
         default: break
         }
     }
-    guard let object = try? JSONSerialization.jsonObject(with: body) as? LogObject,
-          let limits = object["rate_limits"] as? LogObject else { return nil }
-    let five = (limits["five_hour"] as? LogObject).flatMap { quotaWindow($0, kind: .fiveHour) }
-    let week = (limits["seven_day"] as? LogObject).flatMap { quotaWindow($0, kind: .weekly) }
-    guard five != nil || week != nil else { return nil }
-    return LogQuotas(five: five, week: week)
+    guard let object = quotaObject(body) else { return nil }
+    switch request[1] {
+    case "/usage/antigravity":
+        guard let payload = AntigravityQuotaClient.statusline(object) else { return nil }
+        return (.antigravity, payload)
+    case "/usage/claude":
+        guard let limits = object["rate_limits"] as? LogObject else { return nil }
+        let quotas = ClaudeQuotaClient.windows(limits)
+        guard !quotas.isEmpty else { return nil }
+        return (.claude, .init(quotas: quotas, observedAt: nil))
+    default: return nil
+    }
 }
 
 // Nonblocking sockets share the monitor queue. Cancellation owns the last close.
-final class StatuslineReceiver {
+final class StatuslineReceiver: StatuslineListening {
     private let queue: DispatchQueue
     private let releases: DispatchGroup
-    private let deliver: (LogQuotas) -> Void
+    private let deliver: StatuslineDelivery
     private var listener: DispatchSourceRead?
     private var deadlines: [Int32: DispatchSourceTimer] = [:]
     private var clients: [Int32: DispatchSourceRead] = [:]
 
-    init?(port: UInt16, queue: DispatchQueue, releases: DispatchGroup, deliver: @escaping (LogQuotas) -> Void) {
+    init?(port: UInt16, queue: DispatchQueue, releases: DispatchGroup, deliver: @escaping StatuslineDelivery) {
         self.queue = queue
         self.releases = releases
         self.deliver = deliver
@@ -139,8 +145,8 @@ final class StatuslineReceiver {
             if n < 0 && (errno == EAGAIN || errno == EINTR) { return }
             if n > 0 {
                 request.append(contentsOf: bytes.prefix(n))
-                if let quotas = parseStatuslineHTTPRequest(request) {
-                    self.deliver(quotas)
+                if let (source, payload) = parseStatuslineHTTPRequest(request) {
+                    self.deliver(source, payload)
                     let reply = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
                     _ = reply.withCString { send(fd, $0, reply.utf8.count, 0) }
                 } else if request.count < 65_536 { return }

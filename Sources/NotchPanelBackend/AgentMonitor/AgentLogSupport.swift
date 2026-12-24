@@ -72,33 +72,33 @@ func tokenSum(_ object: LogObject, _ fields: String...) -> Int {
 }
 
 func quotaWindow(_ object: LogObject, kind: QuotaWindowKind) -> QuotaWindow? {
-    let value = object["used_percent"] ?? object["used_percentage"] ?? object["usedPercent"]
-    guard let percent = value as? Double, percent.isFinite else { return nil }
-    let reset = object["resets_at"] ?? object["resetsAt"]
-    var date: Date?
-    if let seconds = reset as? Double {
-        date = Date(timeIntervalSince1970: seconds >= 1e12 ? seconds / 1000 : seconds)
-    } else if let string = reset as? String {
-        let formatter = ISO8601DateFormatter()
-        date = formatter.date(from: string)
-        if date == nil {
-            formatter.formatOptions.insert(.withFractionalSeconds)
-            date = formatter.date(from: string)
-        }
-    }
-    return QuotaWindow(kind: kind, usedPercent: percent, resetsAt: date)
+    let value = object["utilization"] ?? object["used_percent"] ?? object["used_percentage"] ?? object["usedPercent"]
+    guard let percent = quotaNumber(value), (0...100).contains(percent) else { return nil }
+    return QuotaWindow(kind: kind, usedPercent: percent, resetsAt: quotaDate(object["resets_at"] ?? object["resetsAt"]))
 }
 
 struct LogQuotas: Sendable {
     var five: QuotaWindow?
     var week: QuotaWindow?
+    var pools: [NamedQuotaWindow] = []
+
+    var isEmpty: Bool { five == nil && week == nil && pools.isEmpty }
+
+    var primary: QuotaWindow? {
+        [week, five].compactMap { $0 }.max { $0.usedPercent < $1.usedPercent }
+            ?? pools.max { $0.usedPercent < $1.usedPercent }?.window
+    }
 
     func normalized(_ now: Date) -> Self {
-        func current(_ window: QuotaWindow?) -> QuotaWindow? {
-            guard let window, let reset = window.resetsAt, reset <= now else { return window }
-            return QuotaWindow(kind: window.kind, usedPercent: 0, resetsAt: reset)
+        Self(five: five?.normalized(now), week: week?.normalized(now), pools: pools.map { $0.normalized(now) })
+    }
+
+    mutating func summarizePools() {
+        func maximum(_ kind: QuotaWindowKind) -> QuotaWindow? {
+            pools.filter { $0.kind == kind }.max { $0.usedPercent < $1.usedPercent }?.window
         }
-        return Self(five: current(five), week: current(week))
+        five = maximum(.fiveHour)
+        week = maximum(.weekly)
     }
 }
 
@@ -111,6 +111,7 @@ struct ParsedLog {
     var used: Int?
     var window: Int?
     var quotas = LogQuotas()
+    var quotaObservedAt: Date?
     var turnID: String?
     var completedTurnID: String?
     var completedIDs = Set<String>()

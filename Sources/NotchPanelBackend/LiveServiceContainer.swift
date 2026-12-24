@@ -25,8 +25,9 @@ public enum LiveServiceContainer {
         let initial = data.flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
         let monitor = agentRoots.map { roots in
             LiveAgentMonitorService(codexRoot: roots.codex, claudeRoot: roots.claude,
-                                    antigravityRoot: roots.antigravity, claudeStatuslinePort: claudeStatuslinePort)
-        } ?? LiveAgentMonitorService()
+                                    antigravityRoot: roots.antigravity, claudeStatuslinePort: claudeStatuslinePort,
+                                    cacheDirectory: root)
+        } ?? LiveAgentMonitorService(cacheDirectory: root)
 
         return ServiceContainer(
             todoStore: todoStore,

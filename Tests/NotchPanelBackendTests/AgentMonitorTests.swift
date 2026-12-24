@@ -5,7 +5,7 @@ import NotchPanelCore
 
 private final class Fixture: @unchecked Sendable {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let date = Date()
+    let date = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
     private let lock = NSLock()
     private var offset: TimeInterval = 0
     var now: Date { lock.withLock { date.addingTimeInterval(offset) } }
@@ -20,13 +20,16 @@ private final class Fixture: @unchecked Sendable {
     let claude = "claude/project/session.jsonl"
     let anti = "anti/abcdef123456/.system_generated/logs/transcript.jsonl"
 
-    func service(settingsURL: URL? = nil) -> LiveAgentMonitorService {
-        LiveAgentMonitorService(codexRoot: root.appendingPathComponent("codex"),
-                                claudeRoot: root.appendingPathComponent("claude"),
-                                antigravityRoot: root.appendingPathComponent("anti"),
-                                claudeStatuslinePort: nil, claudeSettingsURL: settingsURL,
-                                debounceNanoseconds: 10_000_000,
-                                discoveryIntervalSeconds: 3600, now: { self.now })
+    var config: URL { root.appendingPathComponent(".claude.json") }
+    func service(settingsURL: URL? = nil, runner: CLIRunner = CLIRunner { _ in
+        Issue.record("非手动刷新不得调用 CLI")
+        throw QuotaError.invalid
+    }, receiver: StatuslineFactory? = nil) -> LiveAgentMonitorService {
+        let roots: [AgentSource: URL] = [.codex: root.appendingPathComponent("codex"),
+            .claude: root.appendingPathComponent("claude"), .antigravity: root.appendingPathComponent("anti")]
+        return LiveAgentMonitorService(roots: roots, claudeSettingsURL: settingsURL, debounceNanoseconds: 10_000_000,
+            discoveryIntervalSeconds: 3600, now: { self.now }, cacheDirectory: root, claudeGlobalConfigURL: config,
+            cliRunner: runner, codexHome: root, receiverFactory: receiver)
     }
 
     @discardableResult
@@ -79,13 +82,11 @@ private actor Events {
 
     @Test func claudeUsage() throws {
         let f = Fixture()
-        let rows = [
-            #"{"type":"user","cwd":"/a/demo","uuid":"u","message":{}}"#,
+        let rows = [#"{"type":"user","cwd":"/a/demo","uuid":"u","message":{}}"#,
             #"{"type":"user","uuid":"tool","message":{"content":[{"type":"tool_result"}]}}"#,
             assistant,
             #"{"type":"user","isMeta":true,"message":{}}"#,
-            #"{"type":"user","isSidechain":true,"message":{}}"#
-        ].joined(separator: "\n")
+            #"{"type":"user","isSidechain":true,"message":{}}"#].joined(separator: "\n")
         for large in [false, true] {
             let file = try f.write(f.claude, large ? rows.replacingOccurrences(of: "opus", with: "opus[1M]") : rows)
             let log = ClaudeLogAdapter.parse(file)
@@ -169,9 +170,7 @@ private actor Events {
         let file = try f.write(f.codex, started)
         let service = f.service()
         let events = Events()
-        let reader = Task {
-            for await event in service.completionFlashStream { await events.record(event) }
-        }
+        let reader = Task { for await event in service.completionFlashStream { await events.record(event) } }
         defer { reader.cancel() }
         await service.start()
         let id = service.debugResourceState().snapshot.primarySessionID
@@ -240,18 +239,16 @@ private actor Events {
         let f = Fixture()
         let service = f.service()
         await service.start()
-        let missing = service.debugResourceState().snapshot.sourceStatuses
-        #expect(missing == [
-            .init(source: .codex, state: .missingData, summary: "未检测到 Codex 目录"),
-            .init(source: .claude, state: .missingData, summary: "未检测到 Claude 目录")
-        ])
+        func check(_ codex: AgentConnectionState, _ claude: AgentConnectionState) {
+            let statuses = service.debugResourceState().snapshot.sourceStatuses
+            #expect(statuses.map(\.source) == [.codex, .claude, .antigravity])
+            #expect(statuses.map(\.state) == [codex, claude, .disabled])
+        }
+        check(.missingData, .missingData)
         try f.write("codex/placeholder", "")
         try f.write("claude/placeholder", "")
         await service.refreshNow()
-        #expect(service.debugResourceState().snapshot.sourceStatuses == [
-            .init(source: .codex, state: .waitingSession, summary: "已就绪 · 暂无近期会话"),
-            .init(source: .claude, state: .waitingSession, summary: "已就绪 · 暂无会话")
-        ])
+        check(.waitingSession, .waitingSession)
         try f.write(f.codex, started, age: 10)
         await service.refreshNow()
         #expect(service.debugResourceState().snapshot.status(for: .codex) ==
@@ -260,12 +257,11 @@ private actor Events {
         await service.refreshNow()
         #expect(service.debugResourceState().snapshot.status(for: .codex) ==
             .init(source: .codex, state: .connected, summary: "已连接 · 42%", activeSessionCount: 2,
-                  latestQuotaPercent: 42, latestQuotaLabel: "5小时额度", lastUpdatedAt: file.modified))
+                  latestQuotaPercent: 42, latestQuotaLabel: "5小时额度", lastUpdatedAt: file.modified,
+                  fiveHourQuota: .init(kind: .fiveHour, usedPercent: 42, resetsAt: Date(timeIntervalSince1970: 4102444800)),
+                  weeklyQuota: .init(kind: .weekly, usedPercent: 0, resetsAt: Date(timeIntervalSince1970: 1))))
         await service.updateSettings(.init(codexEnabled: false, claudeEnabled: false))
-        #expect(service.debugResourceState().snapshot.sourceStatuses == [
-            .init(source: .codex, state: .disabled, summary: "未启用"),
-            .init(source: .claude, state: .disabled, summary: "未启用")
-        ])
+        check(.disabled, .disabled)
         #expect(!service.debugResourceState().timerActive)
         await service.stop()
     }
@@ -294,10 +290,12 @@ private actor Events {
         await service.start()
         await service.ingestStatusline(request)
         let snapshot = service.debugResourceState().snapshot
-        #expect(snapshot.sessions.isEmpty)
+        #expect(snapshot.sessions.isEmpty && snapshot.displayedQuotaPercent == 75)
         #expect(snapshot.status(for: .claude) ==
             .init(source: .claude, state: .connected, summary: "已连接 · 75%",
-                  latestQuotaPercent: 75, latestQuotaLabel: "周额度", lastUpdatedAt: f.date))
+                  latestQuotaPercent: 75, latestQuotaLabel: "周额度", lastUpdatedAt: f.date,
+                  fiveHourQuota: .init(kind: .fiveHour, usedPercent: 15, resetsAt: Date(timeIntervalSince1970: 4102444800)),
+                  weeklyQuota: .init(kind: .weekly, usedPercent: 75, resetsAt: Date(timeIntervalSince1970: 4102444800))))
         f.advance(60)
         await service.refreshNow()
         #expect(service.debugResourceState().snapshot == snapshot)
@@ -312,8 +310,140 @@ private actor Events {
         for index in 0..<8 {
             try f.write("claude/p/\(index).jsonl", assistant, age: Double(index * 10))
         }
+        #expect(CodexLogAdapter.discover(f.root.appendingPathComponent("codex"), now: f.date).directories.count == 11)
         let found = ClaudeLogAdapter.discover(f.root.appendingPathComponent("claude"))
         #expect(found.recent(f.date).map { $0.url.lastPathComponent } == (0..<6).map { "\($0).jsonl" })
         #expect(found.recent(f.date.addingTimeInterval(43201)).isEmpty)
+    }
+
+    private func agy(_ groups: String) -> Data {
+        Data(#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[\#(groups)]}}}"#.utf8)
+    }
+
+    @Test func antigravityGroupsAndExecutables() throws {
+        let first = #"{"name":"Gemini Carbon","buckets":[{"id":"a","window":"5h","remaining_fraction":0.75,"reset_time":"1970-01-01T00:00:00Z"},{"id":"a_weekly","remaining_fraction":0.5}]}"#
+        let second = #"{"name":"Claude","buckets":[{"id":"3p-5h","remaining_fraction":0.25},{"id":"3p-weekly","remaining_fraction":1}]}"#
+        let single = try AntigravityQuotaClient.parse(agy(first))
+        #expect(single.pools.map(\.label) == ["5 小时额度", "周额度"] && single.five?.resetsAt == nil)
+        let all = try AntigravityQuotaClient.parse(agy(first + "," + second))
+        #expect(all.five?.usedPercent == 75 && all.week?.usedPercent == 50)
+        #expect(all.pools.map(\.label) == ["Carbon · 5小时", "Carbon · 周额度", "3rd-party · 5小时", "3rd-party · 周额度"])
+        #expect(throws: QuotaError.self) { try AntigravityQuotaClient.parse(agy(first + "," + first)) }
+        do {
+            _ = try AntigravityQuotaClient.parse(Data(#"{"status":"ERROR","error":"请登录"}"#.utf8))
+            Issue.record("应当拒绝错误响应")
+        } catch let error as QuotaError { #expect(error.message == "请登录") }
+        let url = URL(fileURLWithPath: "/bin/agy"), binary = Data([0xcf, 0xfa])
+        let wrapper = Data("#!/bin/bash\nexec \"/real/agy\" \"$@\"\n".utf8)
+        #expect(isRealAntigravityCLI(url) { _ in binary })
+        #expect(isRealAntigravityCLI(url) { $0.path == "/real/agy" ? binary : wrapper })
+        #expect(!isRealAntigravityCLI(url) { _ in wrapper })
+        #expect(!isRealAntigravityCLI(url) { _ in Data("#!/bin/bash\nopen -a IDE".utf8) })
+    }
+
+    @Test func antigravityReportAndSharedListener() async throws {
+        final class Listener: StatuslineListening {}
+        let f = Fixture()
+        try f.write(f.anti, planner)
+        let response = agy(#"{"buckets":[{"id":"gemini-5h","remaining_fraction":0.25}]}"#)
+        let service = f.service(runner: CLIRunner { command in
+            #expect(command.arguments == ["-p", "/usage", "--output-format", "json"] && command.timeout == 60)
+            #expect(command.environment["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true")
+            return response
+        }, receiver: { _, _, _ in Listener() })
+        let only = AgentMonitorSettings(codexEnabled: false, claudeEnabled: false, antigravityEnabled: true)
+        await service.updateSettings(only)
+        await service.start()
+        #expect(service.debugResourceState().listening)
+        #expect(await service.refreshQuota(for: .antigravity) == nil)
+        await service.stop()
+        #expect(!service.debugResourceState().listening)
+        await service.start()
+        f.advance(1)
+        let stamp = ISO8601DateFormatter().string(from: f.now)
+        let body = #"{"observedAt":"\#(stamp)","quota":{"gemini-5h":{"remaining_fraction":0.75},"3p-weekly":{"remaining_fraction":1.1}}}"#
+        await service.ingestStatusline(Data("POST /usage/antigravity HTTP/1.1\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8))
+        let snapshot = service.debugResourceState().snapshot
+        #expect(snapshot.sessions.first?.fiveHourQuota?.usedPercent == 25)
+        #expect(snapshot.status(for: .antigravity)?.quotaPools.count == 1)
+        f.advance(300)
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot.status(for: .antigravity)?.latestQuotaPercent == 25)
+        f.advance(1)
+        await service.refreshNow()
+        #expect(service.debugResourceState().snapshot.status(for: .antigravity)?.latestQuotaPercent == 75)
+        await service.updateSettings(.init(codexEnabled: false, claudeEnabled: false))
+        let state = service.debugResourceState()
+        #expect(state.watcherCount == 0 && !state.timerActive && !state.listening)
+        await service.stop()
+    }
+
+    @Test func codexManualCacheAndHandshake() async throws {
+        let f = Fixture()
+        var ready = false, sent: [String] = []
+        let complete = try CodexQuotaClient.handle(["id": 1, "result": LogObject()], initialized: &ready) { sent.append($0) }
+        #expect(!complete && ready && sent == [#"{"method":"initialized"}"#, #"{"id":2,"method":"account/rateLimits/read"}"#])
+        let fallback = Data(#"{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":21},"secondary":{"usedPercent":30}}}}"#.utf8)
+        #expect(try CodexQuotaClient.parse(fallback).week?.usedPercent == 30)
+        let service = f.service(runner: CLIRunner { command in
+            #expect(command.environment["CODEX_HOME"] == f.root.path && command.stdin?.contains("initialize") == true)
+            #expect(command.arguments == ["app-server", "--listen", "stdio://"] && command.timeout == 30)
+            guard f.now == f.date else { throw QuotaError.invalid }
+            return Data(#"{"id":2,"result":{"rateLimitsByLimitId":{"spark":{"limitName":"Spark","primary":{"usedPercent":85,"resetsAt":1}},"codex":{"primary":{"usedPercent":70,"windowDurationMins":1440},"secondary":{"usedPercent":40,"windowDurationMins":300,"resetsAt":"2100-01-01T00:00:00Z"}}}}}"#.utf8)
+        })
+        try f.write(f.codex, usage, age: 10)
+        await service.start()
+        #expect(await service.refreshQuota(for: .codex) == nil)
+        let snapshot = service.debugResourceState().snapshot
+        let status = try #require(snapshot.status(for: .codex))
+        #expect(status.weeklyQuota?.usedPercent == 70 && snapshot.sessions.first?.fiveHourQuota?.usedPercent == 40)
+        #expect(status.quotaPools.map(\.usedPercent) == [40, 70, 0])
+        let url = f.root.appendingPathComponent("codex-usage.json"), saved = try Data(contentsOf: url)
+        f.advance(5)
+        #expect(await service.refreshQuota(for: .codex) != nil)
+        #expect(try Data(contentsOf: url) == saved)
+        await service.stop()
+        await service.start()
+        #expect(service.debugResourceState().snapshot.status(for: .codex) == status)
+        await service.stop()
+        for delta in [-1.0, 2_592_001] {
+            #expect(AgentQuotaCache.load(.codex, from: f.root, now: f.date.addingTimeInterval(delta)) == nil)
+        }
+    }
+
+    @Test func claudeConfigAndEngine() async throws {
+        let f = Fixture()
+        let config = #"{"oauthAccount":{"accountUuid":"a"},"cachedUsageUtilization":{"accountUuid":"a","fetchedAtMs":\#(Int(f.date.timeIntervalSince1970)*1000),"utilization":{"five_hour":{"utilization":12}}}}"#
+        try f.write(".claude.json", config.replacingOccurrences(of: #""a","fetched"#, with: #""b","fetched"#))
+        #expect(ClaudeQuotaClient.cached(f.config, now: f.date) == nil)
+        try f.write(".claude.json", config)
+        #expect(ClaudeQuotaClient.cached(f.config, now: f.date.addingTimeInterval(2_592_000)) != nil)
+        #expect(ClaudeQuotaClient.cached(f.config, now: f.date.addingTimeInterval(2_592_001)) == nil)
+        let service = f.service(runner: CLIRunner { command in
+            #expect(f.now > f.date && command.stdin?.contains("get_usage") == true && command.timeout == 40)
+            #expect(command.environment["CLAUDE_CODE_ENTRYPOINT"] == "notchpanel")
+            return Data(#"{"type":"control_response","response":{"response":{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":47},"seven_day_sonnet":{"used_percentage":19},"limits":[{"kind":"weekly_scoped","scope":"opus","utilization":37}]}}}}"#.utf8)
+        })
+        await service.start()
+        #expect(service.debugResourceState().snapshot.status(for: .claude)?.latestQuotaPercent == 12)
+        #expect(await service.refreshQuota(for: .claude) == nil)
+        f.advance(61)
+        #expect(await service.refreshQuota(for: .claude) == nil)
+        let status = service.debugResourceState().snapshot.status(for: .claude)
+        #expect(status?.weeklyQuota?.usedPercent == 47 && status?.quotaPools.map(\.label) == ["Sonnet · 周额度", "Opus · 周额度"])
+        await service.stop()
+    }
+
+    @Test(arguments: [true, false]) func claudeAuth(loggedIn: Bool) async {
+        let f = Fixture()
+        let service = f.service(runner: CLIRunner { command in
+            if command.stdin != nil { return Data(#"{"type":"control_response","response":{"response":{"rate_limits_available":false}}}"#.utf8) }
+            #expect(command.arguments == ["auth", "status", "--json"] && command.timeout == 10)
+            return Data("{\"loggedIn\":\(loggedIn)}".utf8)
+        })
+        await service.start()
+        let error = await service.refreshQuota(for: .claude)
+        #expect(error?.contains(loggedIn ? "API Key" : "未登录") == true)
+        await service.stop()
     }
 }

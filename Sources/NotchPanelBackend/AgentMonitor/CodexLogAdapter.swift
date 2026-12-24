@@ -5,7 +5,7 @@ enum CodexLogAdapter {
     static func discover(_ root: URL, now: Date) -> LogDiscovery {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
-        let days = (0...2).compactMap { offset -> URL? in
+        let days = (0...9).compactMap { offset -> URL? in
             guard let date = calendar.date(byAdding: .day, value: -offset, to: now) else { return nil }
             let c = calendar.dateComponents([.year, .month, .day], from: date)
             guard let y = c.year, let m = c.month, let d = c.day else { return nil }
@@ -40,7 +40,12 @@ enum CodexLogAdapter {
                         }
                     }
                     if let limits = payload["rate_limits"] as? LogObject {
-                        apply(limits, to: &log.quotas)
+                        let quotas = windows(limits)
+                        if !quotas.isEmpty {
+                            if let five = quotas.five { log.quotas.five = five }
+                            if let week = quotas.week { log.quotas.week = week }
+                            log.quotaObservedAt = quotaDate(row["timestamp"]) ?? file.modified
+                        }
                     }
                 default: break
                 }
@@ -50,12 +55,13 @@ enum CodexLogAdapter {
         return log
     }
 
-    private static func apply(_ limits: LogObject, to quotas: inout LogQuotas) {
+    static func windows(_ limits: LogObject) -> LogQuotas {
+        var quotas = LogQuotas()
         for key in ["primary", "secondary"] {
             guard let entry = limits[key] as? LogObject else { continue }
             let kind: QuotaWindowKind
-            if let value = entry["window_minutes"] {
-                guard let minutes = value as? Double else { continue }
+            if let value = entry["window_minutes"] ?? entry["windowDurationMins"], !(value is NSNull) {
+                guard let minutes = quotaNumber(value) else { continue }
                 if minutes <= 360 { kind = .fiveHour }
                 else if minutes >= 1440 { kind = .weekly }
                 else { continue }
@@ -65,5 +71,6 @@ enum CodexLogAdapter {
             guard let window = quotaWindow(entry, kind: kind) else { continue }
             if kind == .fiveHour { quotas.five = window } else { quotas.week = window }
         }
+        return quotas
     }
 }

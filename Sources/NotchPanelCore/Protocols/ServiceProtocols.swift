@@ -82,10 +82,12 @@ public protocol AgentMonitorServiceProtocol: Sendable {
     func start() async
     func stop() async
     func refreshNow() async
+    func refreshQuota(for source: AgentSource) async -> String?
 }
 
 public extension AgentMonitorServiceProtocol {
     func refreshNow() async {}
+    func refreshQuota(for source: AgentSource) async -> String? { nil }
 }
 
 public protocol TodoInboxServiceProtocol: Sendable {

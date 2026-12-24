@@ -158,6 +158,9 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
     public var showDualBars: Bool
     public var leftBarSource: AgentSource
     public var rightBarSource: AgentSource
+    public var codexPace: QuotaRefreshPace
+    public var claudePace: QuotaRefreshPace
+    public var antigravityPace: QuotaRefreshPace
 
     public init(
         enabled: Bool = true,
@@ -168,7 +171,10 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         barDisplayPreference: AgentBarDisplayPreference = .autoLatest,
         showDualBars: Bool = true,
         leftBarSource: AgentSource = .codex,
-        rightBarSource: AgentSource = .claude
+        rightBarSource: AgentSource = .claude,
+        codexPace: QuotaRefreshPace = .defaultPace(for: .codex),
+        claudePace: QuotaRefreshPace = .defaultPace(for: .claude),
+        antigravityPace: QuotaRefreshPace = .defaultPace(for: .antigravity)
     ) {
         self.enabled = enabled
         self.hoverPopoverEnabled = hoverPopoverEnabled
@@ -186,6 +192,9 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         }()
         self.leftBarSource = resolvedLeft
         self.rightBarSource = resolvedRight
+        self.codexPace = codexPace
+        self.claudePace = claudePace
+        self.antigravityPace = antigravityPace
     }
 
     public init(from decoder: Decoder) throws {
@@ -203,6 +212,9 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         self.rightBarSource = (decodedRight.supportsLocalQuota && decodedRight != self.leftBarSource)
             ? decodedRight
             : (self.leftBarSource == .codex ? .claude : .codex)
+        self.codexPace = try c.decodeIfPresent(QuotaRefreshPace.self, forKey: .codexPace) ?? .defaultPace(for: .codex)
+        self.claudePace = try c.decodeIfPresent(QuotaRefreshPace.self, forKey: .claudePace) ?? .defaultPace(for: .claude)
+        self.antigravityPace = try c.decodeIfPresent(QuotaRefreshPace.self, forKey: .antigravityPace) ?? .defaultPace(for: .antigravity)
     }
 
     public var enabledQuotaSources: [AgentSource] {
@@ -210,6 +222,7 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         var sources: [AgentSource] = []
         if codexEnabled { sources.append(.codex) }
         if claudeEnabled { sources.append(.claude) }
+        if antigravityEnabled { sources.append(.antigravity) }
         return sources
     }
 
@@ -220,6 +233,32 @@ public struct AgentMonitorSettings: Codable, Sendable, Equatable {
         case .claude: return claudeEnabled
         case .antigravity: return antigravityEnabled
         }
+    }
+
+    public func pace(for source: AgentSource) -> QuotaRefreshPace {
+        switch source {
+        case .codex: return codexPace
+        case .claude: return claudePace
+        case .antigravity: return antigravityPace
+        }
+    }
+
+    public mutating func setPace(_ pace: QuotaRefreshPace, for source: AgentSource) {
+        switch source {
+        case .codex: codexPace = pace
+        case .claude: claudePace = pace
+        case .antigravity: antigravityPace = pace
+        }
+    }
+
+    public var isPaceSpreadEnabled: Bool {
+        codexPace.spread || claudePace.spread || antigravityPace.spread
+    }
+
+    public mutating func setAllPaceSpread(_ enabled: Bool) {
+        codexPace.spread = enabled
+        claudePace.spread = enabled
+        antigravityPace.spread = enabled
     }
 }
 
