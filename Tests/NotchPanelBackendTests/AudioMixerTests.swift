@@ -5,6 +5,22 @@ import NotchPanelCore
 
 @Suite("AudioMixerTests")
 struct AudioMixerTests {
+    @Test func idleRecordingCommandsThrowWithoutFailureEvents() async {
+        let stream: AsyncStream<AudioRecorderEvent>
+        do {
+            let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let service = LiveAudioRecordingService(baseDir: tempDir)
+            stream = service.stateStream
+            await #expect(throws: RecordingError.state) { try await service.pauseRecording() }
+            await #expect(throws: RecordingError.state) { try await service.resumeRecording() }
+            await #expect(throws: RecordingError.state) { _ = try await service.stopRecording() }
+        }
+        // 服务析构时结束事件流，逐一检查缓冲事件，无需等待超时。
+        for await event in stream {
+            if case .failed = event { Issue.record("未开录时不应发送失败事件") }
+        }
+    }
+
     @Test func ringWrapAndOverflow() {
         let ring = LockFreeAudioRingBuffer(capacity: 3)
         func push(_ values: [Float]) -> Int {

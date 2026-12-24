@@ -53,6 +53,7 @@ public final class AppStore {
 
     // 实时录音与转写状态
     public var isRecording: Bool = false
+    public var isStartingRecording: Bool = false
     public var isRecordingPaused: Bool = false
     public var isSavingRecording: Bool = false
     public var activeRecordingSessionID: UUID?
@@ -359,8 +360,10 @@ public final class AppStore {
                     self.mixedLevel = 0
                 case .failed(let msg):
                     self.isRecording = false
+                    self.isStartingRecording = false
                     self.isRecordingPaused = false
                     self.isSavingRecording = false
+                    self.activeRecordingSessionID = nil
                     self.recordingTimerTask?.cancel()
                     self.showNotice("录音异常：\(msg)")
                 }

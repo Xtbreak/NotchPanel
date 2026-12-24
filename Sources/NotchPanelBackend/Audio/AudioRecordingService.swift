@@ -32,7 +32,9 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
                 do { continuation.resume(returning: try body()) }
                 catch {
                     let failure = error as? RecordingError ?? .capture
-                    events.yield(.failed(failure.rawValue))
+                    if failure != .state {
+                        events.yield(.failed(failure.rawValue))
+                    }
                     continuation.resume(throwing: failure)
                 }
             }
@@ -73,7 +75,13 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
     public func pauseRecording() async throws {
         try await perform { [self] in
             guard let active, !active.paused else { throw RecordingError.state }
-            try active.drain(events: events, flush: true)
+            do { try active.drain(events: events, flush: true) }
+            catch {
+                self.active = nil
+                active.close()
+                active.recorder.cancel()
+                throw error
+            }
             active.timer?.cancel()
             active.paused = true
             active.recorder.pause()
