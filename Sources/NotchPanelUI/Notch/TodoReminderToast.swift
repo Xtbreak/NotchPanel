@@ -8,6 +8,8 @@ public struct TodoReminderToastView: View {
     public let onSnooze: () -> Void
     public let onDismiss: () -> Void
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     public init(
         event: TodoReminderEvent,
         onComplete: @escaping () -> Void,
@@ -21,99 +23,71 @@ public struct TodoReminderToastView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+        HStack(spacing: NotchSpace.sm) {
+            Capsule(style: .continuous)
                 .fill(NotchTheme.priorityColor(event.item.priority.rawValue))
                 .frame(width: 2.5, height: 32)
 
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: NotchSpace.xxs) {
                     Text("待办到期")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(NotchTheme.warningAmber)
+                        .font(NotchType.captionSemibold)
+                        .foregroundStyle(NotchPalette.warning)
+                    Text("·")
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textTertiary)
                     Text(event.categoryName)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NotchTheme.textTertiary)
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textSecondary)
                 }
 
                 Text(event.item.text)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(NotchTheme.textPrimary)
+                    .font(NotchType.bodyMedium)
+                    .foregroundStyle(NotchPalette.textPrimary)
                     .lineLimit(2)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: NotchSpace.xs)
 
-            HStack(spacing: 6) {
+            HStack(spacing: NotchSpace.xxs) {
                 Button("完成") { onComplete() }
-                    .buttonStyle(NotchPillButtonStyle(prominent: true))
+                    .buttonStyle(NotchButtonStyle(role: .primary, compact: true))
 
                 Button("+10分") { onSnooze() }
-                    .buttonStyle(NotchPillButtonStyle(prominent: false))
+                    .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
 
-                Button {
-                    onDismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(NotchTheme.textTertiary)
-                        .frame(width: 22, height: 22)
-                }
-                .buttonStyle(.plain)
+                NotchIconButton(systemName: "xmark", size: 24, helpText: "关闭", action: onDismiss)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, 10)
-        .frame(width: 364)
+        .frame(width: 376)
         .background {
             ZStack {
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchTheme.popoverGraphite.opacity(0.95)
+                if !reduceTransparency {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                }
+                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(NotchTheme.warningAmber.opacity(0.28), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
+                .strokeBorder(NotchPalette.warning.opacity(0.32), lineWidth: 0.75)
         }
+        .preferredColorScheme(.dark)
     }
 }
 
+/// 兼容存量调用的统一按钮样式代理：内部完全遵循 NotchButtonStyle 墨岩规范（28pt 高、8pt 圆角、Signal Blue 主动作）。
 public struct NotchPillButtonStyle: ButtonStyle {
     public let prominent: Bool
-    @ViewState private var isHovered = false
 
     public init(prominent: Bool = false) {
         self.prominent = prominent
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(prominent ? Color.black.opacity(0.90) : NotchTheme.textPrimary.opacity(0.90))
-            .padding(.horizontal, 11)
-            .frame(height: NotchTheme.controlHeight)
-            .background(
-                prominent
-                    ? NotchTheme.textPrimary.opacity(configuration.isPressed ? 0.78 : (isHovered ? 0.98 : 0.92))
-                    : (configuration.isPressed
-                        ? NotchTheme.surfaceSelected
-                        : (isHovered ? NotchTheme.surfaceHover : NotchTheme.surfaceGraphite)),
-                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-            )
-            .overlay {
-                if !prominent {
-                    RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
-                        .strokeBorder(
-                            NotchTheme.cardSpecularStroke(highlighted: configuration.isPressed || isHovered),
-                            lineWidth: 0.7
-                        )
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeOut(duration: 0.11), value: configuration.isPressed)
-            .animation(.easeOut(duration: 0.12), value: isHovered)
-            .onHover { isHovered = $0 }
+        NotchButtonStyle(role: prominent ? .primary : .secondary).makeBody(configuration: configuration)
     }
 }

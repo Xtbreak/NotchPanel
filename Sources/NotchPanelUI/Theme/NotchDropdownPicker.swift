@@ -22,6 +22,8 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
     public let width: CGFloat?
     public let isDisabled: Bool
 
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isOpen = false
     @ViewState private var isTriggerHovered = false
     @ViewState private var triggerAnchorView: NSView?
@@ -48,41 +50,50 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
             guard !isDisabled else { return }
             toggleMenu()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: NotchSpace.xs) {
                 Text(selectedTitle)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(isDisabled ? NotchTheme.textTertiary : NotchTheme.textPrimary)
+                    .font(NotchType.callout)
+                    .foregroundStyle(isDisabled ? NotchPalette.textDisabled : NotchPalette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
 
-                Spacer(minLength: 4)
+                Spacer(minLength: NotchSpace.xxs)
 
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(isOpen ? NotchTheme.textPrimary : NotchTheme.textSecondary)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(isOpen ? NotchPalette.textPrimary : NotchPalette.textSecondary)
             }
             .padding(.horizontal, 10)
             .frame(minWidth: width ?? NotchTheme.settingsDropdownWidth, maxWidth: width, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
-                isOpen
-                    ? NotchTheme.surfaceSelected
-                    : (isTriggerHovered ? NotchTheme.surfaceHover : NotchTheme.surfaceGraphite),
-                in: RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                ZStack {
+                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                        .fill(isOpen ? NotchPalette.surface2 : NotchPalette.surface1)
+                    if isTriggerHovered && !isOpen && !isDisabled {
+                        RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                            .fill(NotchPalette.hoverOverlay)
+                    }
+                }
             )
             .overlay {
-                RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                     .strokeBorder(
-                        NotchTheme.cardSpecularStroke(highlighted: isOpen || isTriggerHovered),
-                        lineWidth: 0.7
+                        isOpen
+                            ? NotchPalette.accent.opacity(0.45)
+                            : NotchPalette.borderColor(for: contrast, strong: isTriggerHovered),
+                        lineWidth: contrast == .increased ? 1.0 : 0.75
                     )
             }
-            .contentShape(RoundedRectangle(cornerRadius: NotchTheme.controlCornerRadius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
             .background(AnchorViewFinder { view in
                 triggerAnchorView = view
             })
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
+        .opacity(isDisabled ? 0.40 : 1.0)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isTriggerHovered)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isOpen)
         .onHover { isTriggerHovered = $0 }
         .onDisappear { closeMenu() }
     }
@@ -336,6 +347,9 @@ private struct DropdownMenuListView<Value: Hashable>: View {
     let menuWidth: CGFloat
     let onSelect: (Value) -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
@@ -345,35 +359,35 @@ private struct DropdownMenuListView<Value: Hashable>: View {
                 Button {
                     onSelect(option.value)
                 } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: NotchSpace.xs) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(option.title)
-                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? NotchTheme.textPrimary : NotchTheme.textPrimary.opacity(0.86))
+                                .font(isSelected ? NotchType.calloutSemibold : NotchType.calloutRegular)
+                                .foregroundStyle(isSelected ? NotchPalette.textPrimary : NotchPalette.textPrimary.opacity(0.88))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
 
                             if let subtitle = option.subtitle, !subtitle.isEmpty {
                                 Text(subtitle)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(NotchTheme.textTertiary)
+                                    .font(NotchType.caption)
+                                    .foregroundStyle(NotchPalette.textTertiary)
                                     .lineLimit(1)
                             }
                         }
 
-                        Spacer(minLength: 6)
+                        Spacer(minLength: NotchSpace.xs)
 
                         Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(NotchTheme.controlAccent)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(NotchPalette.accent)
                             .opacity(isSelected ? 1 : 0)
                             .frame(width: 12)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        isHighlighted ? Color.white.opacity(0.085) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        isHighlighted ? NotchPalette.hoverOverlay : Color.clear,
+                        in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                     )
                     .contentShape(Rectangle())
                 }
@@ -384,18 +398,20 @@ private struct DropdownMenuListView<Value: Hashable>: View {
                 }
             }
         }
-        .padding(5)
+        .padding(NotchSpace.xxs)
         .frame(width: menuWidth)
         .background {
             ZStack {
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchTheme.popoverGraphite.opacity(0.95)
+                if !reduceTransparency {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                }
+                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.095), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
+                .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
         }
         .preferredColorScheme(.dark)
     }

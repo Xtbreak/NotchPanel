@@ -6,77 +6,72 @@ import SwiftUI
 /// 显式指向原生 SwiftUI.State 属性包装器，兼容仅安装 Command Line Tools（无完整 Xcode）的本机 Swift 6.4 构建环境
 public typealias ViewState<Value> = SwiftUI.State<Value>
 
-/// 苹果原生近黑石墨玻璃设计体系（主底 #111214，卡片 #1B1D20，细微透明描边与克制景深）
+/// 墨岩设计体系外观入口：对外保留存量静态属性名，内部全部收口至 NotchPalette / NotchRadius / NotchSpace / NotchMotion。
 public enum NotchTheme {
-    // MARK: - 尺寸与严格同心圆角体系（内圆角 = 外圆角 - 内边距）
+    // MARK: - 尺寸与严格同心圆角体系
     public static let panelWidth: CGFloat = 840
     public static let panelHeight: CGFloat = 468
-    public static let outerCornerRadius: CGFloat = 20
-    public static let outerPadding: CGFloat = 10
-    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 10pt
-    public static let cardPadding: CGFloat = 10
-    public static let controlCornerRadius: CGFloat = 7
-    /// 统一交互控件标准尺寸（按钮、下拉框、徽章高度完全对齐）
-    public static let controlHeight: CGFloat = 26
+    public static let outerCornerRadius: CGFloat = NotchRadius.panel // 20pt
+    public static let outerPadding: CGFloat = NotchSpace.xs          // 8pt（满足同心圆角 20 - 8 = 12pt）
+    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 12pt
+    public static let cardPadding: CGFloat = NotchSpace.sm           // 12pt
+    public static let controlCornerRadius: CGFloat = NotchRadius.s   // 8pt
+    /// 统一交互控件标准高度（按钮、下拉框、分段控件、输入框完全对齐）
+    public static let controlHeight: CGFloat = 28
     public static let settingsDropdownWidth: CGFloat = 180
     public static let settingsCompactDropdownWidth: CGFloat = 128
-    /// 全应用统一交互强调色（开关、选中态芯片统一使用）
-    public static let controlAccent = Color(red: 0.28, green: 0.66, blue: 1.0)
+    /// 全应用唯一交互信号色（Signal Blue）
+    public static let controlAccent = NotchPalette.accent
 
-    // MARK: - 近黑石墨主底与柔和浮层层级
+    // MARK: - 墨岩主底与表面阶梯
     public static let notchBlack = Color.black
-    /// 近黑石墨主底 (#111214)
-    public static let canvasGraphite = Color(red: 0.067, green: 0.071, blue: 0.078)
-    /// 卡片与浮层表面 (#1B1D20)
-    public static let surfaceGraphite = Color(red: 0.106, green: 0.114, blue: 0.125)
-    /// 悬停态微提亮 (#212428)
-    public static let surfaceHover = Color(red: 0.129, green: 0.141, blue: 0.157)
-    /// 选中态微提亮 (#272B30)
-    public static let surfaceSelected = Color(red: 0.153, green: 0.169, blue: 0.188)
-    /// 浮层弹出菜单底色 (#17191C)
-    public static let popoverGraphite = Color(red: 0.090, green: 0.098, blue: 0.110)
+    public static let canvasGraphite = NotchPalette.canvas
+    public static let surfaceGraphite = NotchPalette.surface1
+    public static let surfaceHover = NotchPalette.surface2
+    public static let surfaceSelected = NotchPalette.surface2
+    public static let popoverGraphite = NotchPalette.surface3
 
-    public static let cardSurface = surfaceGraphite.opacity(0.84)
-    public static let cardSurfaceHover = surfaceHover.opacity(0.90)
-    public static let cardSurfaceSelected = surfaceSelected.opacity(0.92)
-    public static let hairlineBorder = Color.white.opacity(0.085)
-    public static let subtleBorder = Color.white.opacity(0.055)
+    public static let cardSurface = NotchPalette.surface1
+    public static let cardSurfaceHover = NotchPalette.surface1
+    public static let cardSurfaceSelected = NotchPalette.surface2
+    public static let hairlineBorder = NotchPalette.borderHairline
+    public static let subtleBorder = NotchPalette.separator
 
-    // MARK: - 文字对比层级（主文字近白、次要柔和灰、元信息低对比灰）
-    public static let textPrimary = Color(red: 0.94, green: 0.95, blue: 0.97)
-    public static let textSecondary = Color(red: 0.62, green: 0.64, blue: 0.68)
-    public static let textTertiary = Color(red: 0.42, green: 0.44, blue: 0.49)
-    public static let textCompleted = Color(red: 0.34, green: 0.36, blue: 0.40)
+    // MARK: - 文字对比层级
+    public static let textPrimary = NotchPalette.textPrimary
+    public static let textSecondary = NotchPalette.textSecondary
+    public static let textTertiary = NotchPalette.textTertiary
+    public static let textCompleted = NotchPalette.textDisabled
 
-    // MARK: - 温润克制的苹果暗色系统语义色
-    public static let recordingAmber = Color(red: 1.0, green: 0.77, blue: 0.24)
-    public static let recordingCrimson = Color(red: 0.93, green: 0.32, blue: 0.36)
-    public static let quotaNormal = Color(red: 0.36, green: 0.74, blue: 0.92)
-    public static let contextNormal = Color(red: 0.32, green: 0.78, blue: 0.63)
-    public static let warningAmber = Color(red: 0.92, green: 0.67, blue: 0.28)
-    public static let criticalCoral = Color(red: 0.92, green: 0.39, blue: 0.43)
-    public static let completionPulse = Color(red: 0.74, green: 0.94, blue: 1.0)
-    public static let quotaFull = Color(red: 0.28, green: 0.66, blue: 1.0)
-    public static let quotaSufficient = Color(red: 0.24, green: 0.82, blue: 0.54)
-    public static let quotaModerate = Color(red: 0.96, green: 0.72, blue: 0.24)
-    public static let quotaLow = Color(red: 0.95, green: 0.36, blue: 0.40)
-    public static let claudeLavender = Color(red: 0.72, green: 0.56, blue: 0.96)
+    // MARK: - 语义色映射
+    public static let recordingAmber = NotchPalette.recordingAmber
+    public static let recordingCrimson = NotchPalette.recording
+    public static let quotaNormal = NotchPalette.accent
+    public static let contextNormal = NotchPalette.success
+    public static let warningAmber = NotchPalette.warning
+    public static let criticalCoral = NotchPalette.danger
+    public static let completionPulse = NotchPalette.completionPulse
+    public static let quotaFull = NotchPalette.quotaFull
+    public static let quotaSufficient = NotchPalette.quotaSufficient
+    public static let quotaModerate = NotchPalette.quotaModerate
+    public static let quotaLow = NotchPalette.quotaLow
+    public static let claudeLavender = NotchPalette.claudeLavender
     public static let completedCheckMuted = Color.white.opacity(0.28)
 
     public static func agentAccentColor(for source: AgentSource) -> Color {
         switch source {
-        case .codex: return quotaNormal
-        case .claude: return claudeLavender
-        case .antigravity: return contextNormal
+        case .codex: return NotchPalette.accent
+        case .claude: return NotchPalette.claudeLavender
+        case .antigravity: return NotchPalette.success
         }
     }
 
     public static func quotaTierColor(for tier: AgentQuotaTier) -> Color {
         switch tier {
-        case .full: return quotaFull
-        case .sufficient: return quotaSufficient
-        case .moderate: return quotaModerate
-        case .low: return quotaLow
+        case .full: return NotchPalette.quotaFull
+        case .sufficient: return NotchPalette.quotaSufficient
+        case .moderate: return NotchPalette.quotaModerate
+        case .low: return NotchPalette.quotaLow
         }
     }
 
@@ -90,20 +85,20 @@ public enum NotchTheme {
 
     public static func connectionColor(for state: AgentConnectionState) -> Color {
         switch state {
-        case .connected: return contextNormal
-        case .waitingQuota: return warningAmber
-        case .waitingSession: return textSecondary
-        case .missingData: return criticalCoral.opacity(0.85)
-        case .disabled: return textTertiary.opacity(0.6)
+        case .connected: return NotchPalette.success
+        case .waitingQuota: return NotchPalette.warning
+        case .waitingSession: return NotchPalette.textSecondary
+        case .missingData: return NotchPalette.danger
+        case .disabled: return NotchPalette.textDisabled
         }
     }
 
     public static func priorityColor(_ priority: String) -> Color {
         switch priority {
-        case "P0": return Color(red: 0.92, green: 0.39, blue: 0.43)
-        case "P1": return Color(red: 0.92, green: 0.67, blue: 0.28)
-        case "P2": return Color(red: 0.36, green: 0.67, blue: 0.94)
-        default: return Color(red: 0.34, green: 0.76, blue: 0.62)
+        case "P0": return NotchPalette.danger
+        case "P1": return NotchPalette.warning
+        case "P2": return NotchPalette.accent
+        default: return NotchPalette.success
         }
     }
 
@@ -112,48 +107,78 @@ public enum NotchTheme {
     }
 
     public static func contextColor(for percent: Double) -> Color {
-        if percent >= 82 { return criticalCoral }
-        if percent >= 60 { return warningAmber }
-        return contextNormal
+        if percent >= 82 { return NotchPalette.danger }
+        if percent >= 60 { return NotchPalette.warning }
+        return NotchPalette.success
     }
 
-    // MARK: - 细微克制描边（避免强白边与过度发光）
-    /// 开口顶部的面板三边描边：顶部渐隐至 0，底边柔和收光，彻底杜绝顶部白边
-    public static var openTopPanelBorderStroke: LinearGradient {
-        LinearGradient(
+    // MARK: - 面板开口 U 型外描边与刘海品牌唇线
+    public static func openTopPanelBorderStroke(contrast: ColorSchemeContrast = .standard) -> LinearGradient {
+        let boost: Double = contrast == .increased ? 2.2 : 1.0
+        return LinearGradient(
             stops: [
                 .init(color: Color.white.opacity(0.0), location: 0.0),
-                .init(color: Color.white.opacity(0.045), location: 0.14),
-                .init(color: Color.white.opacity(0.075), location: 0.65),
-                .init(color: Color.white.opacity(0.085), location: 1.0),
+                .init(color: Color.white.opacity(min(0.28, 0.05 * boost)), location: 0.14),
+                .init(color: Color.white.opacity(min(0.32, 0.08 * boost)), location: 0.65),
+                .init(color: Color.white.opacity(min(0.36, 0.10 * boost)), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    public static func cardSpecularStroke(highlighted: Bool = false) -> LinearGradient {
-        LinearGradient(
+    public static var openTopPanelBorderStroke: LinearGradient {
+        openTopPanelBorderStroke(contrast: .standard)
+    }
+
+    public static func notchLipStroke(contrast: ColorSchemeContrast = .standard) -> LinearGradient {
+        let boost: Double = contrast == .increased ? 1.8 : 1.0
+        return LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(highlighted ? 0.13 : 0.058), location: 0.0),
-                .init(color: Color.white.opacity(highlighted ? 0.07 : 0.032), location: 0.55),
-                .init(color: Color.white.opacity(highlighted ? 0.045 : 0.020), location: 1.0),
+                .init(color: Color.white.opacity(0.0), location: 0.0),
+                .init(color: Color.white.opacity(min(0.32, 0.09 * boost)), location: 0.25),
+                .init(color: Color.white.opacity(min(0.40, 0.16 * boost)), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    /// 顶部纯黑刘海自然过渡到深近黑石墨主底 (#111214，94% 高密度压暗防止浅壁纸泛灰)
-    public static func graphitePanelTint(notchHeight: CGFloat, totalHeight: CGFloat) -> LinearGradient {
+    public static func cardSpecularStroke(
+        highlighted: Bool = false,
+        contrast: ColorSchemeContrast = .standard
+    ) -> LinearGradient {
+        let topAlpha: Double = contrast == .increased
+            ? (highlighted ? 0.30 : 0.20)
+            : (highlighted ? 0.14 : 0.08)
+        let midAlpha: Double = contrast == .increased
+            ? (highlighted ? 0.22 : 0.14)
+            : (highlighted ? 0.09 : 0.055)
+        return LinearGradient(
+            stops: [
+                .init(color: Color.white.opacity(topAlpha), location: 0.0),
+                .init(color: Color.white.opacity(midAlpha), location: 1.0),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    /// 顶部纯黑刘海自然延展至 #0E0F11 墨岩主底（降低透明度偏好开启时切换为全不透明底）
+    public static func graphitePanelTint(
+        notchHeight: CGFloat,
+        totalHeight: CGFloat,
+        reduceTransparency: Bool = false
+    ) -> LinearGradient {
         let notchStop = min(0.18, max(0.06, notchHeight / max(totalHeight, 1)))
-        let blendStop = min(0.30, notchStop + 0.08)
+        let blendStop = min(0.28, notchStop + 0.07)
+        let bodyAlpha: Double = reduceTransparency ? 1.0 : 0.96
         return LinearGradient(
             stops: [
                 .init(color: Color.black, location: 0.0),
-                .init(color: Color.black.opacity(0.98), location: notchStop),
-                .init(color: canvasGraphite.opacity(0.94), location: blendStop),
-                .init(color: canvasGraphite.opacity(0.95), location: 1.0),
+                .init(color: Color.black.opacity(reduceTransparency ? 1.0 : 0.99), location: notchStop),
+                .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: blendStop),
+                .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -229,46 +254,47 @@ public enum NotchFormatters {
     }
 }
 
-/// 统一近黑石墨卡片修饰器（#1B1D20 略亮于 #111214 主底 + 细微透明描边 + 轻柔阴影）
+/// 墨岩卡片修饰器：以 surface1 与精确 0.75pt 描边分层，零卡片阴影，支持增强对比度与减少动态效果。
 public struct ObsidianCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let isHovered: Bool
     let isSelected: Bool
     let accentGlow: Color?
 
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
             .background {
                 ZStack {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? NotchTheme.cardSurfaceSelected
-                                : (isHovered ? NotchTheme.cardSurfaceHover : NotchTheme.cardSurface)
-                        )
+                    shape.fill(isSelected ? NotchPalette.surface2 : NotchPalette.surface1)
+
+                    if isHovered && !isSelected {
+                        shape.fill(NotchPalette.hoverOverlay)
+                    }
 
                     if let glow = accentGlow {
                         RadialGradient(
-                            colors: [glow.opacity(isHovered ? 0.05 : 0.032), Color.clear],
+                            colors: [glow.opacity(isHovered ? 0.045 : 0.024), Color.clear],
                             center: .topLeading,
                             startRadius: 2,
-                            endRadius: 140
+                            endRadius: 120
                         )
-                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                        .clipShape(shape)
                         .allowsHitTesting(false)
                     }
                 }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(
-                        NotchTheme.cardSpecularStroke(highlighted: isHovered || isSelected),
-                        lineWidth: 0.75
-                    )
+                shape.strokeBorder(
+                    NotchPalette.borderColor(for: contrast, strong: isHovered || isSelected),
+                    lineWidth: contrast == .increased ? 1.0 : 0.75
+                )
             }
-            .shadow(color: Color.black.opacity(0.22), radius: 5, x: 0, y: 2)
-            .animation(.easeOut(duration: 0.14), value: isHovered)
-            .animation(.easeOut(duration: 0.14), value: isSelected)
+            .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
+            .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
     }
 }
 
@@ -332,7 +358,7 @@ extension View {
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.small)
-            .tint(NotchTheme.controlAccent)
+            .tint(NotchPalette.accent)
     }
 
     public func iBeamCursor(enabled: Bool = true) -> some View {
