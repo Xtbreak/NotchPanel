@@ -63,15 +63,6 @@ public enum NotchPalette {
     public static let quotaModerate = warning
     public static let quotaLow = danger
 
-    // MARK: - 实时声波色板（仅录音中 Canvas 使用）
-    public static let waveformPalette: [(r: Double, g: Double, b: Double, baseA: Double, boostA: Double)] = [
-        (0.302, 0.639, 1.000, 0.22, 0.42),
-        (0.420, 0.520, 0.980, 0.22, 0.46),
-        (0.722, 0.561, 0.961, 0.18, 0.42),
-        (0.941, 0.376, 0.416, 0.17, 0.38),
-        (0.961, 0.710, 0.239, 0.14, 0.30),
-    ]
-
     public static func borderColor(for contrast: ColorSchemeContrast, strong: Bool = false) -> Color {
         if contrast == .increased {
             return strong ? Color.white.opacity(0.30) : borderContrast
