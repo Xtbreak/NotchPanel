@@ -99,8 +99,14 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
 
     public func generateSmartMetadata(text: String, kind: SmartMetadataKind,
                                       config: NamingAPIConfig) async throws -> SmartMetadataResult {
+        try await generateSmartMetadata(text: text, kind: kind, existingCategories: [], config: config)
+    }
+
+    public func generateSmartMetadata(text: String, kind: SmartMetadataKind, existingCategories: [String],
+                                      config: NamingAPIConfig) async throws -> SmartMetadataResult {
         guard config.enabled else { throw CloudFailure(.disabled) }
-        return try await naming.request(text: text, kind: kind, config: config, key: key(.namingAPIKey))
+        return try await naming.request(text: text, kind: kind, existingCategories: existingCategories,
+                                        config: config, key: key(.namingAPIKey))
     }
 
     public func summarizeRecordingToNote(transcript: String, recordingTitle: String,

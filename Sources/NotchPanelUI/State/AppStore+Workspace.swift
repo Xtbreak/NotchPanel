@@ -163,6 +163,7 @@ extension AppStore {
         let originalTitle = snapshot.title
         let originalGroup = snapshot.groupName
         let namingConfig = settings.naming
+        let candidateCategories = noteCategories
         noteNamingTasks[id]?.cancel()
         noteNamingTasks[id] = Task { [weak self] in
             guard let self else { return }
@@ -170,6 +171,7 @@ extension AppStore {
             guard let meta = try? await self.services.cloudAIService.generateSmartMetadata(
                 text: text,
                 kind: .note,
+                existingCategories: candidateCategories,
                 config: namingConfig
             ) else {
                 guard !Task.isCancelled else { return }
@@ -188,6 +190,7 @@ extension AppStore {
             }
             if let grp = meta.groupName, !grp.isEmpty, self.notes[liveIdx].groupName == originalGroup {
                 self.notes[liveIdx].groupName = grp
+                self.ensureCategoryPersisted(grp, scope: .note)
                 changed = true
             }
             if changed {

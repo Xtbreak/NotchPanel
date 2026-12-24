@@ -217,6 +217,23 @@ struct CloudAITests {
         }
     }
 
+    @Test func smartNamingWithExistingCategories() async throws {
+        let categories = (1...20).map { "类别\($0)" }
+        let service: any CloudAIServiceProtocol = offline { request in
+            let body = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? Object
+            let messages = try #require(body?["messages"] as? [[String: String]])
+            let prompt = try #require(messages.first { $0["role"] == "system" }?["content"])
+            #expect(prompt.contains("只返回 JSON，字段为 title 和 group。"))
+            let list = categories.joined(separator: "、")
+            #expect(prompt.hasSuffix("已有类别：[\(list)]，请优先从中选择最匹配的一个作为 group；仅当都不合适时再拟 2-6 字简短新类别。"))
+            return try response(#"{"title":"周会","group":"类别2"}"#)
+        }
+        let result = try await service.generateSmartMetadata(
+            text: "周会记录", kind: .recording,
+            existingCategories: [" \n", " 类别1 ", ""] + categories + ["类别21"], config: .init())
+        #expect(result == SmartMetadataResult(title: "周会", groupName: "类别2"))
+    }
+
     @Test func recordingSummary() async throws {
         let prompt = SummaryPromptPreset(name: " 周会纪要 ", summary: "", systemPrompt: "按负责人整理行动项")
         let markdown = "#  发布计划  \n\n- 周五上线"

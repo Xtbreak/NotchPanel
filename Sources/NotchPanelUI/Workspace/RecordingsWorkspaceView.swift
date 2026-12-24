@@ -4,11 +4,12 @@ import NotchPanelCore
 import SwiftUI
 
 /// 录音室级精简布局：
-/// - 左侧控制台与历史列表以 0.5pt 细线分隔，选中行采用 surface2 与 2pt Signal Blue 指示条
+/// - 左侧控制台、单行类别筛选条与历史列表以 0.5pt 细线分隔，选中行采用 surface2 与 2pt Signal Blue 指示条
 public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @ViewState private var selectedCategory: CategoryFilterSelection = .all
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var loadedRecordingID: UUID?
     @ViewState private var isPlayingAudio = false
@@ -23,10 +24,14 @@ public struct RecordingsWorkspaceView: View {
         self.store = store
     }
 
+    private var filteredRecordings: [RecordingItem] {
+        store.recordings.filter { selectedCategory.matches(groupName: $0.groupName) }
+    }
+
     public var body: some View {
         HStack(spacing: 0) {
             leftColumn
-                .frame(width: 264)
+                .frame(width: 268)
             Rectangle()
                 .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(width: 0.5)
@@ -53,8 +58,17 @@ public struct RecordingsWorkspaceView: View {
 
     private var leftColumn: some View {
         VStack(spacing: 0) {
-            RecorderControlDeckView(store: store)
-                .padding(NotchSpace.sm)
+            VStack(spacing: NotchSpace.xs) {
+                RecorderControlDeckView(store: store)
+                CategoryFilterBar(
+                    store: store,
+                    scope: .recording,
+                    selection: $selectedCategory
+                )
+            }
+            .padding(.horizontal, NotchSpace.sm)
+            .padding(.top, NotchSpace.sm)
+            .padding(.bottom, NotchSpace.xs)
 
             Rectangle()
                 .fill(NotchPalette.separatorColor(for: contrast))
@@ -66,23 +80,30 @@ public struct RecordingsWorkspaceView: View {
 
     private var recordingsList: some View {
         ZStack(alignment: .bottom) {
-            if store.recordings.isEmpty {
+            if filteredRecordings.isEmpty {
                 NotchEmptyStateView(
                     symbolName: "waveform",
-                    message: "还没有录音",
-                    actionTitle: "开始录音",
+                    message: emptyRecordingsMessage,
+                    actionTitle: selectedCategory == .all ? "开始录音" : "查看全部",
                     action: {
-                        Task { await store.startRecording() }
+                        if selectedCategory == .all {
+                            Task { await store.startRecording() }
+                        } else {
+                            selectedCategory = .all
+                        }
                     }
                 )
             } else {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: NotchSpace.xxs) {
-                        ForEach(store.recordings) { item in
+                        ForEach(filteredRecordings) { item in
                             RecordingRowView(
                                 item: item,
                                 isSelected: store.selectedRecordingID == item.id && !store.isRecording,
+                                showCategoryBadge: selectedCategory == .all,
+                                availableCategories: store.recordingCategories,
                                 onSelect: { store.selectedRecordingID = item.id },
+                                onAssignCategory: { cat in store.assignRecordingCategory(id: item.id, category: cat) },
                                 onDelete: {
                                     if loadedRecordingID == item.id { stopPlayback() }
                                     store.deleteRecording(id: item.id)
@@ -104,6 +125,12 @@ public struct RecordingsWorkspaceView: View {
                 .allowsHitTesting(false)
             }
         }
+    }
+
+    private var emptyRecordingsMessage: String {
+        if let cat = selectedCategory.activeNamedCategory { return "「\(cat)」下还没有录音" }
+        if selectedCategory == .unassigned { return "没有未分类录音" }
+        return "还没有录音"
     }
 
     private func loadPlayerIfNeeded(for item: RecordingItem) -> AVAudioPlayer? {
@@ -209,7 +236,10 @@ public struct RecordingsWorkspaceView: View {
 private struct RecordingRowView: View {
     let item: RecordingItem
     let isSelected: Bool
+    let showCategoryBadge: Bool
+    let availableCategories: [String]
     let onSelect: () -> Void
+    let onAssignCategory: (String?) -> Void
     let onDelete: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -217,6 +247,8 @@ private struct RecordingRowView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let activeCategory = ContentCategoryScope.normalizedCategoryName(item.groupName)
+
         HStack(spacing: NotchSpace.xs) {
             Capsule(style: .continuous)
                 .fill(isSelected ? NotchPalette.accent : Color.clear)
@@ -229,6 +261,14 @@ private struct RecordingRowView: View {
                     .lineLimit(1)
 
                 HStack(spacing: 5) {
+                    if showCategoryBadge, let cat = activeCategory {
+                        Text(cat)
+                            .font(NotchType.captionMedium)
+                            .foregroundStyle(NotchPalette.textSecondary)
+                        Text("·")
+                            .font(NotchType.caption)
+                            .foregroundStyle(NotchPalette.textTertiary)
+                    }
                     Text(NotchFormatters.shortRelativeDate(item.createdAt))
                         .font(NotchType.caption)
                         .monospacedDigit()
@@ -275,5 +315,16 @@ private struct RecordingRowView: View {
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
         .onTapGesture { onSelect() }
         .onHover { isHovering = $0 }
+        .contextMenu {
+            Menu("移动到类别") {
+                Button("未分类") { onAssignCategory(nil) }
+                if !availableCategories.isEmpty { Divider() }
+                ForEach(availableCategories, id: \.self) { category in
+                    Button(category) { onAssignCategory(category) }
+                }
+            }
+            Divider()
+            Button("删除录音", role: .destructive) { onDelete() }
+        }
     }
 }

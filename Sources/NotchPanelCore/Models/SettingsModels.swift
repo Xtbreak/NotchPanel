@@ -384,6 +384,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var clipboard: ClipboardSettings
     public var summaryPresets: [SummaryPromptPreset]
     public var selectedSummaryPresetID: String
+    public var categories: CategoryPreferences
     public var dataDirectoryPath: String
 
     public init(
@@ -397,6 +398,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         clipboard: ClipboardSettings = ClipboardSettings(),
         summaryPresets: [SummaryPromptPreset] = SummaryPromptPreset.builtInDefaults,
         selectedSummaryPresetID: String = SummaryPromptPreset.builtInDefaults[0].id,
+        categories: CategoryPreferences = CategoryPreferences(),
         dataDirectoryPath: String = AppSettings.defaultDataDirectoryPath
     ) {
         self.defaultTab = defaultTab
@@ -409,6 +411,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.clipboard = clipboard
         self.summaryPresets = summaryPresets.isEmpty ? SummaryPromptPreset.builtInDefaults : summaryPresets
         self.selectedSummaryPresetID = selectedSummaryPresetID
+        self.categories = categories
         self.dataDirectoryPath = dataDirectoryPath
     }
 
@@ -426,6 +429,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.summaryPresets = loadedPresets.isEmpty ? SummaryPromptPreset.builtInDefaults : loadedPresets
         self.selectedSummaryPresetID = try c.decodeIfPresent(String.self, forKey: .selectedSummaryPresetID)
             ?? self.summaryPresets[0].id
+        self.categories = try c.decodeIfPresent(CategoryPreferences.self, forKey: .categories) ?? CategoryPreferences()
         self.dataDirectoryPath = try c.decodeIfPresent(String.self, forKey: .dataDirectoryPath)
             ?? AppSettings.defaultDataDirectoryPath
     }

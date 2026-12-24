@@ -29,13 +29,24 @@ struct SmartNamingClient: Sendable {
         return (data, http.statusCode)
     }
 
-    func request(text: String?, kind: SmartMetadataKind, config: NamingAPIConfig,
-                 key: String) async throws -> SmartMetadataResult {
+    func request(text: String?, kind: SmartMetadataKind, existingCategories: [String] = [],
+                 config: NamingAPIConfig, key: String) async throws -> SmartMetadataResult {
         var body: [String: Any] = ["response_format": ["type": "json_object"]]
         if let text {
             let source = kind == .note ? "笔记" : "录音转写"
+            var prompt = "为下面的\(source)拟简短标题与分组名，只返回 JSON，字段为 title 和 group。"
+            var categories: [String] = []
+            for raw in existingCategories {
+                let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, !categories.contains(name) else { continue }
+                categories.append(name)
+                if categories.count == 20 { break }
+            }
+            if !categories.isEmpty {
+                prompt += "\n已有类别：[\(categories.joined(separator: "、"))]，请优先从中选择最匹配的一个作为 group；仅当都不合适时再拟 2-6 字简短新类别。"
+            }
             body["messages"] = [
-                ["role": "system", "content": "为下面的\(source)拟简短标题与分组名，只返回 JSON，字段为 title 和 group。"],
+                ["role": "system", "content": prompt],
                 ["role": "user", "content": text]
             ]
         } else {

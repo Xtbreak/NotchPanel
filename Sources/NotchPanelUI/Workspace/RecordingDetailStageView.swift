@@ -233,12 +233,6 @@ struct RecordingDetailStageView: View {
                 }
 
                 HStack(spacing: 6) {
-                    let group = item.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !group.isEmpty && group != "录音" && group != "默认" {
-                        Text(group)
-                            .foregroundStyle(NotchPalette.textSecondary)
-                        Text("·").foregroundStyle(NotchPalette.textTertiary)
-                    }
                     Text(NotchFormatters.shortRelativeDate(item.createdAt))
                         .monospacedDigit()
                         .foregroundStyle(NotchPalette.textTertiary)
@@ -254,8 +248,16 @@ struct RecordingDetailStageView: View {
 
             Spacer(minLength: NotchSpace.xs)
 
-            // 主次分明的操作区：总结到笔记（唯一主按钮）+ 更多操作浮层菜单
+            // 主次分明的操作区：类别选择 + 总结到笔记（唯一主按钮）+ 更多操作浮层菜单
             HStack(spacing: 6) {
+                CategoryPickerButton(
+                    store: store,
+                    scope: .recording,
+                    currentGroupName: item.groupName
+                ) { chosen in
+                    store.assignRecordingCategory(id: item.id, category: chosen)
+                }
+
                 Button {
                     store.openRecordingSummarySheet(for: item.id)
                 } label: {

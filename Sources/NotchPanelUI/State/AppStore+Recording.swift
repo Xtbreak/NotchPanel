@@ -6,6 +6,7 @@ extension AppStore {
     // MARK: - Recording & Decoupled Async Finalization
 
     public func toggleRecording() async {
+        guard !isStartingRecording else { return }
         if isRecording {
             await stopRecording()
         } else {
@@ -14,7 +15,9 @@ extension AppStore {
     }
 
     public func startRecording() async {
-        guard !isRecording else { return }
+        guard !isRecording, !isStartingRecording else { return }
+        isStartingRecording = true
+        defer { isStartingRecording = false }
         let mode = recordingSourceMode
         if !services.isMockMode && (mode == .microphone || mode == .dual) {
             let micState = SystemPermissionHelper.microphoneState
@@ -169,14 +172,17 @@ extension AppStore {
                 if shouldName && !updated.transcript.isEmpty {
                     updated.processingStatus = .naming
                     self.updateRecordingInMemory(updated)
+                    let candidates = self.recordingCategories
                     if let meta = try? await self.services.cloudAIService.generateSmartMetadata(
                         text: updated.transcript,
                         kind: .recording,
+                        existingCategories: candidates,
                         config: namingConfig
                     ) {
                         updated.title = meta.title
                         if let grp = meta.groupName, !grp.isEmpty {
                             updated.groupName = grp
+                            self.ensureCategoryPersisted(grp, scope: .recording)
                         }
                     }
                 }
@@ -243,20 +249,25 @@ extension AppStore {
         }
         recordings[idx].processingStatus = .naming
         let namingConfig = settings.naming
+        let candidateCategories = recordingCategories
         Task { [weak self] in
             guard let self else { return }
             var updated = source
             if let meta = try? await self.services.cloudAIService.generateSmartMetadata(
                 text: source.transcript,
                 kind: .recording,
+                existingCategories: candidateCategories,
                 config: namingConfig
             ) {
                 updated.title = meta.title
-                if let grp = meta.groupName, !grp.isEmpty { updated.groupName = grp }
+                if let grp = meta.groupName, !grp.isEmpty {
+                    updated.groupName = grp
+                    self.ensureCategoryPersisted(grp, scope: .recording)
+                }
                 updated.processingStatus = .ready
                 self.updateRecordingInMemory(updated)
                 try? await self.services.recordingStore.upsert(updated)
-                self.showNotice("已更新智能标题")
+                self.showNotice("已更新智能标题与类别")
             } else {
                 updated.processingStatus = .ready
                 self.updateRecordingInMemory(updated)
@@ -331,6 +342,7 @@ extension AppStore {
             )
             notes.insert(note, at: 0)
             selectedNoteID = note.id
+            ensureCategoryPersisted(note.groupName, scope: .note)
             try? await services.noteStore.upsert(note)
             summarizingRecordingID = nil
             selectedTab = .notes

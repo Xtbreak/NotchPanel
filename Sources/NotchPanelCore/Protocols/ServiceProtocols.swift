@@ -58,6 +58,12 @@ public protocol AudioRecordingServiceProtocol: Sendable {
 public protocol CloudAIServiceProtocol: Sendable {
     func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>, config: ASRConfig) -> AsyncStream<ASREvent>
     func generateSmartMetadata(text: String, kind: SmartMetadataKind, config: NamingAPIConfig) async throws -> SmartMetadataResult
+    func generateSmartMetadata(
+        text: String,
+        kind: SmartMetadataKind,
+        existingCategories: [String],
+        config: NamingAPIConfig
+    ) async throws -> SmartMetadataResult
     func summarizeRecordingToNote(
         transcript: String,
         recordingTitle: String,
@@ -66,6 +72,17 @@ public protocol CloudAIServiceProtocol: Sendable {
     ) async throws -> RecordingSummaryResult
     func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult
     func testNamingConnection(overrideKey: String?, config: NamingAPIConfig) async -> APIConnectionTestResult
+}
+
+public extension CloudAIServiceProtocol {
+    func generateSmartMetadata(
+        text: String,
+        kind: SmartMetadataKind,
+        existingCategories: [String],
+        config: NamingAPIConfig
+    ) async throws -> SmartMetadataResult {
+        try await generateSmartMetadata(text: text, kind: kind, config: config)
+    }
 }
 
 public protocol ClipboardMonitorServiceProtocol: Sendable {
