@@ -294,14 +294,12 @@ private struct RecordingRowView: View {
                             if item.processingStatus != .ready {
                                 Text(item.processingStatus.displayLabel)
                                     .foregroundStyle(NotchPalette.warning)
-                            } else if showCategoryBadge, let category = activeCategory {
-                                Text(category)
-                                    .font(NotchType.captionMedium)
-                                    .foregroundStyle(NotchPalette.textSecondary)
-                                Text("·")
+                                    .fixedSize()
                             }
-                            Text(NotchFormatters.shortRelativeDate(item.createdAt))
-                                .layoutPriority(1)
+                            CategoryDateLabel(
+                                category: showCategoryBadge && item.processingStatus == .ready ? activeCategory : nil,
+                                date: item.createdAt
+                            )
                             Spacer(minLength: 0)
                             Text(NotchFormatters.clockDuration(item.durationSeconds))
                                 .font(NotchType.captionMono)
@@ -320,7 +318,7 @@ private struct RecordingRowView: View {
             .notchFocusRing(radius: 12)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction(named: "删除录音") { onDelete() }
-            .help(item.title)
+            .help([item.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
             if isHovering || isSelected {
                 NotchIconButton(
                     systemName: "trash",

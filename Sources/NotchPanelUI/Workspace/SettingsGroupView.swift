@@ -14,16 +14,23 @@ struct SettingsPageHeader: View {
 struct SettingsGroupCard<Content: View>: View {
     let title: String
     let isDisabled: Bool
+    let spacing: CGFloat
     @ViewBuilder let content: () -> Content
 
-    init(_ title: String, isDisabled: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+    init(
+        _ title: String,
+        isDisabled: Bool = false,
+        spacing: CGFloat = NotchSpace.xs,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
         self.title = title
         self.isDisabled = isDisabled
+        self.spacing = spacing
         self.content = content
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.xs) {
+        VStack(alignment: .leading, spacing: spacing) {
             Text(title)
                 .font(NotchType.calloutSemibold)
                 .foregroundStyle(NotchPalette.textSecondary)

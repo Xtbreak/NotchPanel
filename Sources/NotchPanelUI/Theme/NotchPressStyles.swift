@@ -22,6 +22,7 @@ extension Notification.Name {
 
 private struct ControlFocusRing: ViewModifier {
     let radius: CGFloat
+    let outset: CGFloat
     @FocusState private var hasFocus: Bool
     @Environment(\.isEnabled) private var isEnabled
 
@@ -29,50 +30,73 @@ private struct ControlFocusRing: ViewModifier {
         content
             .focused($hasFocus)
             .focusEffectDisabled()
-            .overlay {
-                if hasFocus && isEnabled {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
+            .modifier(NotchFocusRingModifier(isFocused: hasFocus && isEnabled, cornerRadius: radius, outset: outset))
+    }
+}
+
+extension View {
+    func notchFocusRing(radius: CGFloat = NotchRadius.s, outset: CGFloat = 0) -> some View {
+        modifier(ControlFocusRing(radius: radius, outset: outset))
+    }
+}
+
+extension NotchMotion {
+    static let layerChange = Animation.timingCurve(0.20, 0.68, 0.28, 1, duration: 0.17)
+
+    static func arrival(reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: 5)), removal: .opacity)
+    }
+}
+
+/// 新旧页面在同一位置直接交接。动效只施加在常驻外层，避免快速换页时
+/// SwiftUI 反播尚未结束的插入过渡，令两个页面同时可见、同时接收事件。
+private struct PageChange<ID: Hashable & Sendable>: ViewModifier {
+    let id: ID
+    let index: Int
+    let axis: Axis
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+    @ViewState private var direction: CGFloat = 1
+
+    func body(content: Content) -> some View {
+        let delta = reduceMotion ? 0 : direction
+        let dx = axis == .horizontal ? (layoutDirection == .rightToLeft ? -7 : 7) * delta : 0
+        let dy = axis == .vertical ? 5 * delta : 0
+        let dim: CGFloat = reduceMotion ? 0 : 0.16
+        return content
+            .id(id)
+            .transition(.identity)
+            .transaction(value: id) { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+            .onChange(of: index) { prior, next in direction = next > prior ? 1 : -1 }
+            .keyframeAnimator(initialValue: CGFloat.zero, trigger: reduceMotion ? nil : id) { page, amount in
+                page.offset(x: dx * amount, y: dy * amount)
+                    .opacity(1 - dim * amount)
+            } keyframes: { _ in
+                MoveKeyframe(1)
+                CubicKeyframe(0, duration: 0.16, startVelocity: -14, endVelocity: 0)
             }
     }
 }
 
 extension View {
-    func notchFocusRing(radius: CGFloat = NotchRadius.s) -> some View {
-        modifier(ControlFocusRing(radius: radius))
+    func notchPageChange<ID: Hashable & Sendable>(id: ID, index: Int?, axis: Axis = .horizontal) -> some View {
+        modifier(PageChange(id: id, index: index ?? 0, axis: axis))
     }
 }
 
-/// 旧页面立即释放焦点和事件监听。新页面从可读的亮度淡入，避免连按时叠放多份内容。
-private struct PageBrightness: ViewModifier {
-    let opacity: Double
+struct NotchLinkStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @ViewState private var hovered = false
 
-    func body(content: Content) -> some View {
-        content.opacity(opacity)
-    }
-}
-
-private struct PageChange<ID: Hashable>: ViewModifier {
-    let id: ID
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        ZStack {
-            content
-                .id(id)
-                .transition(.asymmetric(
-                    insertion: .modifier(active: PageBrightness(opacity: 0.72), identity: PageBrightness(opacity: 1)),
-                    removal: .identity
-                ))
-        }
-        .animation(reduceMotion ? nil : NotchMotion.fast, value: id)
-    }
-}
-
-extension View {
-    func notchPageChange<ID: Hashable>(id: ID) -> some View {
-        modifier(PageChange(id: id))
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(NotchType.captionMedium)
+            .foregroundStyle(enabled ? NotchPalette.accent : NotchPalette.textDisabled)
+            .underline(enabled && (hovered || configuration.isPressed))
+            .onHover { hovered = $0 }
     }
 }

@@ -16,7 +16,7 @@ enum LiveMarkdownStyler {
     private static let textSecondary = NSColor(NotchPalette.textSecondary)
     private static let textMuted = NSColor(NotchPalette.textTertiary)
     private static let syntaxReveal = NSColor(NotchPalette.textTertiary)
-    private static let headingColor = NSColor(calibratedRed: 0.955, green: 0.960, blue: 0.970, alpha: 1.0)
+    private static let headingColor = NSColor(NotchPalette.textPrimary)
     private static let headingSourceAccent = NSColor(NotchPalette.accent)
     private static let codeColor = NSColor(NotchPalette.success)
     private static let linkColor = NSColor(NotchPalette.accent)

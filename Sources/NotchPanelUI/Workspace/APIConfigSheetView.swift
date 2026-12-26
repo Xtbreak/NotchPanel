@@ -6,6 +6,8 @@ import SwiftUI
 public struct APIConfigSheetView: View {
     @Bindable public var store: AppStore
     public let onClose: () -> Void
+    private let compact: Bool
+    private let stacked: Bool
 
     @ViewState private var asrConfig: ASRConfig
     @ViewState private var asrKeyInput: String = ""
@@ -21,26 +23,27 @@ public struct APIConfigSheetView: View {
     @ViewState private var saveError: String?
     @ViewState private var isPresented = false
 
-    public init(store: AppStore, onClose: @escaping () -> Void) {
+    public init(store: AppStore, compact: Bool = false, stacked: Bool = false, onClose: @escaping () -> Void) {
         self.store = store
+        self.compact = compact
+        self.stacked = stacked
         self.onClose = onClose
         _asrConfig = ViewState(initialValue: store.settings.asr)
         _namingConfig = ViewState(initialValue: store.settings.naming)
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             headerBar
-            ViewThatFits(in: .vertical) {
-                columns
-                ScrollView(.vertical) { columns }
-                    .notchScroll(trailingGutter: NotchSpace.xs)
-            }
+            // 高度随提醒、窗口和系统滚动条变化时保持同一组原生输入框与编辑光标。
+            ScrollView(.vertical) { columns }
+                .notchScroll(trailingGutter: NotchSpace.xs)
+                .frame(maxHeight: stacked ? .infinity : compact ? 162 : 220)
             SettingsRowDivider()
             footerBar
         }
         .padding(.horizontal, NotchSpace.md)
-        .padding(.vertical, NotchSpace.sm)
+        .padding(.vertical, compact ? NotchSpace.xs : NotchSpace.sm)
         .frame(maxWidth: 748)
         .notchFloatingSurface(cornerRadius: NotchRadius.panel, useMaterial: false)
         .padding(.horizontal, NotchSpace.md)
@@ -60,7 +63,9 @@ public struct APIConfigSheetView: View {
     }
 
     private var columns: some View {
-        HStack(alignment: .top, spacing: NotchSpace.sm) {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: NotchSpace.xs))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: NotchSpace.sm))
+        return layout {
             asrSection
             namingSection
         }
@@ -80,10 +85,10 @@ public struct APIConfigSheetView: View {
     }
 
     private var asrSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             sectionHeader(title: "通义百炼实时转写", symbol: "waveform", isOn: $asrConfig.enabled)
 
-            VStack(alignment: .leading, spacing: NotchSpace.xs) {
+            VStack(alignment: .leading, spacing: compact ? 5 : NotchSpace.xs) {
                 labeledField(
                     label: "服务区域",
                     badge: nil,
@@ -107,6 +112,7 @@ public struct APIConfigSheetView: View {
                         disabled: !asrConfig.enabled
                     )
                     .accessibilityLabel("工作空间 ID")
+                    .accessibilityHint("选填")
                 }
 
                 labeledField(
@@ -137,16 +143,16 @@ public struct APIConfigSheetView: View {
             .disabled(!asrConfig.enabled)
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(NotchSpace.sm)
+        .padding(compact ? NotchSpace.xs : NotchSpace.sm)
         .obsidianCard(cornerRadius: NotchRadius.l)
     }
 
     private var namingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             sectionHeader(title: "智能命名与总结模型", symbol: "sparkles", isOn: $namingConfig.enabled)
 
-            VStack(alignment: .leading, spacing: NotchSpace.xs) {
-                labeledField(label: "接口 Base URL", badge: nil, isOptional: false) {
+            VStack(alignment: .leading, spacing: compact ? 5 : NotchSpace.xs) {
+                labeledField(label: compact ? "接口地址" : "接口 Base URL", badge: nil, isOptional: false) {
                     ObsidianAPITextField(
                         placeholder: "https://api.deepseek.com/v1",
                         text: $namingConfig.baseURL,
@@ -192,7 +198,7 @@ public struct APIConfigSheetView: View {
             .disabled(!namingConfig.enabled)
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(NotchSpace.sm)
+        .padding(compact ? NotchSpace.xs : NotchSpace.sm)
         .obsidianCard(cornerRadius: NotchRadius.l)
     }
 
@@ -276,12 +282,16 @@ public struct APIConfigSheetView: View {
         onOpenLink: (() -> Void)? = nil,
         @ViewBuilder field: () -> Field
     ) -> some View {
-        VStack(alignment: .leading, spacing: NotchSpace.xxs) {
+        // 只换排布方向，保留原生输入框、选区和当前编辑内容。
+        let horizontal = compact && linkTitle == nil
+        let layout = horizontal ? AnyLayout(HStackLayout(spacing: NotchSpace.xs))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: NotchSpace.xxs))
+        return layout {
             HStack(spacing: 6) {
                 Text(label)
                     .font(NotchType.captionMedium)
                     .foregroundStyle(NotchPalette.textSecondary)
-                if isOptional {
+                if isOptional && !horizontal {
                     Text("可选")
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textTertiary)
@@ -291,14 +301,16 @@ public struct APIConfigSheetView: View {
                         .font(NotchType.captionMedium)
                         .foregroundStyle(NotchPalette.success)
                 }
-                Spacer(minLength: NotchSpace.xxs)
+                if !horizontal { Spacer(minLength: NotchSpace.xxs) }
                 if let linkTitle, let onOpenLink {
                     Button(linkTitle, action: onOpenLink)
-                        .buttonStyle(APIConsoleLinkStyle())
+                        .buttonStyle(NotchLinkStyle())
                         .notchFocusRing(radius: 4)
                         .lineLimit(1)
                 }
             }
+            .fixedSize(horizontal: horizontal, vertical: false)
+            .frame(minWidth: horizontal ? 50 : nil, alignment: .leading)
             .frame(minHeight: 15)
             field()
         }

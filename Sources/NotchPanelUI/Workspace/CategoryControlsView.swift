@@ -184,25 +184,21 @@ private struct CategoryFilterChipButton: View {
         let shape = Capsule(style: .circular)
         Button(action: action) {
             Text(title)
-                .font(isSelected ? NotchType.captionSemibold : NotchType.captionMedium)
-                .foregroundStyle(
-                    isSelected
-                        ? NotchPalette.ink
-                        : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-                )
+                .font(NotchType.captionSemibold)
+                .foregroundStyle(isSelected ? NotchPalette.actionText :
+                                    (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary))
                 .lineLimit(1)
                 .padding(.horizontal, NotchSpace.xs)
                 .frame(height: 24)
                 .background {
-                    if isSelected {
-                        shape.fill(NotchPalette.selectionFill)
-                    } else if isHovered {
-                        shape.fill(NotchPalette.hoverOverlay)
-                    }
+                    shape.fill(isSelected ? NotchPalette.rowSelection : NotchPalette.hoverOverlay)
+                        .opacity(isSelected || isHovered ? 1 : 0)
+                    shape.strokeBorder(NotchPalette.accent.opacity(isHovered ? 0.88 : 0.60), lineWidth: 1)
+                        .opacity(isSelected ? 1 : 0)
                 }
                 .contentShape(shape)
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
-                .notchPageChange(id: isSelected)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isSelected)
         }
         .buttonStyle(NotchPressStyle(scale: 1))
         .notchFocusRing(radius: 12)
@@ -316,5 +312,32 @@ struct CategoryPickerButton: View {
         panelController?.close()
         panelController = nil
         isOpen = false
+    }
+}
+
+/// 列表中日期始终可见。分类和中点一起取舍，避免长时录音出现单独的省略号。
+struct CategoryDateLabel: View {
+    let category: String?
+    let date: Date
+
+    var body: some View {
+        let label = NotchFormatters.shortRelativeDate(date)
+        ViewThatFits(in: .horizontal) {
+            if let category {
+                HStack(spacing: NotchSpace.xxs) {
+                    Text(category).font(NotchType.captionMedium)
+                    Text("·")
+                    Text(label)
+                }
+                .fixedSize()
+            }
+            Text(label)
+        }
+        .font(NotchType.caption)
+        .monospacedDigit()
+        .lineLimit(1)
+        .foregroundStyle(NotchPalette.textSecondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([category, label].compactMap { $0 }.joined(separator: "，"))
     }
 }

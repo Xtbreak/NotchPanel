@@ -141,6 +141,7 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
         let system: (any SystemCapture)?
         let pcm: (stream: AsyncStream<Data>, continuation: AsyncStream<Data>.Continuation)?
         var mixer: DualTrackAudioMixer
+        private var meter = AudioMeterWindow()
         var timer: DispatchSourceTimer?
         var paused = false
 
@@ -159,6 +160,7 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
         }
 
         func discard() {
+            meter = AudioMeterWindow()
             mic?.ring.discard()
             system?.ring.discard()
         }
@@ -170,7 +172,10 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
             guard !output.stereo.isEmpty else { return }
             try recorder.append(output.stereo)
             if !output.pcm.isEmpty { pcm?.continuation.yield(output.pcm) }
-            events.yield(.level(mic: output.mic.peak, system: output.system.peak, mixed: output.mixed.peak))
+            if let level = meter.consume(mic: output.mic.peak, system: output.system.peak,
+                                         mixed: output.mixed.peak, flush: flush) {
+                events.yield(level)
+            }
         }
 
         func stopCapture() {
@@ -183,5 +188,25 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
             stopCapture()
             pcm?.continuation.finish()
         }
+    }
+}
+
+/// 仅合并界面读数。混音、文件编码和转写均按原节奏处理，不在采集回调上执行。
+struct AudioMeterWindow {
+    private var lastUpdate: ContinuousClock.Instant?
+    private var lastEvent: AudioRecorderEvent?
+    private var peaks: (mic: Float, system: Float, mixed: Float) = (0, 0, 0)
+
+    mutating func consume(mic: Float, system: Float, mixed: Float, flush: Bool = false,
+                          now: ContinuousClock.Instant = .now) -> AudioRecorderEvent? {
+        peaks = (max(peaks.mic, mic), max(peaks.system, system), max(peaks.mixed, mixed))
+        // 首帧即时通知。通常每两个 20ms 音频块更新一次，保留期间每一路的短峰值。
+        if !flush, let lastUpdate, now - lastUpdate < .milliseconds(32) { return nil }
+        lastUpdate = now
+        let event = AudioRecorderEvent.level(mic: peaks.mic, system: peaks.system, mixed: peaks.mixed)
+        peaks = (0, 0, 0)
+        guard event != lastEvent else { return nil }
+        lastEvent = event
+        return event
     }
 }

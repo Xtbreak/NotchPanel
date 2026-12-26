@@ -255,8 +255,9 @@ struct SettingsDualRingAssignmentRow: View {
             NotchDropdownOption(value: $0, title: $0.displayName)
         }
 
-        HStack(spacing: NotchSpace.xs) {
+        HStack(spacing: 6) {
             Text("外环")
+                .fixedSize()
                 .font(NotchType.callout)
                 .foregroundStyle(NotchPalette.textSecondary)
 
@@ -275,8 +276,9 @@ struct SettingsDualRingAssignmentRow: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: 136
+                width: nil
             )
+            .frame(maxWidth: 136)
             .accessibilityLabel("外环来源")
             .accessibilityValue(resolvedOuter.displayName)
 
@@ -296,6 +298,7 @@ struct SettingsDualRingAssignmentRow: View {
             Spacer(minLength: 0)
 
             Text("内环")
+                .fixedSize()
                 .font(NotchType.callout)
                 .foregroundStyle(NotchPalette.textSecondary)
 
@@ -314,8 +317,9 @@ struct SettingsDualRingAssignmentRow: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: 136
+                width: nil
             )
+            .frame(maxWidth: 136)
             .accessibilityLabel("内环来源")
             .accessibilityValue(resolvedInner.displayName)
         }

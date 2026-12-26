@@ -14,6 +14,15 @@ struct PanelAnimationTests {
         return (shell, body)
     }
 
+    private func geometries(_ animation: CAAnimation) throws -> [CGPath] {
+        if let keyframes = animation as? CAKeyframeAnimation {
+            return try #require(keyframes.values as? [CGPath])
+        }
+        let basic = try #require(animation as? CABasicAnimation)
+        let values = [try #require(basic.fromValue), try #require(basic.toValue)]
+        return try #require(values as? [CGPath])
+    }
+
     @Test("工作台遮罩与阴影共用起点、终点和时长，收起不等待内容退场")
     func topAnchoredPaths() throws {
         let frame = CGRect(x: 110, y: 80, width: 896, height: 500)
@@ -40,14 +49,36 @@ struct PanelAnimationTests {
                 #expect(!animator.acceptsClick(at: center, shell: shell, content: body))
             }
             let mask = try #require(shell.layer?.mask as? CAShapeLayer)
-            let shape = try #require(mask.animation(forKey: "shell.path") as? CABasicAnimation)
-            let shadow = try #require(root.layer?.animation(forKey: "shell.shadowPath") as? CABasicAnimation)
-            let startValue = try #require(shape.fromValue)
-            let start = (startValue as! CGPath).boundingBoxOfPath
+            let shape = try #require(mask.animation(forKey: "shell.path"))
+            let shadow = try #require(root.layer?.animation(forKey: "shell.shadowPath"))
+            let paths = try geometries(shape)
+            let shadows = try geometries(shadow)
+            #expect(paths == shadows)
+            let frames = paths.map(\.boundingBoxOfPath)
+            let start = try #require(frames.first)
             let end = try #require(mask.path?.boundingBoxOfPath)
             #expect(start.size == (opening ? bar : panel).size)
             #expect(end.size == (opening ? panel : bar).size)
-            #expect(start.maxY == end.maxY)
+            #expect(frames.last == end)
+            #expect(frames.allSatisfy { $0.maxY == frame.height })
+            let direction: CGFloat = opening ? 1 : -1
+            for (from, to) in zip(frames, frames.dropFirst()) {
+                #expect((to.width - from.width) * direction >= 0)
+                #expect((to.height - from.height) * direction >= 0)
+            }
+            if let keyframes = shape as? CAKeyframeAnimation {
+                let shadowFrames = try #require(shadow as? CAKeyframeAnimation)
+                #expect(keyframes.keyTimes == shadowFrames.keyTimes)
+                #expect(frames.count > 2)
+                if opening {
+                    let leadsInWidth = frames.contains { rect in
+                        let x = (rect.width - bar.width) / (panel.width - bar.width)
+                        let y = (rect.height - bar.height) / (panel.height - bar.height)
+                        return x > y + 0.001
+                    }
+                    #expect(leadsInWidth)
+                }
+            }
             #expect(shape.beginTime == 0 && shadow.beginTime == 0)
             #expect(shape.duration == shadow.duration)
             #expect(root.layer?.shadowPath?.boundingBoxOfPath == end)
@@ -56,6 +87,30 @@ struct PanelAnimationTests {
             #expect(root.layer?.shadowPath?.boundingBoxOfPath.size == panel.size)
             #expect(root.layer?.animation(forKey: "shell.shadowPath") == nil)
         }
+    }
+
+    @Test("展开首帧切到减少动态效果再收起，保持小遮罩、不闪出全幅正文")
+    func enteringReducedMotion() throws {
+        let (shell, body) = layers()
+        let animator = NotchShellMorphAnimator()
+        defer { animator.cancel(shell: shell, content: body) }
+        animator.run(opening: true, surface: .popover, shell: shell, content: body, reduceMotion: false)
+        animator.run(opening: false, surface: .popover, shell: shell, content: body, reduceMotion: true)
+
+        let mask = try #require(shell.layer?.mask as? CAShapeLayer)
+        #expect(mask.path?.boundingBoxOfPath.size == CGSize(width: 28, height: 8))
+        #expect(mask.animation(forKey: "shell.path") == nil)
+        #expect(body.layer?.animation(forKey: "shell.transform") == nil)
+        let center = CGPoint(x: shell.bounds.midX, y: shell.bounds.midY)
+        #expect(!animator.acceptsClick(at: center, shell: shell, content: body))
+
+        animator.run(opening: true, surface: .popover, shell: shell, content: body, reduceMotion: false)
+        #expect(shell.layer?.mask == nil)
+        #expect(body.layer?.animation(forKey: "shell.transform") == nil)
+        #expect(!animator.acceptsClick(at: center, shell: shell, content: body))
+        animator.cancel(shell: shell, content: body)
+        #expect(animator.acceptsClick(at: center, shell: shell, content: body))
+        #expect(CATransform3DIsIdentity(try #require(body.layer).transform))
     }
 
     @Test("减少动态效果时首帧不触发透明按钮")
@@ -73,17 +128,38 @@ struct PanelAnimationTests {
     func reverseOnSameFrame() throws {
         let (shell, body) = layers()
         let animator = NotchShellMorphAnimator()
+        let content = try #require(body.layer)
+        content.allowsGroupOpacity = false
         animator.run(opening: true, surface: .popover, shell: shell, content: body, reduceMotion: false)
         animator.run(opening: false, surface: .popover, shell: shell, content: body, reduceMotion: false)
+        #expect(content.allowsGroupOpacity)
         let path = try #require(shell.layer?.mask?.animation(forKey: "shell.path"))
         #expect(path.duration < NotchMotion.popoverCollapseDuration)
         animator.cancel(shell: shell, content: body)
         #expect(!animator.running)
+        #expect(!content.allowsGroupOpacity)
         #expect(body.layer?.opacity == 1)
         #expect(shell.layer?.mask == nil)
         animator.run(opening: true, surface: .popover, shell: shell, content: body, reduceMotion: false)
         #expect(shell.layer?.mask?.animation(forKey: "shell.path")?.duration == NotchMotion.popoverExpandDuration)
         animator.cancel(shell: shell, content: body)
+    }
+
+    @Test("整组合成仅用于过渡，结束后恢复宿主先前的合成方式", arguments: [false, true])
+    func temporaryCompositing(initial: Bool) async throws {
+        let (shell, body) = layers()
+        let content = try #require(body.layer)
+        content.allowsGroupOpacity = initial
+        let animator = NotchShellMorphAnimator()
+        defer { animator.cancel(shell: shell, content: body) }
+        animator.run(opening: true, surface: .popover, shell: shell, content: body, reduceMotion: false)
+        #expect(content.allowsGroupOpacity)
+        for _ in 0..<100 where animator.running {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!animator.running)
+        #expect(content.allowsGroupOpacity == initial)
+        #expect(shell.layer?.mask == nil)
     }
 
     @Test("淡化反向时不会从缩小的几何起点重播，也不会触发旧的完成回调")

@@ -32,11 +32,14 @@ public final class AppStore {
     public var isHoverPopoverVisible: Bool = false
     public var isPreviewDrawerOpen: Bool = false
     public var activeReminder: TodoReminderEvent?
+    /// 仅记录当前工作台需要承载的提醒，切屏和退场后清空。
+    var inlineReminderID: UUID?
     public var transientNotice: String?
     public var pendingDeletion: PendingDeletion?
 
     // 四大业务模块数据
     public var todoBoard: TodoBoardSnapshot = TodoBoardSnapshot()
+    let todoDrafts = Dictionary(uniqueKeysWithValues: TodoPriority.allCases.map { ($0, TodoComposerDraft()) })
     public var notes: [NoteItem] = []
     public var selectedNoteID: UUID?
     public var recordings: [RecordingItem] = []

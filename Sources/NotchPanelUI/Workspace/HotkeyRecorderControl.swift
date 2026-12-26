@@ -88,8 +88,8 @@ public struct HotkeyRecorderControl: View {
                         .help(status.displayLabel)
                         if status == .missingPermission, let onRequestPermission {
                             Button("打开设置", action: onRequestPermission)
-                                .buttonStyle(.link)
-                                .font(NotchType.captionSemibold)
+                                .buttonStyle(NotchLinkStyle())
+                                .notchFocusRing(radius: 4)
                                 .fixedSize()
                         }
                     }

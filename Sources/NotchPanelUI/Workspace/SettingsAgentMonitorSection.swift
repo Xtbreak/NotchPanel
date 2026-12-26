@@ -26,13 +26,6 @@ struct SettingsAgentMonitorSection: View {
                     equalWidth: true
                 )
                 .frame(width: 176)
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .left: page = .sources
-                    case .right: page = .display
-                    default: break
-                    }
-                }
                 Spacer()
                 if page == .sources { refreshButton }
             }
@@ -42,7 +35,7 @@ struct SettingsAgentMonitorSection: View {
                 case .display: display
                 }
             }
-            .notchPageChange(id: page)
+            .notchPageChange(id: page, index: page == .sources ? 0 : 1)
         }
     }
 

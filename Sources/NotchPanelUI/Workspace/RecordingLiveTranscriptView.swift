@@ -105,37 +105,33 @@ struct RecordingLiveTranscriptView: View {
 
 private struct RecordingSourceMeters: View {
     let store: AppStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         VStack(alignment: .leading, spacing: NotchSpace.xs) {
             if store.recordingSourceMode != .systemAudio {
-                stageLevelBar(label: "麦克风", level: store.micLevel, color: NotchPalette.warning)
+                stageLevelBar(label: "麦克风", source: .microphone)
             }
             if store.recordingSourceMode != .microphone {
-                stageLevelBar(label: "系统声", level: store.systemLevel, color: NotchPalette.accent)
+                stageLevelBar(label: "系统声", source: .system)
             }
         }
     }
 
-    private func stageLevelBar(label: String, level: Float, color: Color) -> some View {
-        let fraction = store.isRecordingPaused || !level.isFinite ? 0 : min(max(level, 0), 1)
-        return HStack(spacing: NotchSpace.xs) {
+    private func stageLevelBar(label: String, source: RecordingMeter.Source) -> some View {
+        HStack(spacing: NotchSpace.xs) {
             Text(label)
                 .font(NotchType.captionMedium)
                 .foregroundStyle(NotchPalette.textSecondary)
-            ZStack(alignment: .leading) {
-                Capsule(style: .circular).fill(NotchPalette.borderColor(for: contrast, strong: true))
-                Capsule(style: .circular)
-                    .fill(color)
-                    .frame(width: 64 * CGFloat(fraction))
-                    .animation(reduceMotion ? nil : .linear(duration: 0.08), value: fraction)
-            }
-            .frame(width: 64, height: 6)
+                .accessibilityHidden(true)
+            RecordingMeter(store: store, source: source)
+                .frame(width: 64, height: 6)
+                .background(contrast == .increased ? NotchPalette.inset : NotchPalette.borderStrong, in: Capsule(style: .circular))
+                .overlay {
+                    if contrast == .increased {
+                        Capsule(style: .circular).strokeBorder(NotchPalette.borderContrast, lineWidth: 1).padding(-1)
+                    }
+                }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label + "电平"))
-        .accessibilityValue(Text("\(Int(fraction * 100))%"))
     }
 }

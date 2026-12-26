@@ -8,21 +8,73 @@ public struct TodoReminderToastView: View {
     public let onSnooze: () -> Void
     public let onDismiss: () -> Void
 
+    static let inlineHeight: CGFloat = 42
+    private let inline: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public init(
         event: TodoReminderEvent,
         onComplete: @escaping () -> Void,
         onSnooze: @escaping () -> Void,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        inline: Bool = false
     ) {
         self.event = event
         self.onComplete = onComplete
         self.onSnooze = onSnooze
         self.onDismiss = onDismiss
+        self.inline = inline
     }
 
     public var body: some View {
+        if inline {
+            HStack(spacing: NotchSpace.xs) {
+                Image(systemName: "bell.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NotchPalette.warning)
+                    .accessibilityHidden(true)
+                Text("待办到期")
+                    .font(NotchType.captionSemibold)
+                    .foregroundStyle(NotchPalette.warning)
+                    .fixedSize()
+                Text(event.item.text)
+                    .font(NotchType.bodyMedium)
+                    .foregroundStyle(NotchPalette.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(1)
+                    .help(event.categoryName + " · " + event.item.text)
+                    .accessibilityLabel(event.categoryName + "，" + event.item.text)
+                actions
+            }
+            .padding(.horizontal, NotchSpace.md)
+            .frame(height: Self.inlineHeight)
+            .background(NotchPalette.surface3)
+            .overlay(alignment: .top) {
+                Rectangle().fill(NotchPalette.warning.opacity(contrast == .increased ? 0.85 : 0.36))
+                    .frame(height: contrast == .increased ? 1 : 0.75)
+            }
+        } else {
+            floatingContent
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: NotchSpace.xxs) {
+            Button("完成") { onComplete() }
+                .buttonStyle(NotchButtonStyle(role: .primary, compact: true))
+
+            Button("+10 分") { onSnooze() }
+                .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
+                .accessibilityLabel("10 分钟后再提醒")
+                .help("10 分钟后再提醒")
+
+            NotchIconButton(systemName: "xmark", size: 24, helpText: "关闭提醒", action: onDismiss)
+        }
+        .fixedSize()
+    }
+
+    private var floatingContent: some View {
         HStack(spacing: NotchSpace.xs) {
             NotchMedallion(symbol: "bell.fill", tint: NotchTheme.priorityColor(event.item.priority.rawValue), size: 26)
 
@@ -51,22 +103,11 @@ public struct TodoReminderToastView: View {
 
             Spacer(minLength: 0)
 
-            HStack(spacing: NotchSpace.xxs) {
-                Button("完成") { onComplete() }
-                    .buttonStyle(NotchButtonStyle(role: .primary, compact: true))
-
-                Button("+10 分") { onSnooze() }
-                    .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
-                    .accessibilityLabel("10 分钟后再提醒")
-                    .help("10 分钟后再提醒")
-
-                NotchIconButton(systemName: "xmark", size: 24, helpText: "关闭", action: onDismiss)
-            }
-            .fixedSize()
+            actions
         }
         .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, 10)
-        .frame(width: 376)
+        .frame(idealWidth: 376, maxWidth: 376)
         .frame(minHeight: 68)
         .background {
             ZStack {
@@ -85,7 +126,7 @@ public struct TodoReminderToastView: View {
     }
 }
 
-/// 兼容存量调用的统一按钮样式代理：内部完全遵循 NotchButtonStyle 墨岩规范（28pt 高、8pt 圆角、Signal Blue 主动作）。
+/// 兼容存量调用，沿用工作台的主次按钮样式。
 public struct NotchPillButtonStyle: ButtonStyle {
     public let prominent: Bool
 

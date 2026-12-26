@@ -8,7 +8,7 @@ final class NonActivatingPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             if acceptsClick?(event.locationInWindow) == false { return }
         default: break
         }

@@ -3,78 +3,63 @@ import NotchPanelCore
 import QuartzCore
 import SwiftUI
 
-/// 墨岩设计体系色彩 Token：单深色体系，通过明度阶梯与描边分层，唯一交互信号色为 Signal Blue。
+/// 保留刘海纯黑。正文、卡片、悬浮窗依次抬高明度，交互以青色标记，红色和琥珀色留给状态。
 public enum NotchPalette {
-    // MARK: - 表面层级
-    /// 面板主底 #0E0F11
-    public static let canvas = Color(red: 0.055, green: 0.059, blue: 0.067)
-    /// 凹槽输入框底 #0B0C0E
-    public static let inset = Color(red: 0.043, green: 0.047, blue: 0.055)
-    /// 卡片、分组与控件默认表面 #16171A
-    public static let surface1 = Color(red: 0.086, green: 0.090, blue: 0.102)
-    /// 选中行、分段滑块表面 #1D1F23
-    public static let surface2 = Color(red: 0.114, green: 0.122, blue: 0.137)
-    /// 浮层：下拉菜单、悬停弹层、弹窗与 Toast #232529
-    public static let surface3 = Color(red: 0.137, green: 0.145, blue: 0.161)
+    static func rgb(_ value: UInt32) -> Color {
+        Color(.sRGB, red: Double(value >> 16 & 255) / 255,
+              green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
+    }
 
-    // MARK: - 交互状态叠层与边框
-    public static let hoverOverlay = Color.white.opacity(0.075)
-    public static let pressedOverlay = Color.white.opacity(0.12)
+    public static let canvas = rgb(0x10151D)
+    public static let inset = rgb(0x0B1017)
+    public static let surface1 = rgb(0x181F29)
+    public static let surface2 = rgb(0x1D2733)
+    public static let surface3 = rgb(0x243141)
+
+    static let highlight = rgb(0xC0DFF5)
+    public static let hoverOverlay = highlight.opacity(0.09)
+    public static let pressedOverlay = highlight.opacity(0.15)
     public static let selectedTint = accent.opacity(0.14)
     public static let selectedTintHover = accent.opacity(0.20)
     public static let selectedTintPressed = accent.opacity(0.26)
 
-    public static let borderHairline = Color.white.opacity(0.105)
-    public static let borderStrong = Color.white.opacity(0.20)
-    public static let borderContrast = Color.white.opacity(0.22)
-    public static let separator = Color.white.opacity(0.09)
-    public static let focusRing = accent
+    public static let borderHairline = highlight.opacity(0.135)
+    public static let borderStrong = highlight.opacity(0.25)
+    public static let borderContrast = highlight.opacity(0.46)
+    public static let separator = highlight.opacity(0.11)
+    public static let focusRing = rgb(0x95E7F0)
 
-    // MARK: - 文字对比层级
-    /// 主文字 #EDEEF0
-    public static let textPrimary = Color(red: 0.929, green: 0.933, blue: 0.941)
-    /// 次要文字 #BDC3CE
-    public static let textSecondary = Color(red: 0.741, green: 0.765, blue: 0.808)
-    /// 弱化元信息 #A1A7B2
-    public static let textTertiary = Color(red: 0.631, green: 0.655, blue: 0.698)
-    /// 禁用态与已完成划掉文字 #949AA4（保持弱化层级且清晰可读）
-    public static let textDisabled = Color(red: 0.580, green: 0.604, blue: 0.643)
+    public static let textPrimary = rgb(0xEEF3F8)
+    public static let textSecondary = rgb(0xC4D1E1)
+    public static let textTertiary = rgb(0xADBED3)
+    public static let textDisabled = rgb(0x9BAABC)
 
-    // MARK: - 单一信号色与语义色
-    /// Signal Blue #61B3FF：选中、焦点、开关、主按钮
-    public static let accent = Color(red: 0.38, green: 0.70, blue: 1.0)
-    public static let actionText = Color(red: 0.625, green: 0.827, blue: 1)
-    public static let destructiveText = Color(red: 1, green: 0.71, blue: 0.74)
-    /// 录音红 #FF453A：仅用于录音状态与录音主按钮
-    public static let recording = Color(red: 1.0, green: 0.271, blue: 0.227)
-    /// 录音刘海指示琥珀 #FFC43D
-    public static let recordingAmber = Color(red: 1.0, green: 0.769, blue: 0.239)
-    /// 成功绿 #34C77B：已连接、已完成、额度充足
-    public static let success = Color(red: 0.204, green: 0.780, blue: 0.482)
-    /// 警告黄 #F5B53D：等待、额度一般、临近截止
-    public static let warning = Color(red: 0.961, green: 0.710, blue: 0.239)
-    /// 危险红 #FF828C：删除、错误、逾期、额度不足
-    public static let danger = Color(red: 1, green: 0.51, blue: 0.55)
-    /// Claude 标识紫 #B88FF5
-    public static let claudeLavender = Color(red: 0.722, green: 0.561, blue: 0.961)
-    /// 完成脉冲冰蓝 #BDF0FF
-    public static let completionPulse = Color(red: 0.741, green: 0.941, blue: 1.0)
+    public static let accent = rgb(0x6CD9D5)
+    public static let actionText = rgb(0xADF5F1)
+    public static let destructiveText = rgb(0xFFC1C6)
+    public static let recording = rgb(0xFF453A)
+    public static let recordingAmber = rgb(0xFFC43D)
+    public static let success = rgb(0x78D699)
+    public static let warning = rgb(0xFFBF70)
+    public static let danger = rgb(0xFF8F97)
+    public static let claudeLavender = rgb(0xC6ADF4)
+    public static let completionPulse = rgb(0xBDF0FF)
 
-    // MARK: - 额度四档剩余色（严格与业务语义一致）
-    public static let quotaFull = accent
+    // 额度满格沿用蓝色，与绿色充足状态区分。
+    public static let quotaFull = rgb(0x7ABEFF)
     public static let quotaSufficient = success
     public static let quotaModerate = warning
     public static let quotaLow = danger
 
     public static func borderColor(for contrast: ColorSchemeContrast, strong: Bool = false) -> Color {
         if contrast == .increased {
-            return strong ? Color.white.opacity(0.30) : borderContrast
+            return strong ? highlight.opacity(0.60) : borderContrast
         }
         return strong ? borderStrong : borderHairline
     }
 
     public static func separatorColor(for contrast: ColorSchemeContrast) -> Color {
-        contrast == .increased ? Color.white.opacity(0.14) : separator
+        contrast == .increased ? highlight.opacity(0.32) : separator
     }
 }
 
@@ -135,18 +120,18 @@ public enum NotchMotion {
         .timingCurve(0.16, 1, 0.3, 1, duration: duration)
     }
 
-    public static var islandMorphCurve: CAMediaTimingFunction { .init(controlPoints: 0.21, 0.60, 0.24, 1) }
+    public static var islandMorphCurve: CAMediaTimingFunction { .init(controlPoints: 0.24, 0.52, 0.25, 1) }
     public static var expoOutCurve: CAMediaTimingFunction { .init(controlPoints: 0.16, 1, 0.3, 1) }
     public static var softCollapseCurve: CAMediaTimingFunction { .init(controlPoints: 0.36, 0, 0.27, 1) }
 
     public static let shellExpandDuration: Double = 0.27
     public static let shellCollapseDuration: Double = 0.21
-    public static let contentInDelay: Double = 0.05
+    public static let contentInDelay: Double = 0.03
     public static let contentInDuration: Double = 0.16
-    public static let contentOutDuration: Double = 0.11
+    public static let contentOutDuration: Double = 0.132
     public static let popoverExpandDuration: Double = 0.20
     public static let popoverCollapseDuration: Double = 0.16
-    public static let popoverContentInDelay: Double = 0.04
+    public static let popoverContentInDelay: Double = 0.022
 
     public static let iconPressScale: CGFloat = 0.94
     public static let tabPressScale: CGFloat = 0.98
@@ -192,25 +177,33 @@ public struct NotchFloatingSurfaceModifier: ViewModifier {
     }
 }
 
-/// 键盘焦点环修饰器（Signal Blue，2pt，外扩 2pt）
+/// 仅焦点出现时读取尺寸。接近半高的圆角用正圆端部，避免连续圆角在短边留下方形突起。
 public struct NotchFocusRingModifier: ViewModifier {
     let isFocused: Bool
     let cornerRadius: CGFloat
+    var outset: CGFloat = 2
 
     public func body(content: Content) -> some View {
-        content
-            .overlay {
-                if isFocused {
-                    RoundedRectangle(cornerRadius: cornerRadius + 2, style: .continuous)
-                        .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
-                        .padding(-2)
-                        .allowsHitTesting(false)
+        content.overlay {
+            if isFocused {
+                GeometryReader { geometry in
+                    let radius = cornerRadius + outset
+                    if radius >= min(geometry.size.width, geometry.size.height) / 2 - 1 {
+                        Capsule(style: .circular)
+                            .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
+                    } else {
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
+                            .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
+                    }
                 }
+                .padding(-outset)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
+        }
     }
 }
 
-/// 墨岩自定义开关样式：在非激活悬浮面板与失焦态下仍稳定呈现 Signal Blue 开启轨道，彻底避免系统 NSSwitch 变灰。
 public struct NotchSwitchToggleStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorSchemeContrast) private var contrast
@@ -221,47 +214,42 @@ public struct NotchSwitchToggleStyle: ToggleStyle {
 
     public func makeBody(configuration: Configuration) -> some View {
         let isOn = configuration.isOn
-        let trackColor: Color = {
-            if isOn {
-                return isHovered && isEnabled ? NotchPalette.accent.opacity(0.92) : NotchPalette.accent
-            }
-            return isHovered && isEnabled ? Color.white.opacity(0.20) : Color.white.opacity(0.14)
-        }()
-
+        let hovered = isHovered && isEnabled
+        let fill = isOn ? NotchPalette.switchOn : NotchPalette.switchOff
+        let slide = Animation.timingCurve(0.26, 0.69, 0.29, 1, duration: 0.165)
         Button {
-            guard isEnabled else { return }
             configuration.isOn.toggle()
         } label: {
             ZStack {
                 Capsule(style: .circular)
-                    .fill(trackColor)
+                    .fill(fill)
                     .overlay {
-                        Capsule(style: .circular)
-                            .strokeBorder(
-                                isOn
-                                    ? Color.white.opacity(contrast == .increased ? 0.30 : 0.14)
-                                    : NotchPalette.borderColor(for: contrast, strong: isHovered),
-                                lineWidth: 0.75
-                            )
+                        Capsule(style: .circular).fill(hovered ? NotchPalette.hoverOverlay : Color.clear)
+                        Capsule(style: .circular).strokeBorder(
+                            NotchPalette.highlight.opacity(contrast == .increased ? 0.88 : hovered ? 0.55 : 0.33),
+                            lineWidth: contrast == .increased ? 1 : 0.75
+                        )
                     }
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
 
                 Circle()
                     .fill(Color.white)
                     .frame(width: 14, height: 14)
-                    .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
+                    .shadow(color: Color.black.opacity(0.24), radius: 1.5, y: 1)
                     .offset(x: isOn ? 7 : -7)
-                    .animation(reduceMotion ? nil : NotchMotion.fast, value: isOn)
             }
             .frame(width: 32, height: 18)
+            .animation(reduceMotion ? nil : slide, value: isOn)
             .frame(height: 24)
             .contentShape(Rectangle())
         }
         .buttonStyle(NotchPressStyle(scale: 1))
-        .disabled(!isEnabled)
-        .notchFocusRing(radius: 10)
-        .accessibilityValue(isOn ? "已打开" : "已关闭")
-        .opacity(isEnabled ? 1.0 : 0.62)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
+        .notchFocusRing(radius: 12)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+        }
+        .opacity(isEnabled ? 1 : 0.55)
         .onHover { isHovered = $0 }
     }
 }

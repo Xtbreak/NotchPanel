@@ -184,7 +184,9 @@ struct ClipboardGridTile: View {
         .overlay(alignment: .top) {
             Rectangle().fill(NotchPalette.separatorColor(for: contrast)).frame(height: 0.5)
         }
-        .notchPageChange(id: isHovering)
+        .animation(reduceMotion ? nil : NotchMotion.fast) { footer in
+            footer.opacity(isHovering ? 1 : 0.95)
+        }
     }
 
     private func tileButton(_ symbol: String, title: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {

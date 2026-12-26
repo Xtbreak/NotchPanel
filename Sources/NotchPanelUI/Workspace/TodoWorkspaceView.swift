@@ -27,6 +27,7 @@ public struct TodoWorkspaceView: View {
         let items = sortedItems(for: priority)
         return TodoQuadrantCard(
             priority: priority,
+            draft: store.todoDrafts[priority, default: TodoComposerDraft()],
             categoryName: store.todoBoard.categoryName(for: priority),
             categoryNames: store.todoBoard.categoryNames,
             items: items,
@@ -65,6 +66,7 @@ public struct TodoWorkspaceView: View {
 
 private struct TodoQuadrantCard: View {
     let priority: TodoPriority
+    @Bindable var draft: TodoComposerDraft
     let categoryName: String
     let categoryNames: [TodoPriority: String]
     let items: [TodoItem]
@@ -84,10 +86,6 @@ private struct TodoQuadrantCard: View {
     @ViewState private var draftCategory: String = ""
     @ViewState private var isEditingCategory = false
     @ViewState private var isCategoryHovered = false
-    @ViewState private var newItemText = ""
-    @ViewState private var newItemDeadline: Date? = TodoItem.defaultDeadline()
-    @ViewState private var hasCustomDeadline = false
-    @ViewState private var defaultDayKey: String = Self.dayKey(for: Date())
     @ViewState private var confirmClear = false
     @ViewState private var isCardHovered = false
     @ViewState private var isInputHovered = false
@@ -99,7 +97,7 @@ private struct TodoQuadrantCard: View {
     private var accentColor: Color { NotchTheme.priorityColor(priority.rawValue) }
 
     private var showElevatedInputChrome: Bool {
-        isInputFocused || isInputHovered || !newItemText.isEmpty
+        isInputFocused || isInputHovered || !draft.text.isEmpty
     }
 
     var body: some View {
@@ -190,12 +188,12 @@ private struct TodoQuadrantCard: View {
         } isTargeted: { targeted in
             isTargeted = targeted
         }
-        .onAppear { refreshDefaultDeadlineIfNeeded() }
+        .onAppear { draft.refreshDefault() }
         .onChange(of: workspaceExpanded) { _, expanded in
-            if expanded { refreshDefaultDeadlineIfNeeded() }
+            if expanded { draft.refreshDefault() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            refreshDefaultDeadlineIfNeeded()
+            draft.refreshDefault()
         }
     }
 
@@ -298,20 +296,20 @@ private struct TodoQuadrantCard: View {
     private var quietAddBar: some View {
         HStack(spacing: 7) {
             Button {
-                if newItemText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { isInputFocused = true }
-                else { submitNewItem() }
+                if draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { isInputFocused = true }
+                else { draft.submit(add: onAdd) }
             } label: {
                 NotchMedallion(symbol: "plus", isSelected: showElevatedInputChrome, tint: accentColor, size: 20)
                     .frame(width: 22, height: 22)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .notchFocusRing(radius: 11)
+            .notchFocusRing(radius: 11, outset: 2)
             .accessibilityLabel("添加到\(categoryName)")
 
             TextField(
                 "为\(categoryName)添加待办",
-                text: $newItemText,
+                text: $draft.text,
                 prompt: Text("添加待办")
                     .foregroundStyle(showElevatedInputChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
             )
@@ -319,13 +317,12 @@ private struct TodoQuadrantCard: View {
             .font(NotchType.calloutRegular)
             .foregroundStyle(NotchPalette.textPrimary)
             .focused($isInputFocused)
-            .onSubmit { submitNewItem() }
+            .onSubmit { draft.submit(add: onAdd) }
             .help("按回车或点加号添加")
             .iBeamCursor()
 
-            TodoDateTrigger(deadline: newItemDeadline) { picked in
-                newItemDeadline = picked
-                hasCustomDeadline = true
+            TodoDateTrigger(deadline: draft.deadline) { picked in
+                draft.chooseDeadline(picked)
             } label: { isOpen in
                 HStack(spacing: 5) {
                     Image(systemName: "calendar")
@@ -333,7 +330,7 @@ private struct TodoQuadrantCard: View {
                 }
                 .font(NotchType.captionMedium)
                 .foregroundStyle(
-                    hasCustomDeadline ? NotchPalette.warning
+                    draft.hasCustomDeadline ? NotchPalette.warning
                         : ((isDeadlineButtonHovered || isOpen) ? NotchPalette.textPrimary : NotchPalette.textSecondary)
                 )
                 .lineLimit(1)
@@ -364,22 +361,8 @@ private struct TodoQuadrantCard: View {
     }
 
     private var composerDeadlineLabel: String {
-        guard let deadline = newItemDeadline else { return "无截止" }
+        guard let deadline = draft.deadline else { return "无截止" }
         return NotchFormatters.shortRelativeDate(deadline)
-    }
-
-    private func refreshDefaultDeadlineIfNeeded() {
-        let now = Date()
-        let key = Self.dayKey(for: now)
-        if !hasCustomDeadline && (key != defaultDayKey || newItemDeadline == nil) {
-            defaultDayKey = key
-            newItemDeadline = TodoItem.defaultDeadline(from: now)
-        }
-    }
-
-    private static func dayKey(for date: Date) -> String {
-        let comps = Calendar.current.dateComponents([.year, .month, .day], from: date)
-        return "\(comps.year ?? 0)-\(comps.month ?? 0)-\(comps.day ?? 0)"
     }
 
     private func startCategoryRename() {
@@ -398,17 +381,5 @@ private struct TodoQuadrantCard: View {
     private func cancelCategoryRename() {
         isEditingCategory = false
         isCategoryFocused = false
-    }
-
-    private func submitNewItem() {
-        let trimmed = newItemText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let deadlineToUse = hasCustomDeadline ? newItemDeadline : TodoItem.defaultDeadline()
-        onAdd(trimmed, deadlineToUse)
-        newItemText = ""
-        hasCustomDeadline = false
-        let now = Date()
-        defaultDayKey = Self.dayKey(for: now)
-        newItemDeadline = TodoItem.defaultDeadline(from: now)
     }
 }

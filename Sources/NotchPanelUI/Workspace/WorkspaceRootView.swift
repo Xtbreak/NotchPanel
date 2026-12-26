@@ -2,7 +2,7 @@ import NotchPanelCore
 import SwiftUI
 
 /// 单层刘海一体顶栏 + 墨岩工作台主视图。
-/// 开口顶部 U 型描边从几何根源杜绝顶部白边；纯黑刘海平滑延展至 #0E0F11 墨岩主底。
+/// 开口顶部 U 型描边从几何根源杜绝顶部白边；纯黑刘海平滑延展至深色主底。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
     public let geometry: NotchGeometrySnapshot
@@ -50,18 +50,31 @@ public struct WorkspaceRootView: View {
         return store.recordings.contains { $0.id == id }
     }
 
-    @ViewBuilder
+    private var inlineReminder: TodoReminderEvent? {
+        guard let id = store.inlineReminderID, let reminder = store.activeReminder, reminder.id == id else { return nil }
+        return reminder
+    }
+
+    private var reminderInset: CGFloat {
+        inlineReminder == nil ? 0 : TodoReminderToastView.inlineHeight
+    }
+
+    private var compactHeight: Bool {
+        panelFrame.height - headerHeight - reminderInset < 348
+    }
+
+    // 跨屏调整时仅改变滚动方向和布局尺寸。换掉容器会连带销毁待办草稿和原生编辑焦点。
     private var sizedContent: some View {
-        let availableHeight = panelFrame.height - headerHeight
-        if panelFrame.width < 680 || availableHeight < 350 {
-            ScrollView([.horizontal, .vertical]) {
-                tabContent
-                    .frame(width: max(panelFrame.width, 680), height: max(availableHeight, 350))
-            }
-            .notchScroll([.horizontal, .vertical])
-        } else {
+        let width = panelFrame.width
+        let height = panelFrame.height - headerHeight - reminderInset
+        let horizontal: Axis.Set = width < 610 ? .horizontal : []
+        let vertical: Axis.Set = height < 258 ? .vertical : []
+        let axes = horizontal.union(vertical)
+        return ScrollView(axes) {
             tabContent
+                .frame(width: max(width, 610), height: max(height, 258))
         }
+        .notchScroll(axes)
     }
 
     public var body: some View {
@@ -79,7 +92,8 @@ public struct WorkspaceRootView: View {
 
             sizedContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .notchPageChange(id: store.selectedTab)
+                .notchPageChange(id: store.selectedTab, index: WorkspaceTab.allCases.firstIndex(of: store.selectedTab))
+                .clipped()
                 .overlay(alignment: .bottom) {
                     // 提示与列表分开更新，撤销时不让整个编辑区跟随弹动。
                     ZStack { bottomToastOverlay }
@@ -87,6 +101,7 @@ public struct WorkspaceRootView: View {
                         .animation(reduceMotion ? nil : NotchMotion.fast, value: store.transientNotice != nil)
                         .allowsHitTesting(store.pendingDeletion != nil)
                 }
+                .padding(.bottom, reminderInset)
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
@@ -106,7 +121,8 @@ public struct WorkspaceRootView: View {
         .accessibilityHidden(hasSheet)
         .overlay {
             ZStack { sheetOverlay }
-                .animation(reduceMotion ? nil : NotchMotion.fast, value: hasSheet)
+                // 关闭时马上移除输入控件，避免正在消失的原生编辑器继续吞键。仅背景淡出。
+                .animation(hasSheet && !reduceMotion ? NotchMotion.layerChange : nil, value: hasSheet)
                 .allowsHitTesting(hasSheet)
                 .accessibilityHidden(!hasSheet)
                 .accessibilityAddTraits(.isModal)
@@ -114,6 +130,15 @@ public struct WorkspaceRootView: View {
         .onChange(of: store.selectedTab) { _, _ in dismissPopovers() }
         .onChange(of: hasSheet) { _, presented in
             if presented { dismissPopovers() }
+        }
+        .overlay(alignment: .bottom) {
+            ZStack {
+                if let event = inlineReminder {
+                    ReminderToastHostView(store: store, event: event, inline: true)
+                        .transition(NotchMotion.arrival(reduceMotion: reduceMotion))
+                }
+            }
+            .animation(inlineReminder != nil && !reduceMotion ? NotchMotion.layerChange : nil, value: inlineReminder?.id)
         }
         .clipShape(clipShape)
         .overlay {
@@ -180,7 +205,7 @@ public struct WorkspaceRootView: View {
             .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
             .padding(.horizontal, NotchSpace.sm)
             .padding(.bottom, store.selectedTab == .todo ? 56 : NotchSpace.sm)
-            .transition(.opacity)
+            .transition(NotchMotion.arrival(reduceMotion: reduceMotion))
         } else if headerNotice == nil, let notice = store.transientNotice {
             Text(notice)
                 .font(NotchType.callout)
@@ -197,33 +222,37 @@ public struct WorkspaceRootView: View {
 
     @ViewBuilder
     private var sheetOverlay: some View {
-        if store.isAPIConfigSheetPresented {
-            ZStack {
-                Color.black.opacity(0.64)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !store.isSavingAPIConfiguration { store.isAPIConfigSheetPresented = false } }
-
-                APIConfigSheetView(store: store) {
-                    store.isAPIConfigSheetPresented = false
-                }
-                .padding(.top, headerHeight + NotchSpace.xxs)
-                .padding(.bottom, NotchSpace.sm)
-            }
-            .transition(.opacity)
-        } else if let recID = store.summarizingRecordingID,
-                  let recording = store.recordings.first(where: { $0.id == recID }) {
-            ZStack {
-                Color.black.opacity(0.64)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !store.isGeneratingSummary { store.closeRecordingSummarySheet() } }
-
-                RecordingSummarySheetView(store: store, recording: recording) {
+        Color.black.opacity(hasSheet ? 0.60 : 0)
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: hasSheet)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if store.isAPIConfigSheetPresented {
+                    if !store.isSavingAPIConfiguration { store.isAPIConfigSheetPresented = false }
+                } else if !store.isGeneratingSummary {
                     store.closeRecordingSummarySheet()
                 }
-                .padding(.top, headerHeight + NotchSpace.xxs)
-                .padding(.bottom, NotchSpace.sm)
             }
-            .transition(.opacity)
+
+        if hasSheet {
+            Group {
+                if store.isAPIConfigSheetPresented {
+                    APIConfigSheetView(store: store, compact: compactHeight, stacked: panelFrame.width < 592) {
+                        store.isAPIConfigSheetPresented = false
+                    }
+                } else if let recID = store.summarizingRecordingID,
+                          let recording = store.recordings.first(where: { $0.id == recID }) {
+                    RecordingSummarySheetView(
+                        store: store,
+                        recording: recording,
+                        compact: compactHeight
+                    ) {
+                        store.closeRecordingSummarySheet()
+                    }
+                }
+            }
+            .padding(.top, headerHeight + NotchSpace.xxs)
+            .padding(.bottom, NotchSpace.sm + reminderInset)
+            .transition(NotchMotion.arrival(reduceMotion: reduceMotion))
         }
     }
 
@@ -231,7 +260,7 @@ public struct WorkspaceRootView: View {
     private var unifiedNotchHeader: some View {
         HStack(spacing: 0) {
             leftSegmentedTabs
-                .padding(.horizontal, NotchSpace.sm)
+                .padding(.horizontal, leftWingWidth < 140 ? NotchSpace.xxs : NotchSpace.sm)
                 .frame(width: leftWingWidth)
 
             ZStack(alignment: .top) {
@@ -248,7 +277,7 @@ public struct WorkspaceRootView: View {
             .frame(width: centerNotchReserveWidth, height: headerHeight)
             .allowsHitTesting(false)
 
-            HStack(spacing: NotchSpace.xs) {
+            HStack(spacing: rightWingWidth < 150 ? NotchSpace.xxs : NotchSpace.xs) {
                 Spacer(minLength: NotchSpace.xxs)
 
                 if let notice = headerNotice {
@@ -256,84 +285,29 @@ public struct WorkspaceRootView: View {
                         .font(NotchType.callout)
                         .foregroundStyle(NotchPalette.textSecondary)
                         .lineLimit(1)
-                        .notchPageChange(id: notice)
+                        .contentTransition(.identity)
                 }
                 if store.isRecording {
-                    recordingStatusPill
+                    WorkspaceRecordingPill(store: store) { selectTab(.recordings) }
                 }
 
-                if store.services.isMockMode {
+                if store.services.isMockMode && (rightWingWidth >= 116 || !store.isRecording) {
                     mockDrawerButton
                 }
 
                 settingsTabButton
             }
-            .padding(.trailing, NotchSpace.sm)
+            .padding(.trailing, rightWingWidth < 150 ? NotchSpace.xxs : NotchSpace.sm)
             .frame(width: rightWingWidth, alignment: .leading)
         }
     }
 
     private var leftSegmentedTabs: some View {
-        let outerShape = Capsule(style: .circular)
-        return HStack(spacing: 2) {
-            ForEach(WorkspaceTab.defaultLandingCandidates) { tab in
-                HeaderSegmentButton(
-                    tab: tab,
-                    layout: HeaderTabLayout(wing: leftWingWidth),
-                    isSelected: store.selectedTab == tab,
-                    reduceMotion: reduceMotion
-                ) {
-                    selectTab(tab)
-                }
-            }
-        }
-        .padding(2)
-        .frame(height: NotchTheme.controlHeight)
-        .background(NotchPalette.surface1, in: outerShape)
-        .overlay(
-            outerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75)
+        HeaderTabs(
+            selection: store.selectedTab,
+            layout: HeaderTabLayout(wing: leftWingWidth),
+            action: selectTab
         )
-    }
-
-    private var recordingStatusPill: some View {
-        let paused = store.isRecordingPaused
-        let dotColor = paused ? NotchPalette.warning : NotchPalette.recording
-        let shape = Capsule(style: .circular)
-        return Button {
-            selectTab(.recordings)
-        } label: {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 6, height: 6)
-                Text(
-                    paused
-                        ? "已暂停 \(NotchFormatters.clockDuration(store.recordingElapsed))"
-                        : NotchFormatters.clockDuration(store.recordingElapsed)
-                )
-                .font(NotchType.captionMono)
-                .monospacedDigit()
-            }
-            .foregroundStyle(paused ? NotchPalette.textSecondary : NotchPalette.textPrimary)
-            .padding(.horizontal, 10)
-            .frame(height: NotchTheme.controlHeight)
-            .background(
-                paused ? NotchPalette.surface1 : NotchPalette.recording.opacity(0.14),
-                in: shape
-            )
-            .overlay(
-                shape.strokeBorder(
-                    paused ? NotchPalette.borderColor(for: contrast) : NotchPalette.recording.opacity(0.35),
-                    lineWidth: 0.75
-                )
-            )
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .notchFocusRing(radius: NotchRadius.pill)
-        .accessibilityLabel(paused ? "录音已暂停" : "正在录音")
-        .accessibilityValue(NotchFormatters.clockDuration(store.recordingElapsed))
-        .help("切换到录音页")
     }
 
     private var mockDrawerButton: some View {
@@ -373,7 +347,56 @@ public struct WorkspaceRootView: View {
         case .clipboard:
             ClipboardWorkspaceView(store: store)
         case .settings:
-            SettingsWorkspaceView(store: store, onOpenAPIConfig: { store.isAPIConfigSheetPresented = true })
+            SettingsWorkspaceView(store: store, compact: compactHeight) { store.isAPIConfigSheetPresented = true }
         }
+    }
+}
+
+/// 时间变化只更新右侧状态，避免重新构造导航和整页内容。
+private struct WorkspaceRecordingPill: View {
+    let store: AppStore
+    let action: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let paused = store.isRecordingPaused
+        let time = NotchFormatters.clockDuration(store.recordingElapsed)
+        let shape = Capsule(style: .circular)
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if paused {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(NotchPalette.warning)
+                } else {
+                    Circle().fill(NotchPalette.recording).frame(width: 6, height: 6)
+                }
+                ViewThatFits(in: .horizontal) {
+                    if paused { Text("已暂停 \(time)").fixedSize() }
+                    Text(time).fixedSize()
+                    // 极窄屏幕仍保留独立的录音入口，完整时间可从辅助功能和悬停提示获取。
+                    Color.clear.frame(width: 0, height: 1)
+                }
+                .font(NotchType.captionMono)
+                .monospacedDigit()
+                .lineLimit(1)
+            }
+            .foregroundStyle(NotchPalette.textPrimary)
+            .padding(.horizontal, 9)
+            .frame(minWidth: NotchTheme.controlHeight, minHeight: NotchTheme.controlHeight)
+            .background(paused ? NotchPalette.surface1 : NotchPalette.recording.opacity(0.14), in: shape)
+            .overlay {
+                shape.strokeBorder(
+                    paused ? NotchPalette.borderColor(for: contrast) : NotchPalette.recording.opacity(0.35),
+                    lineWidth: 0.75
+                )
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
+        .notchFocusRing(radius: NotchRadius.pill)
+        .accessibilityLabel(paused ? "录音已暂停" : "正在录音")
+        .accessibilityValue(time)
+        .help("\(paused ? "已暂停" : "录音中") \(time) · 切换到录音页")
     }
 }

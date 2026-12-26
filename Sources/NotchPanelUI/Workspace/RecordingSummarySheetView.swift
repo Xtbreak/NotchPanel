@@ -7,6 +7,7 @@ public struct RecordingSummarySheetView: View {
     @Bindable public var store: AppStore
     public let recording: RecordingItem
     public let onClose: () -> Void
+    private let compact: Bool
 
     @ViewState private var presets: [SummaryPromptPreset]
     @ViewState private var selectedID: String
@@ -15,9 +16,10 @@ public struct RecordingSummarySheetView: View {
     @ViewState private var statusMessage: (isError: Bool, text: String)?
     private var isGenerating: Bool { store.isGeneratingSummary }
 
-    public init(store: AppStore, recording: RecordingItem, onClose: @escaping () -> Void) {
+    public init(store: AppStore, recording: RecordingItem, compact: Bool = false, onClose: @escaping () -> Void) {
         self.store = store
         self.recording = recording
+        self.compact = compact
         self.onClose = onClose
         let initialPresets = store.settings.summaryPresets.isEmpty
             ? SummaryPromptPreset.builtInDefaults
@@ -48,7 +50,7 @@ public struct RecordingSummarySheetView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             headerBar
 
             HStack(alignment: .top, spacing: NotchSpace.sm) {
@@ -66,7 +68,7 @@ public struct RecordingSummarySheetView: View {
             footerBar
         }
         .padding(.horizontal, NotchSpace.md)
-        .padding(.vertical, NotchSpace.sm)
+        .padding(.vertical, compact ? NotchSpace.xs : NotchSpace.sm)
         .frame(maxWidth: 752, maxHeight: 360)
         .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
         .padding(.horizontal, NotchSpace.sm)
@@ -188,9 +190,12 @@ public struct RecordingSummarySheetView: View {
 
     private var presetEditorPane: some View {
         let activeID = selectedPreset.id
-        return VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: NotchSpace.xxs) {
+        let nameLayout = compact ? AnyLayout(HStackLayout(spacing: NotchSpace.xs))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: NotchSpace.xxs))
+        return VStack(alignment: .leading, spacing: compact ? 4 : 8) {
+            nameLayout {
                 Text("样式名称")
+                    .fixedSize()
                     .font(NotchType.captionMedium)
                     .foregroundStyle(NotchPalette.textSecondary)
                 ObsidianAPITextField(

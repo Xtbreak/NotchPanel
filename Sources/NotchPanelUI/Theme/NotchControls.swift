@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// 按钮语义层级：
-/// - primary：蓝色实底与深色文字，突出主动作
-/// - secondary：surface1 底 + hairline 边，常规动作
+/// - primary：青色实底与深色文字，突出主动作
+/// - secondary：抬高一层的深色表面和细描边
 /// - ghost：透明底，悬停浮现 hoverOverlay
-/// - danger：危险红 14% 填充 + 红字
+/// - danger：危险红底色和高对比度红字
 public enum NotchButtonRole {
     case primary
     case secondary
@@ -34,6 +34,7 @@ public struct NotchButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed && active
         let hovered = isHovered && active
         let shape = Capsule(style: .circular)
+        let feedback = reduceMotion ? nil : (pressed ? NotchMotion.press : NotchMotion.fast)
 
         HStack(spacing: NotchSpace.xxs) {
             if isLoading {
@@ -51,15 +52,18 @@ public struct NotchButtonStyle: ButtonStyle {
         .background {
             shape.fill(active ? backgroundColor(hovered: hovered, pressed: pressed) : NotchPalette.surface1)
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
+                .animation(feedback, value: pressed)
         }
         .overlay {
             if let stroke = active ? borderColor(hovered: hovered, pressed: pressed) : NotchPalette.borderHairline {
                 shape.strokeBorder(stroke, lineWidth: contrast == .increased ? 1.0 : 0.75)
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
+                    .animation(feedback, value: pressed)
+                    .allowsHitTesting(false)
             }
         }
         .contentShape(shape)
-        .animation(reduceMotion ? nil : NotchMotion.press) { label in
+        .animation(feedback) { label in
             label.scaleEffect(pressed && !reduceMotion ? NotchMotion.buttonPressScale : 1.0)
         }
         .onHover { isHovered = $0 }
@@ -145,9 +149,11 @@ public struct NotchIconButton: View {
     public var body: some View {
         let shape = Circle()
         let active = isEnabled && !isLoading
+        let hovered = isHovered && active
+        let selected = isSelected && active
         let fg: Color = {
             if !active { return NotchPalette.textDisabled }
-            if isSelected { return NotchPalette.accent }
+            if selected { return hovered ? NotchPalette.actionText : NotchPalette.accent }
             if let tint { return tint }
             return isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary
         }()
@@ -162,20 +168,24 @@ public struct NotchIconButton: View {
                     Image(systemName: systemName)
                         .font(.system(size: size >= 28 ? 12 : 11, weight: .medium))
                         .foregroundStyle(fg)
+                        .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
                 }
             }
             .frame(width: size, height: size)
-            .background(
-                isSelected
-                    ? NotchPalette.selectedTint
-                    : (isHovered && active ? NotchPalette.hoverOverlay : Color.clear),
-                in: shape
-            )
+            .background {
+                let tint = hovered ? NotchPalette.selectedTintHover : NotchPalette.selectedTint
+                let hover = hovered ? NotchPalette.hoverOverlay : Color.clear
+                shape.fill(selected ? tint : hover)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: selected)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
+            }
             .overlay {
-                if isSelected {
-                    shape.strokeBorder(NotchPalette.accent.opacity(0.32), lineWidth: 0.75)
-                } else if isHovered && active && contrast == .increased {
-                    shape.strokeBorder(NotchPalette.borderContrast, lineWidth: 0.75)
+                if selected {
+                    shape.strokeBorder(NotchPalette.accent.opacity(contrast == .increased ? 0.90 : 0.46), lineWidth: 1)
+                        .allowsHitTesting(false)
+                } else if hovered && contrast == .increased {
+                    shape.strokeBorder(NotchPalette.borderContrast, lineWidth: 1)
+                        .allowsHitTesting(false)
                 }
             }
             .contentShape(shape)
@@ -185,110 +195,8 @@ public struct NotchIconButton: View {
         .notchFocusRing(radius: size / 2)
         .accessibilityLabel(helpText ?? systemName)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
         .onHover { isHovered = $0 }
         .help(helpText ?? "")
-    }
-}
-
-/// 分段控件支持可选图标与等宽模式，选中项的底色和文字同步切换。
-public struct NotchSegmentedOption<Value: Hashable>: Identifiable {
-    public var id: Value { value }
-    public let value: Value
-    public let title: String
-    public let symbolName: String?
-
-    public init(value: Value, title: String, symbolName: String? = nil) {
-        self.value = value
-        self.title = title
-        self.symbolName = symbolName
-    }
-}
-
-public struct NotchSegmentedControl<Value: Hashable>: View {
-    public let options: [NotchSegmentedOption<Value>]
-    @Binding public var selection: Value
-    public let equalWidth: Bool
-    public let height: CGFloat
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var hoveredValue: Value?
-
-    public init(
-        options: [NotchSegmentedOption<Value>],
-        selection: Binding<Value>,
-        equalWidth: Bool = false,
-        height: CGFloat = NotchTheme.controlHeight
-    ) {
-        self.options = options
-        self._selection = selection
-        self.equalWidth = equalWidth
-        self.height = height
-    }
-
-    public var body: some View {
-        let outerShape = Capsule(style: .circular)
-        let innerShape = Capsule(style: .circular)
-
-        HStack(spacing: 2) {
-            ForEach(options) { option in
-                let isSelected = selection == option.value
-                let isHovered = hoveredValue == option.value
-
-                Button {
-                    if !isSelected { selection = option.value }
-                } label: {
-                    HStack(spacing: NotchSpace.xxs) {
-                        if let symbol = option.symbolName {
-                            NotchSymbol(name: symbol, color: isSelected ? NotchPalette.ink : NotchPalette.textSecondary)
-                                .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                        }
-                        Text(option.title)
-                            .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
-                            .lineLimit(1)
-                    }
-                    .foregroundStyle(
-                        isSelected
-                            ? NotchPalette.ink
-                            : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-                    )
-                    .padding(.horizontal, equalWidth ? NotchSpace.xxs : 10)
-                    .frame(maxWidth: equalWidth ? .infinity : nil, maxHeight: .infinity)
-                    .background {
-                        if isSelected {
-                            innerShape
-                                .fill(NotchPalette.selectionFill)
-                                .overlay(
-                                    innerShape.strokeBorder(
-                                        NotchPalette.borderColor(for: contrast, strong: false),
-                                        lineWidth: 0.75
-                                    )
-                                )
-                        } else if isHovered {
-                            innerShape.fill(NotchPalette.hoverOverlay)
-                        }
-                    }
-                    .contentShape(innerShape)
-                    .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
-                    .notchPageChange(id: isSelected)
-                }
-                .buttonStyle(NotchPressStyle(scale: 1))
-                .notchFocusRing(radius: height / 2)
-                .accessibilityLabel(option.title)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .onHover { inside in
-                    hoveredValue = inside ? option.value : (hoveredValue == option.value ? nil : hoveredValue)
-                }
-            }
-        }
-        .padding(2)
-        .frame(height: height)
-        .background(NotchPalette.surface1, in: outerShape)
-        .overlay(
-            outerShape.strokeBorder(NotchPalette.borderColor(for: contrast, strong: false), lineWidth: 0.75)
-        )
     }
 }
 
@@ -309,6 +217,7 @@ public struct NotchStatusBadge: View {
             Circle()
                 .fill(color)
                 .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
             Text(label)
                 .font(NotchType.captionMedium)
                 .monospacedDigit()

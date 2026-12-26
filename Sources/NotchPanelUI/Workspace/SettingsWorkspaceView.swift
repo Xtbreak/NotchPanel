@@ -5,15 +5,19 @@ import SwiftUI
 public struct SettingsWorkspaceView: View {
     @Bindable public var store: AppStore
     public let onOpenAPIConfig: () -> Void
+    private let compact: Bool
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var selectedSection: SettingsSection = .general
     @ViewState private var hoveredSection: SettingsSection?
     @FocusState private var focusedSection: SettingsSection?
+    @FocusState private var sidebarFocused: Bool
 
-    public init(store: AppStore, onOpenAPIConfig: @escaping () -> Void) {
+    public init(store: AppStore, compact: Bool = false, onOpenAPIConfig: @escaping () -> Void) {
         self.store = store
+        self.compact = compact
         self.onOpenAPIConfig = onOpenAPIConfig
     }
 
@@ -36,7 +40,7 @@ public struct SettingsWorkspaceView: View {
         }
     }
 
-    private enum SettingsSection: String, Identifiable {
+    private enum SettingsSection: String, CaseIterable, Identifiable {
         case general = "常规"
         case audio = "录音"
         case clipboard = "剪贴板"
@@ -59,18 +63,21 @@ public struct SettingsWorkspaceView: View {
 
     public var body: some View {
         HStack(spacing: 0) {
-            sidebar
-                .padding(.horizontal, NotchSpace.xs)
-                .padding(.vertical, NotchSpace.md)
-                .frame(width: 156)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .notchSidebarSurface()
-                .overlay(alignment: .trailing) {
-                    Rectangle()
-                        .fill(NotchPalette.separatorColor(for: contrast))
-                        .frame(width: contrast == .increased ? 1 : 0.5)
-                        .accessibilityHidden(true)
-                }
+            ScrollView(.vertical) {
+                sidebar
+                    .padding(.horizontal, NotchSpace.xs)
+                    .padding(.vertical, compact ? NotchSpace.xs : NotchSpace.md)
+            }
+            .notchScroll()
+            .frame(width: 156)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .notchSidebarSurface()
+            .overlay(alignment: .trailing) {
+                Rectangle()
+                    .fill(NotchPalette.separatorColor(for: contrast))
+                    .frame(width: contrast == .increased ? 1 : 0.5)
+                    .accessibilityHidden(true)
+            }
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: NotchSpace.md) {
@@ -89,11 +96,13 @@ public struct SettingsWorkspaceView: View {
                         SettingsMonitorAndDataSections(store: store, page: .files)
                     }
                 }
-                .padding(NotchSpace.md)
+                .padding(.horizontal, NotchSpace.md)
+                .padding(.vertical, compact ? 6 : NotchSpace.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .notchScroll()
-            .notchPageChange(id: selectedSection)
+            .notchPageChange(id: selectedSection, index: SettingsSection.allCases.firstIndex(of: selectedSection), axis: .vertical)
+            .clipped()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: store.isWorkspaceExpanded) { _, expanded in
@@ -103,9 +112,9 @@ public struct SettingsWorkspaceView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.md) {
+        VStack(alignment: .leading, spacing: compact ? NotchSpace.xs : NotchSpace.md) {
             ForEach(SettingsGroup.allCases, id: \.title) { group in
-                VStack(alignment: .leading, spacing: NotchSpace.xxs) {
+                VStack(alignment: .leading, spacing: compact ? 2 : NotchSpace.xxs) {
                     Text(group.title)
                         .font(NotchType.captionSemibold)
                         .foregroundStyle(contrast == .increased ? NotchPalette.textSecondary : NotchPalette.textTertiary)
@@ -119,14 +128,28 @@ public struct SettingsWorkspaceView: View {
                 }
             }
         }
+        .focusable(isEnabled)
+        .focused($sidebarFocused)
+        .focusEffectDisabled()
+        .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { press in
+            let pages = SettingsGroup.allCases.flatMap(\.sections)
+            guard isEnabled, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
+                  let index = pages.firstIndex(of: focusedSection ?? selectedSection) else { return .ignored }
+            let step = press.key == .upArrow ? -1 : press.key == .downArrow ? 1 : 0
+            guard pages.indices.contains(index + step) else { return .handled }
+            selectedSection = pages[index + step]
+            if focusedSection != nil { focusedSection = selectedSection }
+            return .handled
+        }
     }
 
     @ViewBuilder
     private func sidebarRow(_ section: SettingsSection) -> some View {
         let selected = selectedSection == section
-        let hovered = hoveredSection == section
+        let hovered = isEnabled && hoveredSection == section
         let rowShape = Capsule(style: .circular)
         let emphasized = selected || hovered || contrast == .increased
+        let focused = isEnabled && (focusedSection == section || (focusedSection == nil && sidebarFocused && selected))
 
         Button {
             if !selected { selectedSection = section }
@@ -138,27 +161,21 @@ public struct SettingsWorkspaceView: View {
                     .foregroundStyle(emphasized ? NotchPalette.textPrimary : NotchPalette.textSecondary)
             }
             .padding(.horizontal, NotchSpace.xs)
-            .frame(maxWidth: .infinity, minHeight: 36, idealHeight: 38, maxHeight: 40, alignment: .leading)
-            .background(hovered ? NotchPalette.hoverOverlay : Color.clear, in: rowShape)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: compact ? 31 : 38)
+            .background {
+                rowShape.fill(selected ? NotchPalette.selectedTint : NotchPalette.hoverOverlay)
+                    .opacity(selected || hovered ? 1 : 0)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: selected)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
+            }
             .contentShape(rowShape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
         .focused($focusedSection, equals: section)
         .focusEffectDisabled()
-        .notchFocusRing(focusedSection == section, cornerRadius: NotchRadius.l)
+        .notchFocusRing(focused, cornerRadius: NotchRadius.l)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .onMoveCommand { direction in
-            let pages = SettingsGroup.allCases.flatMap(\.sections)
-            guard let index = pages.firstIndex(of: section) else { return }
-            switch direction {
-            case .up where index > 0: selectedSection = pages[index - 1]
-            case .down where index + 1 < pages.count: selectedSection = pages[index + 1]
-            default: return
-            }
-            focusedSection = selectedSection
-        }
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: hovered)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: selected)
         .onHover { inside in
             hoveredSection = inside ? section : (hoveredSection == section ? nil : hoveredSection)
         }
@@ -176,10 +193,10 @@ public struct SettingsWorkspaceView: View {
     }
 
     private var generalSection: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.sm) {
+        VStack(alignment: .leading, spacing: compact ? 6 : NotchSpace.sm) {
             SettingsPageHeader(title: "常规")
 
-            SettingsGroupCard("快捷键") {
+            SettingsGroupCard("快捷键", spacing: compact ? NotchSpace.xxs : NotchSpace.xs) {
                 HotkeyRecorderControl(
                     title: "唤出面板",
                     binding: store.settings.summonShortcut,
@@ -219,7 +236,7 @@ public struct SettingsWorkspaceView: View {
                 }
             }
 
-            SettingsGroupCard("面板与启动") {
+            SettingsGroupCard("面板与启动", spacing: compact ? NotchSpace.xxs : NotchSpace.xs) {
                 SettingsFormRow("默认展开页") {
                     NotchDropdownPicker(
                         options: WorkspaceTab.defaultLandingCandidates.map {

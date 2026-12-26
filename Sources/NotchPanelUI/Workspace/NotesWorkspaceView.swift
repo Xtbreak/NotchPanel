@@ -149,7 +149,7 @@ public struct NotesWorkspaceView: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
-                    .notchFocusRing(radius: 15)
+                    .notchFocusRing(radius: 15, outset: 4)
                     .keyboardShortcut("n", modifiers: .command)
                     .accessibilityLabel(newNoteHelpText)
                     .help(newNoteHelpText + " (⌘N)")
@@ -345,20 +345,7 @@ private struct NoteListRow: View {
                             .font(isSelected ? NotchType.bodySemibold : NotchType.body)
                             .foregroundStyle(NotchPalette.textPrimary)
                             .lineLimit(1)
-                        HStack(spacing: 6) {
-                            if showCategoryBadge, let cat = activeCategory {
-                                Text(cat)
-                                    .font(NotchType.captionMedium)
-                                    .foregroundStyle(NotchPalette.textSecondary)
-                                    .lineLimit(1)
-                                Text("·").foregroundStyle(NotchPalette.textSecondary)
-                            }
-                            Text(NotchFormatters.shortRelativeDate(note.updatedAt))
-                                .font(NotchType.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(NotchPalette.textSecondary)
-                                .fixedSize()
-                        }
+                        CategoryDateLabel(category: showCategoryBadge ? activeCategory : nil, date: note.updatedAt)
                     }
                     Spacer(minLength: 0)
                 }
@@ -369,7 +356,7 @@ private struct NoteListRow: View {
             .notchFocusRing(radius: 12)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction(named: "删除笔记") { onDelete() }
-            .help(note.title)
+            .help([note.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
 
             ZStack {
                 if isHovering || isSelected {

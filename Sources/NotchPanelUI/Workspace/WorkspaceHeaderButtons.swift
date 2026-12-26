@@ -2,62 +2,60 @@ import NotchPanelCore
 import SwiftUI
 
 enum HeaderTabLayout {
-    case icons, titles, full
+    case menu, icons, titles, full
 
     init(wing: CGFloat) {
-        // Both wings are measured from the physical notch, including its fixed 28pt strip.
-        self = wing >= 280 ? .full : (wing >= 196 ? .titles : .icons)
+        // 四个图标各保留 24pt 点击宽度，放不下时使用原生菜单，避开刘海中区。
+        switch wing {
+        case 280...: self = .full
+        case 196...: self = .titles
+        case 116...: self = .icons
+        default: self = .menu
+        }
     }
 }
 
-struct HeaderSegmentButton: View {
-    let tab: WorkspaceTab
+struct HeaderTabs: View {
+    let selection: WorkspaceTab
     let layout: HeaderTabLayout
-    let isSelected: Bool
-    let reduceMotion: Bool
-    let action: () -> Void
-
-    @ViewState private var isHovered = false
+    let action: (WorkspaceTab) -> Void
 
     var body: some View {
-        let innerShape = Capsule(style: .circular)
-        let fgColor = isSelected
-            ? NotchPalette.ink
-            : (isHovered ? NotchPalette.textPrimary.opacity(0.88) : NotchPalette.textSecondary)
-
-        Button(action: action) {
-            HStack(spacing: NotchSpace.xxs) {
-                if layout != .titles {
-                    NotchSymbol(name: tab.symbolName, color: fgColor)
-                        .font(.system(size: 12, weight: .medium))
-                }
-                if layout != .icons {
-                    Text(tab.title)
-                        .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
-                        .lineLimit(1)
-                }
-            }
-            .foregroundStyle(fgColor)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if isSelected {
-                    innerShape
-                        .fill(NotchPalette.selectionFill)
-                        .overlay(innerShape.strokeBorder(Color.white.opacity(0.75), lineWidth: 1))
-                } else if isHovered {
-                    innerShape.fill(NotchPalette.hoverOverlay)
-                }
-            }
-            .contentShape(innerShape)
-            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
-            .notchPageChange(id: isSelected)
+        let options = WorkspaceTab.defaultLandingCandidates.enumerated().map { index, tab in
+            NotchSegmentedOption(
+                value: tab,
+                title: tab.title,
+                symbolName: layout == .titles ? nil : tab.symbolName,
+                help: tab.title + "  ⌘" + String(index + 1)
+            )
         }
-        .buttonStyle(NotchPressStyle(scale: 1))
-        .notchFocusRing(radius: 12)
-        .accessibilityLabel(tab.title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .help(tab.title + "  ⌘" + String((WorkspaceTab.defaultLandingCandidates.firstIndex(of: tab) ?? 0) + 1))
-        .onHover { isHovered = $0 }
+        if layout == .menu {
+            Menu {
+                ForEach(options) { option in
+                    Button { action(option.value) } label: {
+                        Label(option.title, systemImage: selection == option.value ? "checkmark" : option.value.symbolName)
+                    }
+                }
+            } label: {
+                Image(systemName: selection == .settings ? "square.grid.2x2" : selection.symbolName)
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.visible)
+            .fixedSize()
+            .frame(width: 46, height: NotchTheme.controlHeight)
+            .background(NotchPalette.surface2, in: Capsule(style: .circular))
+            .accessibilityLabel("切换页面")
+            .accessibilityValue(selection.title)
+            .help("切换页面 · " + selection.title)
+        } else {
+            NotchSegmentedControl(
+                options: options,
+                selection: Binding(get: { selection }, set: { action($0) }),
+                equalWidth: true,
+                iconsOnly: layout == .icons
+            )
+        }
     }
 }
 
@@ -68,7 +66,9 @@ struct SettingsHeaderButton: View {
     let action: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isEnabled) private var isEnabled
     @ViewState private var isHovered = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         let shape = Capsule(style: .circular)
@@ -76,38 +76,45 @@ struct SettingsHeaderButton: View {
             ? NotchPalette.ink
             : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
 
+        let angle: Double = reduceMotion ? 0 : (isSelected ? 22.5 : isHovered ? 7 : 0)
+
         Button(action: action) {
             HStack(spacing: 5) {
                 NotchSymbol(name: WorkspaceTab.settings.symbolName, color: fgColor)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18)) { glyph in
+                        glyph.rotationEffect(.degrees(angle))
+                    }
                 if !compact {
                     Text(WorkspaceTab.settings.title)
-                        .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
+                        .font(NotchType.callout)
                 }
             }
             .foregroundStyle(fgColor)
             .padding(.horizontal, 10)
             .frame(height: NotchTheme.controlHeight)
-            .background(
-                isSelected
-                    ? NotchPalette.porcelain
-                    : (isHovered ? NotchPalette.surface2 : NotchPalette.surface1),
-                in: shape
-            )
-            .overlay(
-                shape.strokeBorder(
-                    isSelected
-                        ? NotchPalette.accent.opacity(0.35)
-                        : NotchPalette.borderColor(for: contrast, strong: isHovered),
-                    lineWidth: 0.75
-                )
-            )
+            .background {
+                if isSelected {
+                    shape.fill(NotchPalette.selectionFill)
+                } else {
+                    shape.fill(isHovered ? NotchPalette.surface3 : NotchPalette.surface1)
+                        .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
+                }
+            }
+            .overlay {
+                if focused && isEnabled {
+                    shape.inset(by: isSelected ? 1.5 : 0)
+                        .strokeBorder(isSelected ? NotchPalette.ink : NotchPalette.focusRing, lineWidth: 1.5)
+                } else {
+                    shape.strokeBorder(NotchPalette.borderColor(for: contrast, strong: isHovered),
+                                       lineWidth: contrast == .increased ? 1 : 0.75)
+                }
+            }
             .contentShape(shape)
-            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
-            .notchPageChange(id: isSelected)
         }
-        .buttonStyle(NotchPressStyle(scale: 1))
-        .notchFocusRing(radius: NotchRadius.pill)
+        .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
+        .focused($focused)
+        .focusEffectDisabled()
         .accessibilityLabel("设置")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .help("设置  ⌘,")

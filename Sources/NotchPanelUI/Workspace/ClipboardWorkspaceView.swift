@@ -259,8 +259,8 @@ public struct ClipboardWorkspaceView: View {
             guard store.isWorkspaceExpanded,
                   store.selectedTab == .clipboard,
                   previewingItem == nil,
-                  event.window === NSApp.keyWindow,
-                  event.window?.attachedSheet == nil,
+                  let window = event.window, window === NSApp.keyWindow,
+                  window.attachedSheet == nil,
                   !store.isPreviewDrawerOpen,
                   !store.isAPIConfigSheetPresented,
                   store.summarizingRecordingID == nil,
@@ -272,13 +272,9 @@ public struct ClipboardWorkspaceView: View {
                 isSearchFocused = true
                 return nil
             }
-            guard modifiers.isEmpty else { return event }
-            if let editor = event.window?.firstResponder as? NSTextView,
-               editor.hasMarkedText() || !isSearchFocused { return event }
-            if isSearchFocused && event.keyCode != 125 {
-                return event
-            }
-            guard [123, 124, 125, 126, 36, 76, 49].contains(event.keyCode) else { return event }
+            guard modifiers.isEmpty,
+                  [123, 124, 125, 126, 36, 76, 49].contains(event.keyCode),
+                  Self.acceptsGridKey(event.keyCode, in: window, searching: isSearchFocused) else { return event }
             let items = filteredItems
             guard !items.isEmpty else { return event }
 
@@ -316,6 +312,16 @@ public struct ClipboardWorkspaceView: View {
                 return event
             }
         }
+    }
+
+    /// 仅窗口本身持有焦点时使用网格快捷键。按钮、分段控件和输入法优先处理自己的按键。
+    static func acceptsGridKey(_ code: UInt16, in window: NSWindow, searching: Bool) -> Bool {
+        let responder = window.firstResponder
+        if let editor = responder as? NSTextView {
+            return searching && code == 125 && !editor.hasMarkedText()
+        }
+        guard responder == nil || responder === window else { return false }
+        return !searching || code == 125
     }
 
     private func moveFocus(by delta: Int, in items: [ClipboardItem]) {

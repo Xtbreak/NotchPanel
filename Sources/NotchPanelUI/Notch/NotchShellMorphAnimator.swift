@@ -15,6 +15,9 @@ final class NotchShellMorphAnimator {
     private weak var shadowLayer: CALayer?
     private var generation: UInt64 = 0
     private(set) var running = false
+    private var fading = false
+    private var acceptingInput = true
+    private var savedGroupOpacity: Bool?
 
     private struct Timing {
         let duration: Double
@@ -69,27 +72,28 @@ final class NotchShellMorphAnimator {
             shadow = nil
         }
 
-        let closedPath = path(small, radius: 8, flipped: flipped, roundAllCorners: popover)
-        let openPath = path(full, radius: popover ? NotchRadius.l : NotchRadius.panel, flipped: flipped, roundAllCorners: popover)
+        let geometry = NotchMorphGeometry(small: small, full: full, flipped: flipped, popover: popover)
+        let previous = interrupted && host.mask === mask ? visiblePath() : nil
+        acceptingInput = opening
         shadowLayer = shadow
         let fadeLayer = shadow ?? host
         // 如果上一段已退化为淡化，反向时沿用透明度，不能重新从刘海的几何起点放大。
-        let reduced = reduceMotion || (interrupted && host.mask !== mask)
-        let currentAlpha = visibleOpacity(fadeLayer)
+        fading = reduceMotion || (interrupted && fading)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        CATransaction.setCompletionBlock { [weak self, weak host] in
+        CATransaction.setCompletionBlock { [weak self, weak host, weak body] in
             Task { @MainActor in
                 guard let self, self.generation == token else { return }
                 self.running = false
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.restoreCompositing(body)
                 if opening {
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
                     host?.mask = nil
                     self.backing.removeFromSuperlayer()
-                    CATransaction.commit()
                 }
+                CATransaction.commit()
                 completion()
             }
         }
@@ -100,26 +104,19 @@ final class NotchShellMorphAnimator {
             shadow.shadowRadius = 20
             shadow.shadowOpacity = 0.45
             shadow.shadowOffset = CGSize(width: 0, height: shadow.isGeometryFlipped ? 10 : -10)
-            shadow.shadowPath = openPath
         }
-        let fade = Timing(duration: NotchMotion.fastDuration, delay: 0, curve: .init(name: .easeOut))
-        let alpha: Float = opening || !reduced ? 1 : 0
-        fadeLayer.opacity = alpha
-        if reduced {
-            animate(fadeLayer, "opacity", from: opening && !interrupted ? 0 : currentAlpha, to: alpha, timing: fade)
-            host.mask = nil
-            mask.removeAllAnimations()
-            backing.removeAllAnimations()
-            backing.removeFromSuperlayer()
-            shadow?.removeAnimation(forKey: "shell.shadowPath")
-            resetContent(body)
+        if fading {
+            fade(opening: opening, interrupted: interrupted, previous: previous, full: full,
+                 host: host, body: body, layer: fadeLayer)
             return
         }
 
-        let previous = interrupted && host.mask === mask
-            ? mask.presentation()?.path ?? initialValue(mask, "path") ?? mask.path : nil
-        let start = previous ?? (opening ? closedPath : openPath)
-        let end = opening ? openPath : closedPath
+        // NSHostingView 默认对每个子层单独淡化，材质会透过黑色顶栏。仅在过渡期间合成整组。
+        if savedGroupOpacity == nil { savedGroupOpacity = body.allowsGroupOpacity }
+        body.allowsGroupOpacity = true
+        fadeLayer.opacity = 1
+        let paths = geometry.paths(opening: opening, previous: previous)
+        let end = paths[paths.count - 1]
         let morph = morphTiming(opening: opening, popover: popover, previous: previous,
                                 small: small, full: full)
         let reveal = contentTiming(opening: opening, popover: popover,
@@ -128,10 +125,10 @@ final class NotchShellMorphAnimator {
         mask.isGeometryFlipped = flipped
         mask.path = end
         host.mask = mask
-        animate(mask, "path", from: start, to: end, timing: morph)
+        animatePath(mask, key: "path", paths: paths, timing: morph)
         if let shadow {
             shadow.shadowPath = end
-            animate(shadow, "shadowPath", from: start, to: end, timing: morph)
+            animatePath(shadow, key: "shadowPath", paths: paths, timing: morph)
         }
 
         // 宿主包含背景，内容不可见期间用同色衬底保持外壳可见。
@@ -139,14 +136,21 @@ final class NotchShellMorphAnimator {
         backing.frame = full
         backing.cornerRadius = popover ? NotchRadius.l : 0
         backing.cornerCurve = .continuous
-        let base = NSColor(popover ? NotchPalette.surface3 : NotchPalette.canvas).cgColor
-        // 衬底上边缘延续实体刘海的黑色。内容消失时不露出一块平灰色的矩形。
-        let top = popover ? base : NSColor.black.cgColor
-        let stop = min(0.13, max(0.02, (max(small.height, 40) - 8) / max(full.height, 1)))
-        backing.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
-        backing.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
-        backing.colors = [top, top, base, base]
-        backing.locations = [0, NSNumber(value: Double(stop)), NSNumber(value: Double(stop + 0.043)), 1]
+        if popover {
+            // 对应悬停卡片左上到右下的表面渐变。
+            backing.startPoint = CGPoint(x: 0, y: flipped ? 0 : 1)
+            backing.endPoint = CGPoint(x: 1, y: flipped ? 1 : 0)
+            backing.colors = [NSColor(NotchPalette.cardTop).cgColor, NSColor(NotchPalette.surface1).cgColor]
+            backing.locations = nil
+        } else {
+            let base = NSColor(NotchPalette.canvas).cgColor
+            let black = NSColor.black.cgColor
+            let stop = min(0.13, max(0.02, max(small.height, 32) / max(full.height, 1)))
+            backing.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+            backing.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+            backing.colors = [black, black, base, base]
+            backing.locations = [0, NSNumber(value: Double(stop)), NSNumber(value: Double(stop + 0.043)), 1]
+        }
         if backing.superlayer == nil { host.insertSublayer(backing, at: 0) }
         backing.opacity = opening ? 0 : 1
         let blend = Timing(duration: 0.04, delay: opening ? reveal.delay + reveal.duration - 0.04 : 0,
@@ -155,7 +159,7 @@ final class NotchShellMorphAnimator {
 
         let offset = CATransform3DMakeTranslation(0, flipped ? -3 : 3, 0)
         let oldOpacity = interrupted ? visibleOpacity(body) : (opening ? 0 : 1)
-        let oldTransform = interrupted ? body.presentation()?.transform ?? initialValue(body, "transform") ?? body.transform
+        let oldTransform = interrupted ? visibleTransform(body)
             : (opening ? offset : CATransform3DIdentity)
         body.opacity = opening ? 1 : 0
         body.transform = opening ? CATransform3DIdentity : offset
@@ -184,16 +188,17 @@ final class NotchShellMorphAnimator {
     private func contentTiming(opening: Bool, popover: Bool, reversing: Bool, travel: Double) -> Timing {
         let delay = opening && !reversing
             ? (popover ? NotchMotion.popoverContentInDelay : NotchMotion.contentInDelay) : 0
-        let duration = opening ? NotchMotion.contentInDuration : (popover ? 0.08 : NotchMotion.contentOutDuration)
+        let duration = opening ? NotchMotion.contentInDuration : (popover ? 0.10 : NotchMotion.contentOutDuration)
         // 收起时同步淡出，不再先等 50ms。反向时立即从可见位置接续，避免短暂空白。
         return Timing(duration: min(duration, travel - delay), delay: delay,
                       curve: opening ? .init(controlPoints: 0.20, 0.45, 0.25, 1)
-                                     : .init(controlPoints: 0.27, 0, 0.38, 1))
+                                     : .init(controlPoints: 0.32, 0, 0.5, 1))
     }
 
     func cancel(shell: NSView?, content: NSView?, visibleFrame: CGRect? = nil) {
         generation &+= 1
         running = false
+        acceptingInput = true
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shell?.layer?.mask = nil
@@ -211,23 +216,31 @@ final class NotchShellMorphAnimator {
             let local = window.convertFromScreen(visibleFrame)
             let y = parent.isGeometryFlipped ? parent.bounds.maxY - local.maxY : local.minY
             let frame = CGRect(x: local.minX, y: y, width: local.width, height: local.height)
-            parent.shadowPath = path(frame, radius: NotchRadius.panel,
-                                     flipped: parent.isGeometryFlipped, roundAllCorners: false)
+            parent.shadowPath = NotchMorphGeometry.path(
+                frame, radius: NotchRadius.panel, flipped: parent.isGeometryFlipped, roundAllCorners: false
+            )
         }
+        restoreCompositing(content?.layer)
         if let body = content?.layer { resetContent(body) }
         CATransaction.commit()
     }
 
     /// AppKit 的点击区域不会随展示层遮罩缩放，尚未显现的控件不可接收按下事件。
     func acceptsClick(at point: CGPoint, shell: NSView, content: NSView) -> Bool {
+        guard acceptingInput else { return false }
         guard running else { return true }
-        guard let host = shell.layer, let body = content.layer else { return false }
+        guard let host = shell.layer, let body = content.layer,
+              visibleOpacity(body) * visibleOpacity(shadowLayer ?? host) >= 0.25 else { return false }
         if host.mask === mask {
-            guard visibleOpacity(body) >= 0.25,
-                  let path = mask.presentation()?.path ?? initialValue(mask, "path") ?? mask.path else { return false }
+            guard let path = visiblePath() else { return false }
             return path.contains(shell.convert(point, from: nil))
         }
-        return visibleOpacity(shadowLayer ?? host) >= 0.25
+        return true
+    }
+
+    private func restoreCompositing(_ body: CALayer?) {
+        if let savedGroupOpacity { body?.allowsGroupOpacity = savedGroupOpacity }
+        savedGroupOpacity = nil
     }
 
     private func resetContent(_ body: CALayer) {
@@ -237,15 +250,70 @@ final class NotchShellMorphAnimator {
         body.transform = CATransform3DIdentity
     }
 
-    // 同一帧内反向时可能还没有 presentation，沿用上次动画起点。
-    private func initialValue<T>(_ layer: CALayer, _ key: String) -> T? {
-        let animation = layer.animation(forKey: "shell." + key)
-        let first = (animation as? CAAnimationGroup)?.animations?.first ?? animation
-        return (first as? CABasicAnimation)?.fromValue as? T
+    /// 同一事务未提交时，presentation 可能仍为上一帧的值；先取新动画的明确起点。
+    private func visibleValue<T>(_ layer: CALayer, _ key: String, presentation: T?, model: T) -> T {
+        if let animation = layer.animation(forKey: "shell." + key),
+           animation.beginTime == 0 || presentation == nil {
+            let first = (animation as? CAAnimationGroup)?.animations?.first ?? animation
+            let value = (first as? CABasicAnimation)?.fromValue ?? (first as? CAKeyframeAnimation)?.values?.first
+            if let start = value as? T { return start }
+        }
+        return presentation ?? model
+    }
+
+    private func visiblePath() -> CGPath? {
+        guard let target = mask.path else { return nil }
+        return visibleValue(mask, "path", presentation: mask.presentation()?.path, model: target)
     }
 
     private func visibleOpacity(_ layer: CALayer) -> Float {
-        layer.presentation()?.opacity ?? initialValue(layer, "opacity") ?? layer.opacity
+        visibleValue(layer, "opacity", presentation: layer.presentation()?.opacity, model: layer.opacity)
+    }
+
+    private func visibleTransform(_ layer: CALayer) -> CATransform3D {
+        visibleValue(layer, "transform", presentation: layer.presentation()?.transform, model: layer.transform)
+    }
+
+    private func animatePath(_ layer: CALayer, key: String, paths: [CGPath], timing: Timing) {
+        let animation = CAKeyframeAnimation(keyPath: key)
+        animation.values = paths
+        animation.duration = timing.duration
+        animation.timingFunction = timing.curve
+        layer.add(animation, forKey: "shell." + key)
+    }
+
+    private func fade(opening: Bool, interrupted: Bool, previous: CGPath?, full: CGRect,
+                      host: CALayer, body: CALayer, layer: CALayer) {
+        var start = opening && !interrupted ? 0 : visibleOpacity(layer)
+        shadowLayer?.removeAnimation(forKey: "shell.shadowPath")
+        mask.removeAllAnimations()
+        if let previous, !opening {
+            // 收起中切到减少动态效果，固定已显示的轮廓、位置与亮度，避免瞬间露出整页。
+            mask.path = previous
+            shadowLayer?.shadowPath = previous
+            let opacity = visibleOpacity(body)
+            let transform = visibleTransform(body)
+            let fill = visibleOpacity(backing)
+            resetContent(body)
+            body.opacity = opacity
+            body.transform = transform
+            backing.removeAllAnimations()
+            backing.opacity = fill
+        } else {
+            if previous != nil { start *= visibleOpacity(body) }
+            host.mask = nil
+            backing.removeAllAnimations()
+            backing.removeFromSuperlayer()
+            shadowLayer?.shadowPath = NotchMorphGeometry.path(
+                full, radius: NotchRadius.panel, flipped: host.isGeometryFlipped, roundAllCorners: false
+            )
+            resetContent(body)
+        }
+
+        let end: Float = opening ? 1 : 0
+        layer.opacity = end
+        let fade = Timing(duration: NotchMotion.fastDuration, delay: 0, curve: .init(name: .easeOut))
+        animate(layer, "opacity", from: start, to: end, timing: fade)
     }
 
     private func animate(_ layer: CALayer, _ key: String, from: Any, to: Any, timing: Timing) {
@@ -267,24 +335,4 @@ final class NotchShellMorphAnimator {
         }
     }
 
-    // 两端保持相同的路径指令；工作台顶角直角贴合刘海，悬停弹层四角圆角避免移除遮罩时跳变。
-    private func path(_ rect: CGRect, radius: CGFloat, flipped: Bool, roundAllCorners: Bool) -> CGPath {
-        if roundAllCorners {
-            let r = min(radius, rect.width / 2, rect.height / 2)
-            return CGPath(roundedRect: rect, cornerWidth: r, cornerHeight: r, transform: nil)
-        }
-        let top = flipped ? rect.minY : rect.maxY
-        let bottom = flipped ? rect.maxY : rect.minY
-        let r = min(radius, rect.width / 2, rect.height / 2)
-        let tangent = bottom + (flipped ? -r : r)
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: rect.minX, y: top))
-        path.addLine(to: CGPoint(x: rect.maxX, y: top))
-        path.addLine(to: CGPoint(x: rect.maxX, y: tangent))
-        path.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: bottom), control: CGPoint(x: rect.maxX, y: bottom))
-        path.addLine(to: CGPoint(x: rect.minX + r, y: bottom))
-        path.addQuadCurve(to: CGPoint(x: rect.minX, y: tangent), control: CGPoint(x: rect.minX, y: bottom))
-        path.closeSubpath()
-        return path
-    }
 }

@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import NotchPanelUI
+@testable import NotchPanelUI
 import Testing
 
 @Suite("NotchGeometryTests")
@@ -92,6 +92,106 @@ struct NotchGeometryTests {
         let toast = geom.belowNotchFloatingFrame(width: 360, height: 74)
         #expect(!toast.intersects(geom.collapsedBarFrame))
         #expect(geom.collapsedBarFrame.minY - toast.maxY == NotchGeometrySnapshot.belowNotchGap)
+    }
+
+    @Test("展开时提醒避开同屏工作台与指针，异屏工作台不影响刘海下方锚点")
+    func reminderPlacementOnMultipleScreens() throws {
+        let screen = CGRect(x: -1512, y: -320, width: 1512, height: 982)
+        let visible = CGRect(x: -1512, y: -246, width: 1512, height: 880)
+        let geometry = NotchGeometrySnapshot.calculate(
+            screenFrame: screen, auxiliaryTopLeft: nil, auxiliaryTopRight: nil
+        )
+        let workspace = geometry.workspacePanelFrame(width: 840, height: 468)
+        let size = CGSize(width: 376, height: 68)
+        let gap = NotchGeometrySnapshot.belowNotchGap
+        let layout = NotchReminderPlacement(
+            geometry: geometry, visibleFrame: visible, workspace: workspace, size: size
+        )
+        let first = try #require(layout.floatingFrame(avoiding: .zero))
+        #expect(first.maxY + gap == workspace.minY)
+        #expect(first.size == size)
+        let pointer = CGPoint(x: first.midX, y: first.midY)
+        let second = try #require(layout.floatingFrame(avoiding: pointer))
+        #expect(!second.contains(pointer))
+        #expect(!second.intersects(workspace))
+        #expect(visible.contains(second))
+
+        let otherScreen = workspace.offsetBy(dx: screen.width, dy: 0)
+        let anchored = NotchReminderPlacement(
+            geometry: geometry, visibleFrame: visible, workspace: otherScreen, size: size
+        ).floatingFrame(avoiding: .zero)
+        #expect(anchored == geometry.belowNotchFloatingFrame(width: size.width, height: size.height))
+    }
+
+    @Test("短屏优先借用两侧，极窄屏无合法浮窗位置才交给内嵌条", arguments: [1820, 360])
+    func reminderPlacementOnShortScreens(width: Int) throws {
+        let screen = CGRect(x: 0, y: 0, width: width, height: 540)
+        let visible = CGRect(x: 0, y: 72, width: width, height: 440)
+        let geometry = NotchGeometrySnapshot.calculate(
+            screenFrame: screen, auxiliaryTopLeft: nil, auxiliaryTopRight: nil
+        )
+        let workspace = geometry.workspacePanelFrame(width: 840, height: 468)
+        let size = CGSize(width: 376, height: 68)
+        let layout = NotchReminderPlacement(
+            geometry: geometry, visibleFrame: visible, workspace: workspace, size: size
+        )
+        let first = layout.frame(avoiding: .zero)
+        let pointer = CGPoint(x: first.midX, y: first.midY)
+        if width == 360 {
+            // 此处工作台占满可用宽度，底边抵达 Dock，连 1pt 间距也没有。
+            #expect(first.intersects(workspace))
+            #expect(layout.floatingFrame(avoiding: .zero) == nil)
+            #expect(layout.floatingFrame(avoiding: pointer) == nil)
+        } else {
+            #expect(layout.floatingFrame(avoiding: .zero) == first)
+            let second = try #require(layout.floatingFrame(avoiding: pointer))
+            #expect(!second.contains(pointer))
+            for frame in [first, second] {
+                #expect(visible.contains(frame))
+                #expect(frame.size == size)
+                #expect(!frame.intersects(workspace))
+                #expect(frame.maxY + NotchGeometrySnapshot.belowNotchGap <= geometry.collapsedBarFrame.minY)
+            }
+        }
+
+        // 同一块屏幕收起工作台后，仍须显示浮窗并避开指针。
+        let collapsed = NotchReminderPlacement(
+            geometry: geometry, visibleFrame: visible, workspace: nil, size: size
+        )
+        let anchored = try #require(collapsed.floatingFrame(avoiding: .zero))
+        let center = CGPoint(x: anchored.midX, y: anchored.midY)
+        let displaced = try #require(collapsed.floatingFrame(avoiding: center))
+        #expect(!displaced.contains(center))
+        #expect(visible.contains(displaced))
+        #expect(!displaced.intersects(geometry.collapsedBarFrame))
+        #expect(displaced.height == size.height)
+    }
+
+    @Test("下方仅剩 1pt 间距时能让到侧方则让，指针无处可避不误触内嵌", arguments: [610, 1820])
+    func reminderPlacementNearBoundary(width: Int) throws {
+        let screen = CGRect(x: 0, y: 0, width: width, height: 543)
+        let geometry = NotchGeometrySnapshot.calculate(
+            screenFrame: screen, auxiliaryTopLeft: nil, auxiliaryTopRight: nil
+        )
+        let workspace = geometry.workspacePanelFrame(width: 840, height: 468)
+        let size = CGSize(width: 376, height: 68)
+        let layout = NotchReminderPlacement(
+            geometry: geometry, visibleFrame: screen, workspace: workspace, size: size
+        )
+        let pointer = CGPoint(x: screen.midX, y: 40)
+        let frame = try #require(layout.floatingFrame(avoiding: pointer))
+        #expect(!frame.intersects(workspace))
+        #expect(frame.size == size)
+        #expect(screen.contains(frame))
+        if width == 610 {
+            // 两侧放不下，底部左右两极也都包含这个指针。
+            #expect(frame.contains(pointer))
+            #expect(workspace.minY - frame.maxY == 1)
+        } else {
+            let gap = NotchGeometrySnapshot.belowNotchGap
+            #expect(!frame.insetBy(dx: -gap, dy: -gap).intersects(workspace))
+            #expect(!frame.contains(pointer))
+        }
     }
 
     @Test("展开工作台不超出屏幕边界")

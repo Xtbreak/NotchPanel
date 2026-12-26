@@ -2,7 +2,7 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// API 弹窗专用暗色凹槽普通文本输入框（28pt 统一高度，聚焦 Signal Blue 边框）。
+/// API 弹窗专用暗色凹槽普通文本输入框（28pt 统一高度，聚焦态使用工作台强调色）。
 struct ObsidianAPITextField: View {
     let placeholder: String
     @Binding var text: String
@@ -112,15 +112,18 @@ struct ObsidianPromptTextEditor: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.drawsBackground = false
         textView.font = NSFont.systemFont(ofSize: 11.5)
-        textView.textColor = NSColor(calibratedRed: 0.929, green: 0.933, blue: 0.941, alpha: 1.0)
-        textView.insertionPointColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
+        textView.textColor = NSColor(NotchPalette.textPrimary)
+        textView.insertionPointColor = NSColor(NotchPalette.accent)
+        textView.selectedTextAttributes = [
+            .backgroundColor: NSColor(NotchPalette.accent).withAlphaComponent(0.25)
+        ]
         textView.textContainerInset = NSSize(width: 8, height: 8)
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 3.5
         textView.defaultParagraphStyle = style
         textView.typingAttributes = [
             .font: NSFont.systemFont(ofSize: 11.5),
-            .foregroundColor: NSColor(calibratedRed: 0.929, green: 0.933, blue: 0.941, alpha: 1.0),
+            .foregroundColor: NSColor(NotchPalette.textPrimary),
             .paragraphStyle: style,
         ]
         textView.string = text
@@ -145,18 +148,5 @@ struct ObsidianPromptTextEditor: NSViewRepresentable {
             guard let textView = notification.object as? NSTextView else { return }
             parent.text = textView.string
         }
-    }
-}
-
-struct APIConsoleLinkStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-    @ViewState private var hovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(NotchType.captionMedium)
-            .foregroundStyle(enabled ? NotchPalette.accent : NotchPalette.textDisabled)
-            .underline(enabled && (hovered || configuration.isPressed))
-            .onHover { hovered = $0 }
     }
 }

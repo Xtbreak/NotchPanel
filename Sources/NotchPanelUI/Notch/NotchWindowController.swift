@@ -29,12 +29,14 @@ public final class NotchWindowController {
     private var hoverPanel: NonActivatingPanel?
     private let hoverMorph = NotchShellMorphAnimator()
     private var hoverPanelShown = false
+    private var workspaceVisible = false
     private var hoverTarget: CGRect?
     private var reminderAnchor: (id: UUID, screen: CGDirectDisplayID)?
     private var reminderPanel: NonActivatingPanel?
+    private var reminderPlacement: NotchReminderPlacement?
     private var hoverResize: NSViewAnimation?
     private var screenObserver: NSObjectProtocol?
-    private var observationTask: Task<Void, Never>?
+    private var floatingState: NotchPanelObservation<Void>?
 
     public var onToggleWorkspaceOnDisplay: ((CGDirectDisplayID) -> Void)?
     public var onScreensChanged: (() -> Void)?
@@ -45,6 +47,7 @@ public final class NotchWindowController {
     }
 
     public func start() {
+        guard screenObserver == nil else { return }
         syncDisplayBars()
         setupHoverPanel()
         setupReminderPanel()
@@ -53,17 +56,21 @@ public final class NotchWindowController {
     }
 
     public func stop() {
-        observationTask?.cancel()
-        if let obs = screenObserver {
-            NotificationCenter.default.removeObserver(obs)
-        }
+        floatingState = nil
+        if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
+        screenObserver = nil
         barEntries.values.forEach { $0.panel.orderOut(nil) }
         barEntries.removeAll()
         stopHoverResize()
         hoverPanel?.orderOut(nil)
         hoverPanelShown = false
+        workspaceVisible = false
         hoverMorph.cancel(shell: hoverPanel?.contentView, content: hoverPanel?.contentView?.subviews.first)
-        reminderPanel?.orderOut(nil)
+        reminderPanel?.withdrawReminder()
+        reminderPanel = nil
+        store.inlineReminderID = nil
+        reminderPlacement = nil
+        reminderAnchor = nil
     }
 
     public var currentActiveDisplayID: CGDirectDisplayID? { activeDisplayID }
@@ -82,19 +89,20 @@ public final class NotchWindowController {
     }
 
     public func setActiveDisplay(_ displayID: CGDirectDisplayID) {
-        guard barEntries[displayID] != nil else { return }
+        guard barEntries[displayID] != nil, activeDisplayID != displayID else { return }
         activeDisplayID = displayID
+        if store.activeReminder != nil { syncReminder() }
     }
 
     /// 快捷键唤出时自动定位到当前鼠标所在屏幕
     @discardableResult
     public func activateScreenUnderMouse() -> NotchGeometrySnapshot {
         if let entry = entry(containing: NSEvent.mouseLocation) {
-            activeDisplayID = entry.displayID
+            setActiveDisplay(entry.displayID)
             return entry.geometry
         }
         if let mainID = NSScreen.main?.notchDisplayID, let entry = barEntries[mainID] {
-            activeDisplayID = entry.displayID
+            setActiveDisplay(entry.displayID)
             return entry.geometry
         }
         return currentGeometry
@@ -140,12 +148,14 @@ public final class NotchWindowController {
             )
 
             if var existing = barEntries[displayID] {
-                existing.geometry = geometry
-                existing.panel.setFrame(frame, display: true)
-                existing.host.rootView = makeBarContainer(displayID: displayID, geometry: geometry)
-                existing.tracker.trackingRectInBounds = ringRect
-                existing.panel.orderFrontRegardless()
-                barEntries[displayID] = existing
+                if existing.geometry != geometry {
+                    existing.geometry = geometry
+                    existing.host.rootView = makeBarContainer(displayID: displayID, geometry: geometry)
+                    existing.tracker.trackingRectInBounds = ringRect
+                    barEntries[displayID] = existing
+                }
+                if existing.panel.frame != frame { existing.panel.setFrame(frame, display: true) }
+                if !existing.panel.isVisible { existing.panel.orderFrontRegardless() }
             } else {
                 let panel = NonActivatingPanel(
                     contentRect: frame,
@@ -207,8 +217,10 @@ public final class NotchWindowController {
     private func handleRingHover(displayID: CGDirectDisplayID, hovering: Bool) {
         let hasIndicator = (store.settings.agentMonitor.enabled && !store.quotaBarSlots.isEmpty) || store.isRecording
         if hovering && hasIndicator {
+            let moved = hoverPanelShown && hoveredDisplayID != displayID
             hoveredDisplayID = displayID
             store.handleNotchHover(true)
+            if moved { syncFloatingPanels() }
         } else if !hovering && hoveredDisplayID == displayID {
             store.handleNotchHover(false)
         }
@@ -262,7 +274,7 @@ public final class NotchWindowController {
     }
 
     private func setupReminderPanel() {
-        let frame = currentGeometry.belowNotchFloatingFrame(width: 360, height: 74)
+        let frame = currentGeometry.belowNotchFloatingFrame(width: 376, height: 68)
         let panel = NonActivatingPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -274,12 +286,16 @@ public final class NotchWindowController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 3)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
 
         let host = NSHostingView(rootView: ReminderToastHostView(store: store, event: nil))
         panel.contentView = host
+        panel.acceptsClick = { [weak panel] _ in
+            guard let panel else { return false }
+            return !panel.ignoresMouseEvents && panel.alphaValue >= 0.25
+        }
         reminderPanel = panel
     }
 
@@ -290,7 +306,7 @@ public final class NotchWindowController {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.repositionForCurrentScreen()
+                if self?.screenObserver != nil { self?.repositionForCurrentScreen() }
             }
         }
     }
@@ -302,33 +318,30 @@ public final class NotchWindowController {
     }
 
     private func startStateSync() {
-        observationTask?.cancel()
-        observationTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { break }
-                self.syncFloatingPanels()
-                await withCheckedContinuation { continuation in
-                    withObservationTracking {
-                        _ = self.store.isWorkspaceExpanded
-                        _ = self.store.isHoverPopoverVisible
-                        _ = self.store.activeReminder
-                        _ = self.store.agentSnapshot
-                        _ = self.store.refreshingQuotaSources
-                        _ = self.store.settings.agentMonitor
-                        _ = self.store.isRecording
-                    } onChange: {
-                        continuation.resume()
-                    }
-                }
-            }
-        }
+        floatingState = NotchPanelObservation { [store] in
+            _ = store.isWorkspaceExpanded
+            _ = store.activeReminder
+            // 折叠状态下无须因额度、录音等高频更新触发浮窗尺寸计算。
+            guard store.isHoverPopoverVisible else { return }
+            _ = store.agentSnapshot
+            _ = store.refreshingQuotaSources
+            _ = store.settings.agentMonitor
+            _ = store.isRecording
+        } update: { [weak self] in self?.syncFloatingPanels() }
+    }
+
+    /// 收起请求早于真实窗口退场，完成后再释放浮窗位置，避免在面板中途弹出提醒。
+    func setWorkspaceVisible(_ visible: Bool) {
+        guard workspaceVisible != visible else { return }
+        workspaceVisible = visible
+        syncFloatingPanels()
     }
 
     private func syncFloatingPanels() {
         syncReminder()
         guard let panel = hoverPanel, let shell = panel.contentView, let host = shell.subviews.first else { return }
         // 接管时即使悬停窗已进入收起动画，也必须在本轮移除。
-        if store.isWorkspaceExpanded || store.activeReminder != nil {
+        if workspaceVisible || store.isWorkspaceExpanded || store.activeReminder != nil {
             guard hoverPanelShown || hoverMorph.running || panel.isVisible else { return }
             hoverPanelShown = false
             stopHoverResize()
@@ -341,15 +354,17 @@ public final class NotchWindowController {
             let geom = hoverGeometry()
             let frame = geom.belowNotchFloatingFrame(width: 324, height: max(56, min(460, shell.fittingSize.height)))
             if hoverPanelShown && hoverTarget == frame { return }
+            let moved = panel.frame.midX != frame.midX || panel.frame.maxY != frame.maxY
             hoverTarget = frame
-            if hoverPanelShown {
+            if hoverPanelShown && !moved {
                 resizeHoverPanel()
                 return
             }
             stopHoverResize()
             panel.ignoresMouseEvents = false
             hoverPanelShown = true
-            if panel.frame != frame {
+            // 同屏反向先接上未完成的外形，等打开后再把高度调到最新内容。
+            if moved || (!hoverMorph.running && panel.frame != frame) {
                 hoverMorph.cancel(shell: shell, content: host)
                 panel.setFrame(frame, display: false)
             }
@@ -395,44 +410,41 @@ public final class NotchWindowController {
 
     private func syncReminder() {
         guard let panel = reminderPanel, let host = panel.contentView as? NSHostingView<ReminderToastHostView> else { return }
-        if let event = store.activeReminder {
-            if reminderAnchor?.id != event.id || reminderAnchor.flatMap({ barEntries[$0.screen] }) == nil {
-                let display = entry(containing: NSEvent.mouseLocation)?.displayID ?? activeDisplayID
-                reminderAnchor = display.map { (event.id, $0) }
-            }
-            let geom = reminderAnchor.flatMap { barEntries[$0.screen]?.geometry } ?? currentGeometry
-            if host.rootView.event != event {
-                host.rootView = ReminderToastHostView(store: store, event: event)
-                host.layoutSubtreeIfNeeded()
-            }
-            let size = host.fittingSize
-            let frame = geom.belowNotchFloatingFrame(width: max(376, size.width), height: max(68, size.height))
-            if panel.frame != frame { panel.setFrame(frame, display: false) }
-            guard !panel.isVisible || panel.ignoresMouseEvents else { return }
-            panel.ignoresMouseEvents = false
-            if !panel.isVisible {
-                panel.alphaValue = 0
-                panel.orderFrontRegardless()
-            }
-            setReminderOpacity(1, panel: panel)
-        } else if panel.isVisible && !panel.ignoresMouseEvents {
+        guard let event = store.activeReminder else {
+            if store.inlineReminderID != nil { store.inlineReminderID = nil }
             reminderAnchor = nil
-            panel.ignoresMouseEvents = true
-            setReminderOpacity(0, panel: panel)
+            reminderPlacement = nil
+            panel.showReminder(at: nil)
+            return
         }
-    }
-
-    private func setReminderOpacity(_ opacity: CGFloat, panel: NSPanel) {
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = NotchMotion.fastDuration
-            context.timingFunction = .init(name: .easeOut)
-            panel.animator().alphaValue = opacity
-        } completionHandler: { [weak self, weak panel] in
-            Task { @MainActor in
-                guard opacity == 0, let self, self.store.activeReminder == nil,
-                      let panel, panel.ignoresMouseEvents, panel.alphaValue == 0 else { return }
-                panel.orderOut(nil)
-            }
+        if reminderAnchor?.id != event.id || reminderAnchor.flatMap({ barEntries[$0.screen] }) == nil {
+            let display = entry(containing: NSEvent.mouseLocation)?.displayID ?? activeDisplayID
+            reminderAnchor = display.map { (event.id, $0) }
+        }
+        let geometry = reminderAnchor.flatMap { barEntries[$0.screen]?.geometry } ?? currentGeometry
+        if host.rootView.event != event {
+            if host.rootView.event?.id != event.id { reminderPlacement = nil }
+            host.rootView = ReminderToastHostView(store: store, event: event)
+            host.layoutSubtreeIfNeeded()
+        }
+        let screen = NSScreen.screens.first { $0.notchDisplayID == reminderAnchor?.screen }
+        let sameScreen = currentGeometry.screenFrame == geometry.screenFrame
+        let workspace = sameScreen && (workspaceVisible || store.isWorkspaceExpanded)
+            ? geometry.workspacePanelFrame(width: NotchTheme.panelWidth, height: NotchTheme.panelHeight)
+            : nil
+        let layout = NotchReminderPlacement(
+            geometry: geometry, visibleFrame: screen?.visibleFrame ?? geometry.screenFrame,
+            workspace: workspace, size: host.fittingSize
+        )
+        let presented = store.inlineReminderID == event.id || (panel.isVisible && !panel.ignoresMouseEvents)
+        guard !presented || layout != reminderPlacement else { return }
+        reminderPlacement = layout
+        if let target = layout.floatingFrame(avoiding: NSEvent.mouseLocation) {
+            store.inlineReminderID = nil
+            panel.showReminder(at: target)
+        } else {
+            panel.withdrawReminder()
+            store.inlineReminderID = event.id
         }
     }
 }

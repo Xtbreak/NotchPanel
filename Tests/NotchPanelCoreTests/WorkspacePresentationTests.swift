@@ -7,18 +7,18 @@ import Testing
 @Suite("WorkspacePresentationTests")
 @MainActor
 struct WorkspacePresentationTests {
-    @Test("标准与紧凑宽度分别使用带图标标题和完整文字，进一步缩小后保留图标")
+    @Test("标准与紧凑宽度分别使用带图标标题和完整文字，极窄翼区改用原生菜单")
     func headerAdaptsToActualWing() {
         let geometry = NotchGeometrySnapshot.calculate(
             screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
             auxiliaryTopLeft: CGRect(x: 0, y: 945, width: 663, height: 37),
             auxiliaryTopRight: CGRect(x: 848, y: 945, width: 664, height: 37)
         )
-        for (width, style) in [(840.0, HeaderTabLayout.full), (720.0, .titles), (640.0, .titles), (600.0, .icons)] {
+        for (width, style) in [(840.0, HeaderTabLayout.full), (720.0, .titles), (640.0, .titles), (600.0, .icons), (420.0, .menu)] {
             let panel = geometry.workspacePanelFrame(width: width, height: 468)
             let wing = geometry.collapsedBarFrame.minX - panel.minX
             #expect(HeaderTabLayout(wing: wing) == style)
-            if style != .icons {
+            if style == .titles || style == .full {
                 let widthForTitle = (wing - 34) / 4 - (style == .full ? 20 : 0)
                 let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
                 for tab in WorkspaceTab.defaultLandingCandidates {

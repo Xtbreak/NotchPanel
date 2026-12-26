@@ -103,11 +103,17 @@ extension AppStore {
 
     private func startRecordingClock() {
         recordingTimerTask?.cancel()
+        let accumulated = accumulatedRecordingSeconds
+        let started = recordingSegmentStartedAt
         recordingTimerTask = Task { [weak self] in
+            // 时钟只显示整秒，按下个秒边界唤醒。暂停续录保留小数，延迟后按时间重新计算。
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(200))
-                guard !Task.isCancelled, let self, self.isRecording, !self.isRecordingPaused else { break }
-                self.recordingElapsed = self.accumulatedRecordingSeconds + Date().timeIntervalSince(self.recordingSegmentStartedAt)
+                let elapsed = max(0, accumulated + Date().timeIntervalSince(started))
+                let next = elapsed.rounded(.down) + 1
+                do { try await Task.sleep(for: .seconds(next - elapsed)) }
+                catch { return }
+                guard let self, self.isRecording, !self.isRecordingPaused else { return }
+                self.recordingElapsed = max(0, accumulated + Date().timeIntervalSince(started))
             }
         }
     }

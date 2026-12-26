@@ -36,7 +36,8 @@ struct RecorderControlDeckView: View {
                     statusInfoColumn
                     Spacer(minLength: NotchSpace.xxs)
                     if store.isRecording {
-                        RecordingMeterBars(store: store, reduceMotion: reduceMotion)
+                        RecordingMeter(store: store, source: .combined)
+                            .frame(width: 29, height: 16)
                             .accessibilityHidden(true)
                         pauseResumeButton
                     }
@@ -81,9 +82,11 @@ struct RecorderControlDeckView: View {
                     .lineLimit(1)
             }
             if store.isRecording {
-                Text(NotchFormatters.clockDuration(store.recordingElapsed))
+                let time = NotchFormatters.clockDuration(store.recordingElapsed)
+                Text(time)
                     .font(NotchType.headline)
                     .monospacedDigit()
+                    .contentTransition(.identity)
                     .foregroundStyle(NotchPalette.textPrimary)
                     .lineLimit(1)
             }
@@ -115,7 +118,7 @@ struct RecorderControlDeckView: View {
             )
         )
         .disabled(controlsBusy)
-        .notchFocusRing(radius: Self.buttonSize / 2)
+        .notchFocusRing(radius: Self.buttonSize / 2, outset: 3)
         .help(store.isRecordingPaused ? "继续录音" : "暂停录音")
         .accessibilityLabel(store.isRecordingPaused ? "继续录音" : "暂停录音")
     }
@@ -158,7 +161,7 @@ struct RecorderControlDeckView: View {
             )
         )
         .disabled(controlsBusy)
-        .notchFocusRing(radius: isIdle ? NotchTheme.cardCornerRadius : Self.buttonSize / 2)
+        .notchFocusRing(radius: isIdle ? NotchTheme.cardCornerRadius : Self.buttonSize / 2, outset: isIdle ? 0 : 3)
         .help(startTitle ?? primaryButtonTitle)
         .accessibilityLabel(startTitle ?? primaryButtonTitle)
     }
@@ -281,30 +284,5 @@ private struct RecorderDeckCircleButtonStyle: ButtonStyle {
         case .warning:
             return NotchPalette.warning.opacity(0.38)
         }
-    }
-}
-
-/// 仅在电平视图读取高频数据，避免刷新整个录音控制台。
-private struct RecordingMeterBars: View {
-    let store: AppStore
-    let reduceMotion: Bool
-
-    private let weights: [Double] = [0.32, 0.72, 1, 0.60, 0.88, 0.50, 0.35]
-
-    var body: some View {
-        let isPaused = store.isRecordingPaused
-        let raw = isPaused ? 0 : Double(max(store.mixedLevel, max(store.micLevel, store.systemLevel)))
-        let level = raw.isFinite ? min(1, max(0, raw * 1.5)) : 0
-        HStack(alignment: .center, spacing: 2.5) {
-            ForEach(weights.indices, id: \.self) { index in
-                let amplitude = weights[index] * level
-                Capsule(style: .circular)
-                    .fill(isPaused ? NotchPalette.warning : NotchPalette.recording)
-                    .opacity(0.55 + amplitude * 0.45)
-                    .frame(width: 2, height: 3 + CGFloat(amplitude) * 13)
-            }
-        }
-        .frame(height: 16)
-        .animation(reduceMotion ? nil : .linear(duration: 0.06), value: level)
     }
 }

@@ -1,6 +1,5 @@
 import AppKit
 import NotchPanelCore
-import Observation
 import QuartzCore
 import SwiftUI
 
@@ -77,7 +76,7 @@ public final class WorkspacePanelController {
     private var hostingView: NSHostingView<WorkspaceRootView>?
     private var visiblePanelFrame: CGRect = .zero
     private let morph = NotchShellMorphAnimator()
-    private var observationTask: Task<Void, Never>?
+    private var expansion: NotchPanelObservation<Bool>?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
 
@@ -87,21 +86,30 @@ public final class WorkspacePanelController {
     }
 
     public func start() {
-        observeExpansionState()
+        var lastExpanded = false
+        expansion = NotchPanelObservation { [store] in
+            store.isWorkspaceExpanded
+        } update: { [weak self] expanded in
+            guard let self, expanded != lastExpanded else { return }
+            lastExpanded = expanded
+            if expanded { self.showPanel(useMouseScreen: true) } else { self.hidePanel() }
+        }
     }
 
     public func stop() {
         HotkeyRecorderControl.cancelCapture()
-        observationTask?.cancel()
+        expansion = nil
         removeDismissMonitors()
         NotificationCenter.default.post(name: .notchClosePopovers, object: nil)
         panel?.orderOut(nil)
         morph.cancel(shell: animationContainer, content: hostingView)
+        notchController.setWorkspaceVisible(false)
     }
 
     /// 当用户在已展开状态下点击另一块屏幕的刘海条时，将工作台迁移到目标屏幕
     public func repositionToActiveScreen() {
-        guard store.isWorkspaceExpanded else { return }
+        // 系统可连续发送相同的屏幕事件，不中断进行中的遮罩或关闭已有菜单。
+        guard store.isWorkspaceExpanded, hostingView?.rootView.geometry != notchController.currentGeometry else { return }
         NotificationCenter.default.post(name: .notchClosePopovers, object: nil)
         showPanel(useMouseScreen: false)
     }
@@ -173,30 +181,13 @@ public final class WorkspacePanelController {
         self.hostingView = host
     }
 
-    private func observeExpansionState() {
-        observationTask?.cancel()
-        observationTask = Task { [weak self] in
-            var lastExpanded = false
-            while !Task.isCancelled {
-                guard let self else { break }
-                let expanded = self.store.isWorkspaceExpanded
-                if expanded != lastExpanded {
-                    lastExpanded = expanded
-                    if expanded {
-                        self.showPanel(useMouseScreen: true)
-                    } else {
-                        self.hidePanel()
-                    }
-                }
-                await withCheckedContinuation { continuation in
-                    withObservationTracking {
-                        _ = self.store.isWorkspaceExpanded
-                    } onChange: {
-                        continuation.resume()
-                    }
-                }
-            }
-        }
+    /// 跨屏后输入框可能换行或移至单列下方。只在焦点被裁切时滚动，保留用户的正常浏览位置。
+    static func revealFocusedField(in panel: NSWindow) {
+        guard let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor,
+              let field = editor.delegate as? NSTextField, field.window === panel,
+              editor.visibleRect.intersection(editor.bounds).height < editor.bounds.height - 0.5 ||
+              field.visibleRect.intersection(field.bounds).width < field.bounds.width - 0.5 else { return }
+        field.scrollToVisible(field.bounds.insetBy(dx: -8, dy: -12))
     }
 
     private func showPanel(useMouseScreen: Bool) {
@@ -217,7 +208,13 @@ public final class WorkspacePanelController {
         let windowFrame = paddedWindowFrame(for: contentFrame)
 
         // SwiftUI 观察 store；再次打开同一块屏幕时不替换根视图，不触发整页额外布局。
-        let changed = hostingView.rootView.geometry != geometry || hostingView.rootView.panelFrame != contentFrame
+        let source = hostingView.rootView.geometry
+        let changed = source != geometry || hostingView.rootView.panelFrame != contentFrame
+        let moving = panel.isVisible && !source.screenFrame.intersects(geometry.screenFrame)
+        if moving {
+            // 源屏坐标不能用作目标屏的展开起点。保持同一个 SwiftUI 宿主和编辑焦点。
+            morph.cancel(shell: animContainer, content: hostingView)
+        }
         if changed {
             hostingView.rootView = WorkspaceRootView(
                 store: store, geometry: geometry, panelFrame: contentFrame,
@@ -227,15 +224,23 @@ public final class WorkspacePanelController {
         }
         if panel.frame != windowFrame { panel.setFrame(windowFrame, display: false) }
         animContainer.layoutSubtreeIfNeeded()
+        if changed { Self.revealFocusedField(in: panel) }
+        let opening = !panel.isVisible || !panel.allowsKeyWindow
         panel.allowsKeyWindow = true
         panel.ignoresMouseEvents = false
-        if panel.isVisible && (!useMouseScreen || changed) {
+        if panel.isVisible && changed && !moving {
             morph.cancel(shell: animContainer, content: hostingView, visibleFrame: contentFrame)
         } else {
             morph.run(opening: true, surface: .workspace(bar: geometry.collapsedBarFrame, panel: contentFrame),
                       shell: animContainer, content: hostingView)
         }
+        notchController.setWorkspaceVisible(true)
         panel.makeKeyAndOrderFront(nil)
+        // 初次展开时 AppKit 会自动选中首个分段控件，截走剪贴板的方向键。
+        // 只在重新展开时释放自动焦点，保留输入框、跨屏迁移和用户主动选择的焦点。
+        if opening, !(panel.firstResponder is NSTextView) {
+            panel.makeFirstResponder(nil)
+        }
         installDismissMonitors()
     }
 
@@ -257,6 +262,7 @@ public final class WorkspacePanelController {
         if suppressAnimation {
             panel.orderOut(nil)
             morph.cancel(shell: animContainer, content: hostingView)
+            notchController.setWorkspaceVisible(false)
             return
         }
 
@@ -267,18 +273,19 @@ public final class WorkspacePanelController {
             guard let self, !self.store.isWorkspaceExpanded else { return }
             self.panel?.orderOut(nil)
             self.morph.cancel(shell: self.animationContainer, content: self.hostingView)
+            self.notchController.setWorkspaceVisible(false)
         }
     }
 
     private func installDismissMonitors() {
         removeDismissMonitors()
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            let mouseLocation = NSEvent.mouseLocation
             Task { @MainActor [weak self] in
                 guard let self, let panel = self.panel, self.store.isWorkspaceExpanded else { return }
                 guard NotchDropdownRegistry.activePanelCount == 0,
                       panel.attachedSheet == nil,
                       (panel.childWindows?.isEmpty ?? true) else { return }
-                let mouseLocation = NSEvent.mouseLocation
                 if !self.visiblePanelFrame.contains(mouseLocation)
                     && !self.notchController.isPointInsideAnyNotchBar(mouseLocation) {
                     self.store.collapseWorkspace()

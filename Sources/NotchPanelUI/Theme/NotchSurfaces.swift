@@ -1,17 +1,20 @@
 import SwiftUI
 
 extension NotchPalette {
-    static let ink = Color(red: 0.048, green: 0.075, blue: 0.108)
-    static let porcelain = Color(red: 0.949, green: 0.961, blue: 0.98)
-    static let buttonBlue = Color(red: 0.474, green: 0.741, blue: 1.0)
-    static let buttonHover = Color(red: 0.624, green: 0.819, blue: 1.0)
-    static let buttonPressed = Color(red: 0.342, green: 0.656, blue: 0.953)
-    static let cardTop = Color(red: 0.132, green: 0.137, blue: 0.153)
-    static let raised = Color(red: 0.172, green: 0.18, blue: 0.201)
-    static let rowSelection = Color(red: 0.145, green: 0.206, blue: 0.271)
+    static let ink = rgb(0x082127)
+    static let porcelain = rgb(0xB0EBE9)
+    static let selectionEdge = rgb(0x8BDBDE)
+    static let switchOn = rgb(0x229190)
+    static let switchOff = rgb(0x536476)
+    static let buttonBlue = accent
+    static let buttonHover = rgb(0x8AE7E2)
+    static let buttonPressed = rgb(0x51BFBD)
+    static let cardTop = rgb(0x212B39)
+    static let raised = rgb(0x2C394A)
+    static let rowSelection = rgb(0x193F46)
 
     static var selectionFill: LinearGradient {
-        LinearGradient(colors: [.white, porcelain], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [porcelain, selectionEdge], startPoint: .top, endPoint: .bottom)
     }
 
     static var cardFill: LinearGradient {
@@ -83,12 +86,12 @@ private struct SelectionRow: ViewModifier {
                 shape.fill(NotchPalette.rowSelection)
                     .opacity(selected ? 1 : 0)
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: selected)
-                shape.fill(Color.white.opacity(hovered ? (selected ? 0.04 : 0.075) : 0))
+                shape.fill(NotchPalette.highlight.opacity(hovered ? (selected ? 0.045 : 0.09) : 0))
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
             }
             .overlay {
                 shape.strokeBorder(
-                    selected ? NotchPalette.accent.opacity(contrast == .increased ? 0.95 : 0.42)
+                    selected ? NotchPalette.accent.opacity(contrast == .increased ? 1 : 0.50)
                         : NotchPalette.borderColor(for: contrast),
                     lineWidth: 1
                 )

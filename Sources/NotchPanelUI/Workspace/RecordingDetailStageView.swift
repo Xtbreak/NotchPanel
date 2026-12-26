@@ -216,7 +216,7 @@ struct RecordingDetailStageView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
-            .notchFocusRing(radius: 16)
+            .notchFocusRing(radius: 16, outset: 2)
             .help(playing ? "暂停播放" : "播放录音")
             .accessibilityLabel(playing ? "暂停播放" : "播放录音")
             .onHover { isPlayHovered = $0 }

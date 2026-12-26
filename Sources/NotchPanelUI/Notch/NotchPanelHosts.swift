@@ -67,6 +67,7 @@ struct ReminderToastHostView: View {
     let store: AppStore
     // 退出淡化时继续显示最后一帧，避免状态清空先把内容收成 1pt。
     let event: TodoReminderEvent?
+    var inline = false
 
     var body: some View {
         if let event {
@@ -74,7 +75,8 @@ struct ReminderToastHostView: View {
                 event: event,
                 onComplete: { store.completeActiveReminder() },
                 onSnooze: { store.snoozeActiveReminder(minutes: 10) },
-                onDismiss: { store.dismissActiveReminder() }
+                onDismiss: { store.dismissActiveReminder() },
+                inline: inline
             )
         } else {
             Color.clear.frame(width: 1, height: 1)

@@ -23,7 +23,7 @@ public enum NotchTheme {
     static let sidebarLineSpacing: CGFloat = 3
     public static let settingsDropdownWidth: CGFloat = 180
     public static let settingsCompactDropdownWidth: CGFloat = 128
-    /// 全应用唯一交互信号色（Signal Blue）
+    /// 交互强调色与录音、额度状态色分开。
     public static let controlAccent = NotchPalette.accent
 
     // MARK: - 墨岩主底与表面阶梯
@@ -49,7 +49,7 @@ public enum NotchTheme {
     // MARK: - 语义色映射
     public static let recordingAmber = NotchPalette.recordingAmber
     public static let recordingCrimson = NotchPalette.recording
-    public static let quotaNormal = NotchPalette.accent
+    public static let quotaNormal = NotchPalette.quotaFull
     public static let contextNormal = NotchPalette.success
     public static let warningAmber = NotchPalette.warning
     public static let criticalCoral = NotchPalette.danger
@@ -63,7 +63,7 @@ public enum NotchTheme {
 
     public static func agentAccentColor(for source: AgentSource) -> Color {
         switch source {
-        case .codex: return NotchPalette.accent
+        case .codex: return NotchPalette.quotaFull
         case .claude: return NotchPalette.claudeLavender
         case .antigravity: return NotchPalette.success
         }
@@ -153,21 +153,21 @@ public enum NotchTheme {
     ) -> LinearGradient {
         let topAlpha: Double = contrast == .increased
             ? (highlighted ? 0.50 : 0.35)
-            : (highlighted ? 0.28 : 0.16)
+            : (highlighted ? 0.31 : 0.18)
         let midAlpha: Double = contrast == .increased
             ? (highlighted ? 0.36 : 0.28)
-            : (highlighted ? 0.16 : 0.065)
+            : (highlighted ? 0.17 : 0.075)
         return LinearGradient(
             stops: [
-                .init(color: Color.white.opacity(topAlpha), location: 0.0),
-                .init(color: Color.white.opacity(midAlpha), location: 1.0),
+                .init(color: NotchPalette.highlight.opacity(topAlpha), location: 0.0),
+                .init(color: NotchPalette.highlight.opacity(midAlpha), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    /// 顶部纯黑刘海自然延展至 #0E0F11 墨岩主底（降低透明度偏好开启时切换为全不透明底）
+    /// 保留刘海黑色，衔接下方深色主底。
     public static func graphitePanelTint(
         notchHeight: CGFloat,
         totalHeight: CGFloat,
@@ -179,7 +179,7 @@ public enum NotchTheme {
         return LinearGradient(
             stops: [
                 .init(color: Color.black, location: 0.0),
-                .init(color: Color.black.opacity(reduceTransparency ? 1.0 : 0.99), location: notchStop),
+                .init(color: Color.black, location: notchStop),
                 .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: blendStop),
                 .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: 1.0),
             ],
