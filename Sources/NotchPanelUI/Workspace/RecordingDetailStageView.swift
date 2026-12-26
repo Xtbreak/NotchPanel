@@ -275,17 +275,19 @@ struct RecordingDetailStageView: View {
 }
 
 /// 只有时间和进度条读取播放时钟，拖动取消时自动还原到播放器的位置。
-private struct RecordingPlaybackProgress: View {
+struct RecordingPlaybackProgress: View {
     @Binding var playbackCurrentTime: TimeInterval
     let isLoaded: Bool
     let totalDuration: TimeInterval
     let onSeek: (Double) -> Void
 
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var isHovered = false
     @FocusState private var isFocused: Bool
     @GestureState private var scrubFraction: Double? = nil
+    private var canSeek: Bool { isEnabled && totalDuration > 0 }
 
     var body: some View {
         let current = scrubFraction.map { totalDuration * $0 } ?? (isLoaded ? playbackCurrentTime : 0)
@@ -303,15 +305,11 @@ private struct RecordingPlaybackProgress: View {
             scrubber(progress: progress)
                 .frame(height: 28)
                 .onHover { isHovered = $0 }
-                .focusable()
+                .focusable(canSeek)
                 .focused($isFocused)
                 .focusEffectDisabled()
-                .onKeyPress(.leftArrow) {
-                    seek(to: current - 5)
-                    return .handled
-                }
-                .onKeyPress(.rightArrow) {
-                    seek(to: current + 5)
+                .notchNavigationKeys([.leftArrow, .rightArrow], enabled: canSeek) { key in
+                    seek(to: current + (key == .rightArrow ? 5 : -5))
                     return .handled
                 }
                 .accessibilityElement(children: .ignore)
@@ -335,7 +333,7 @@ private struct RecordingPlaybackProgress: View {
             let diameter: CGFloat = 14
             let travel = max(1, geo.size.width - diameter)
             let offset = travel * CGFloat(progress)
-            let engaged = isHovered || isFocused || scrubFraction != nil
+            let engaged = isEnabled && (isHovered || isFocused || scrubFraction != nil)
             ZStack(alignment: .leading) {
                 Capsule(style: .circular)
                     .fill(NotchPalette.borderColor(for: contrast, strong: true))
@@ -349,7 +347,7 @@ private struct RecordingPlaybackProgress: View {
                     .fill(NotchPalette.selectionFill)
                     .frame(width: diameter, height: diameter)
                     .overlay {
-                        if isFocused {
+                        if canSeek && isFocused {
                             Circle()
                                 .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
                                 .padding(-4)
@@ -369,14 +367,17 @@ private struct RecordingPlaybackProgress: View {
                     }
                     .onChanged { _ in isFocused = true }
                     .onEnded { value in
+                        // 时长尚未载入时仍允许按比例定位，播放器会使用文件的实际时长。
+                        guard isEnabled else { return }
                         onSeek(min(1, max(0, Double((value.location.x - diameter / 2) / travel))))
                     }
             )
+            .allowsHitTesting(isEnabled)
         }
     }
 
     private func seek(to seconds: Double) {
-        guard totalDuration > 0 else { return }
+        guard canSeek else { return }
         onSeek(min(1, max(0, seconds / totalDuration)))
     }
 }

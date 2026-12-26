@@ -38,6 +38,16 @@ extension View {
     func notchFocusRing(radius: CGFloat = NotchRadius.s, outset: CGFloat = 0) -> some View {
         modifier(ControlFocusRing(radius: radius, outset: outset))
     }
+
+    /// 弹层出现后 AppKit 仍可能保留原响应者。自定义方向键要显式服从禁用状态。
+    func notchNavigationKeys(_ keys: Set<KeyEquivalent>, enabled: Bool,
+                             action: @escaping (KeyEquivalent) -> KeyPress.Result) -> some View {
+        onKeyPress(keys: keys) { press in
+            guard enabled, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty
+            else { return .ignored }
+            return action(press.key)
+        }
+    }
 }
 
 extension NotchMotion {

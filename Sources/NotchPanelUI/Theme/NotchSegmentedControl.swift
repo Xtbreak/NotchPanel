@@ -93,12 +93,11 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
         .focusable(isEnabled && !options.isEmpty)
         .focused($trackFocused)
         .focusEffectDisabled()
-        .onKeyPress(keys: [.leftArrow, .rightArrow, .space, .return]) { press in
-            guard isEnabled && press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
-                  let target = focusTarget,
+        .notchNavigationKeys([.leftArrow, .rightArrow, .space, .return], enabled: isEnabled) { key in
+            guard let target = focusTarget,
                   let current = options.firstIndex(where: { $0.value == target }) else { return .ignored }
             let offset: Int
-            switch press.key {
+            switch key {
             case .leftArrow: offset = direction == .rightToLeft ? 1 : -1
             case .rightArrow: offset = direction == .rightToLeft ? -1 : 1
             default: offset = 0

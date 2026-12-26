@@ -131,11 +131,10 @@ public struct SettingsWorkspaceView: View {
         .focusable(isEnabled)
         .focused($sidebarFocused)
         .focusEffectDisabled()
-        .onKeyPress(keys: [.upArrow, .downArrow, .return, .space]) { press in
+        .notchNavigationKeys([.upArrow, .downArrow, .return, .space], enabled: isEnabled) { key in
             let pages = SettingsGroup.allCases.flatMap(\.sections)
-            guard isEnabled, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty,
-                  let index = pages.firstIndex(of: focusedSection ?? selectedSection) else { return .ignored }
-            let step = press.key == .upArrow ? -1 : press.key == .downArrow ? 1 : 0
+            guard let index = pages.firstIndex(of: focusedSection ?? selectedSection) else { return .ignored }
+            let step = key == .upArrow ? -1 : key == .downArrow ? 1 : 0
             guard pages.indices.contains(index + step) else { return .handled }
             selectedSection = pages[index + step]
             if focusedSection != nil { focusedSection = selectedSection }
