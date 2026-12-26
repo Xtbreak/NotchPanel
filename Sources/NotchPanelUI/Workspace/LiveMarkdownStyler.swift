@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import NotchPanelCore
 
 /// 纯原生 Typora 风格实时样式引擎：
@@ -6,26 +7,26 @@ import NotchPanelCore
 /// - 区分全文刷新与选区增量刷新，并根据当前合法插入点独立计算 `typingAttributes`
 @MainActor
 enum LiveMarkdownStyler {
-    private static let bodyFont = NSFont.systemFont(ofSize: 12.5, weight: .regular)
+    private static let bodyFont = NotchType.readingFont
     private static let emptyLineFont = NSFont.systemFont(ofSize: 5.5, weight: .regular)
-    private static let codeFont = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+    private static let codeFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     private static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium)
 
-    private static let textPrimary = NSColor(calibratedRed: 0.929, green: 0.933, blue: 0.941, alpha: 1.0)
-    private static let textSecondary = NSColor(calibratedRed: 0.627, green: 0.639, blue: 0.663, alpha: 1.0)
-    private static let textMuted = NSColor(calibratedRed: 0.540, green: 0.560, blue: 0.600, alpha: 1.0)
-    private static let syntaxReveal = NSColor.white.withAlphaComponent(0.36)
+    private static let textPrimary = NSColor(NotchPalette.textPrimary)
+    private static let textSecondary = NSColor(NotchPalette.textSecondary)
+    private static let textMuted = NSColor(NotchPalette.textTertiary)
+    private static let syntaxReveal = NSColor(NotchPalette.textTertiary)
     private static let headingColor = NSColor(calibratedRed: 0.955, green: 0.960, blue: 0.970, alpha: 1.0)
-    private static let headingSourceAccent = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
-    private static let codeColor = NSColor(calibratedRed: 0.204, green: 0.780, blue: 0.482, alpha: 0.96)
-    private static let linkColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
-    private static let listMarkerColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.92)
+    private static let headingSourceAccent = NSColor(NotchPalette.accent)
+    private static let codeColor = NSColor(NotchPalette.success)
+    private static let linkColor = NSColor(NotchPalette.accent)
+    private static let listMarkerColor = NSColor(NotchPalette.accent)
 
     static var defaultTypingAttributes: [NSAttributedString.Key: Any] {
         [
             .font: bodyFont,
             .foregroundColor: textPrimary,
-            .paragraphStyle: makeParagraphStyle(lineSpacing: 5),
+            .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing),
         ]
     }
 
@@ -38,7 +39,7 @@ enum LiveMarkdownStyler {
         affectedLineIndices: Set<Int>? = nil
     ) {
         guard let storage = textView.textStorage else { return }
-        layoutManager.parsedDocument = document
+        if affectedLineIndices == nil { layoutManager.parsedDocument = document }
         layoutManager.isSourceMode = isSourceMode
         layoutManager.activeSelection = selection
 
@@ -52,7 +53,7 @@ enum LiveMarkdownStyler {
         let targetLines: [MarkdownLineInfo]
         let isIncremental: Bool
         if let subset = affectedLineIndices, !subset.isEmpty {
-            targetLines = document.lines.filter { !$0.isVirtualEOF && subset.contains($0.lineIndex) }
+            targetLines = subset.sorted().compactMap { document.lines.indices.contains($0) ? document.lines[$0] : nil }.filter { !$0.isVirtualEOF }
             isIncremental = !targetLines.isEmpty
         } else {
             targetLines = document.lines.filter { !$0.isVirtualEOF }
@@ -106,6 +107,11 @@ enum LiveMarkdownStyler {
         }
         if isSourceMode {
             switch line.kind {
+            case .heading(let level, _):
+                var attributes = defaultTypingAttributes
+                attributes[.font] = headingFont(level: level)
+                attributes[.foregroundColor] = headingSourceAccent
+                return attributes
             case .codeFenceOpen, .codeFenceClose, .codeBody:
                 return [
                     .font: codeFont,
@@ -130,14 +136,14 @@ enum LiveMarkdownStyler {
             return [
                 .font: bodyFont,
                 .foregroundColor: textPrimary,
-                .paragraphStyle: makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
+                .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
             ]
         case .taskList(let indent, _, _, _):
             let leftMargin = CGFloat(min(4, indent / 2)) * 14 + 24
             return [
                 .font: bodyFont,
                 .foregroundColor: textPrimary,
-                .paragraphStyle: makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
+                .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
             ]
         case .orderedList(let indent, let number, _):
             return [
@@ -149,7 +155,7 @@ enum LiveMarkdownStyler {
             return [
                 .font: bodyFont,
                 .foregroundColor: textSecondary,
-                .paragraphStyle: makeParagraphStyle(lineSpacing: 5, spacingBefore: 2, spacingAfter: 2, headIndent: 16, firstLineHeadIndent: 16),
+                .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingBefore: 2, spacingAfter: 2, headIndent: 16, firstLineHeadIndent: 16),
             ]
         case .codeBody, .codeFenceOpen, .codeFenceClose:
             return [
@@ -168,9 +174,8 @@ enum LiveMarkdownStyler {
 
         switch line.kind {
         case .heading(let level, let markerRange):
-            let size: CGFloat = level == 1 ? 16 : (level == 2 ? 14.5 : 13.5)
             storage.addAttributes([
-                .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+                .font: headingFont(level: level),
                 .foregroundColor: headingSourceAccent,
             ], range: fullRange)
             storage.addAttribute(.foregroundColor, value: syntaxReveal, range: safeRange(markerRange, limit: storage.length))
@@ -239,14 +244,14 @@ enum LiveMarkdownStyler {
         case .bulletList(let indent, let markerRange, _):
             let level = min(4, indent / 2)
             let leftMargin = CGFloat(level) * 14 + 20
-            let p = makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin)
+            let p = makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin)
             storage.addAttribute(.paragraphStyle, value: p, range: fullRange)
             hideRange(markerRange, isStructuralPrefix: true, in: storage)
 
         case .taskList(let indent, let markerRange, _, let checked):
             let level = min(4, indent / 2)
             let leftMargin = CGFloat(level) * 14 + 24
-            let p = makeParagraphStyle(lineSpacing: 5, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin)
+            let p = makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin)
             storage.addAttribute(.paragraphStyle, value: p, range: fullRange)
             hideRange(markerRange, isStructuralPrefix: true, in: storage)
             if checked {
@@ -272,7 +277,7 @@ enum LiveMarkdownStyler {
             ], range: safeRange(markerRange, limit: storage.length))
 
         case .blockquote(let markerRange):
-            let p = makeParagraphStyle(lineSpacing: 5, spacingBefore: 2, spacingAfter: 2, headIndent: 16, firstLineHeadIndent: 16)
+            let p = makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingBefore: 2, spacingAfter: 2, headIndent: 16, firstLineHeadIndent: 16)
             storage.addAttributes([
                 .foregroundColor: textSecondary,
                 .paragraphStyle: p,
@@ -397,7 +402,7 @@ enum LiveMarkdownStyler {
     }
 
     private static func headingFont(level: Int) -> NSFont {
-        let size: CGFloat = level == 1 ? 17.5 : (level == 2 ? 15.0 : (level == 3 ? 13.5 : 12.5))
+        let size: CGFloat = level == 1 ? 16 : (level == 2 ? 14 : (level == 3 ? 13 : bodyFont.pointSize))
         return NSFont.systemFont(ofSize: size, weight: .semibold)
     }
 
@@ -411,7 +416,7 @@ enum LiveMarkdownStyler {
         let leftMargin = CGFloat(level) * 14 + 4
         let markerWidth = ceil(("\(number). " as NSString).size(withAttributes: [.font: orderedMarkerFont]).width)
         return makeParagraphStyle(
-            lineSpacing: 5,
+            lineSpacing: NotchType.readingSpacing,
             spacingAfter: 2,
             headIndent: leftMargin + max(18, markerWidth + 2),
             firstLineHeadIndent: leftMargin

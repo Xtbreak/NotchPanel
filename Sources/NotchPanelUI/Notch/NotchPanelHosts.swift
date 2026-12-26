@@ -1,0 +1,83 @@
+import AppKit
+import NotchPanelCore
+import SwiftUI
+
+struct NotchBarContainerView: View {
+    let store: AppStore
+    let geometry: NotchGeometrySnapshot
+    let onTap: () -> Void
+    let onHoverChange: (Bool) -> Void
+
+    var body: some View {
+        NotchBarView(
+            geometry: geometry,
+            isRecording: store.isRecording,
+            isRecordingPaused: store.isRecordingPaused,
+            isAIMonitorEnabled: store.settings.agentMonitor.enabled,
+            barSlots: store.quotaBarSlots,
+            completionEvent: store.lastCompletedAgent,
+            onTap: onTap,
+            onHoverChange: onHoverChange
+        )
+        .contextMenu {
+            Button(store.isWorkspaceExpanded ? "收起工作台" : "展开工作台") {
+                onTap()
+            }
+            Button(store.isRecording ? "停止录音" : "开始录音 (\(store.recordingSourceMode.shortBadge))") {
+                Task { await store.toggleRecording() }
+            }
+            if store.services.isMockMode {
+                Divider()
+                Button("打开前端调试面板") {
+                    store.expandWorkspace()
+                    store.isPreviewDrawerOpen = true
+                }
+            }
+            Divider()
+            Button("退出 NotchPanel") {
+                NSApplication.shared.terminate(nil)
+            }
+        }
+    }
+}
+
+struct HoverPopoverHostView: View {
+    let store: AppStore
+    let onOpen: () -> Void
+
+    var body: some View {
+        NotchHoverPopoverView(
+            snapshot: store.agentSnapshot,
+            barSlots: store.quotaBarSlots,
+            isAIMonitorEnabled: store.settings.agentMonitor.enabled,
+            isRecording: store.isRecording,
+            isRecordingPaused: store.isRecordingPaused,
+            recordingSourceMode: store.recordingSourceMode,
+            recordingElapsed: store.recordingElapsed,
+            refreshingSources: store.refreshingQuotaSources,
+            onRefreshQuota: { source in
+                Task { await store.refreshQuota(for: source) }
+            },
+            onOpenWorkspace: onOpen
+        )
+    }
+}
+
+struct ReminderToastHostView: View {
+    let store: AppStore
+    // 退出淡化时继续显示最后一帧，避免状态清空先把内容收成 1pt。
+    let event: TodoReminderEvent?
+
+    var body: some View {
+        if let event {
+            TodoReminderToastView(
+                event: event,
+                onComplete: { store.completeActiveReminder() },
+                onSnooze: { store.snoozeActiveReminder(minutes: 10) },
+                onDismiss: { store.dismissActiveReminder() }
+            )
+        } else {
+            Color.clear.frame(width: 1, height: 1)
+        }
+    }
+}

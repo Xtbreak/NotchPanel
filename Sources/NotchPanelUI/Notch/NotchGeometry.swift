@@ -58,7 +58,7 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
             // 右缘严格 0px 贴合物理刘海右缘（保留 Retina 0.5pt 精确坐标）
             rightEdgeX = screenFrame.maxX - rightW
         } else {
-            // 外接无刘海屏：物理区域居中，左侧仍延伸 22pt
+            // 外接无刘海屏：物理区域居中，左侧仍延伸 28pt
             rightEdgeX = round(screenFrame.midX + physicalWidth / 2)
         }
 
@@ -131,19 +131,22 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
     /// 展开态工作台窗口位置：顶缘对齐屏幕顶端，围绕物理刘海居中展开，但绝不移动常驻刘海窗口
     public func workspacePanelFrame(width: CGFloat, height: CGFloat) -> CGRect {
         let physicalCenterX = physicalNotchLeftX + physicalNotchWidth / 2
-        let clampedWidth = min(width, screenFrame.width - 24)
+        let clampedWidth = max(1, min(width, screenFrame.width - 24))
+        let clampedHeight = max(1, min(height, screenFrame.height - 12))
         var originX = round(physicalCenterX - clampedWidth / 2)
         originX = max(screenFrame.minX + 12, min(originX, screenFrame.maxX - clampedWidth - 12))
         return CGRect(
             x: originX,
-            y: screenFrame.maxY - height,
+            y: screenFrame.maxY - clampedHeight,
             width: clampedWidth,
-            height: height
+            height: clampedHeight
         )
     }
 
     /// 刘海下方浮窗位置（悬停气泡或待办提醒）：留出 6pt 缝隙，绝不遮挡刘海点击热区
     public func belowNotchFloatingFrame(width: CGFloat, height: CGFloat) -> CGRect {
+        let width = max(1, min(width, screenFrame.width - 24))
+        let height = max(1, min(height, screenFrame.height - notchHeight - Self.belowNotchGap - 12))
         let anchorCenterX = collapsedBarFrame.midX
         var originX = round(anchorCenterX - width / 2)
         originX = max(screenFrame.minX + 12, min(originX, screenFrame.maxX - width - 12))

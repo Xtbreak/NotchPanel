@@ -6,192 +6,96 @@ struct RecordingDetailStageView: View {
     @Bindable var store: AppStore
     let activePlaybackRecordingID: UUID?
     let isPlayingAudio: Bool
-    let playbackCurrentTime: TimeInterval
+    let playbackCurrentTime: Binding<TimeInterval>
     let playbackDuration: TimeInterval
     let playbackRate: Float
     let onTogglePlayback: (RecordingItem) -> Void
     let onSeekPlayback: (RecordingItem, Double) -> Void
     let onCyclePlaybackRate: () -> Void
 
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var editingTitleRecordingID: UUID?
     @ViewState private var draftTitle = ""
     @ViewState private var isTitleHovered = false
-    @ViewState private var isScrubbing = false
-    @ViewState private var scrubFraction: Double = 0
-    @ViewState private var isScrubberHovered = false
-    @ViewState private var isMoreMenuOpen = false
+    @ViewState private var isPlayHovered = false
     @FocusState private var isTitleFieldFocused: Bool
 
     var body: some View {
         if store.isRecording {
-            liveTranscriptStage
+            RecordingLiveTranscriptView(store: store)
         } else if let selected = store.recordings.first(where: { $0.id == store.selectedRecordingID }) {
             selectedRecordingStage(selected)
+        } else if store.recordings.isEmpty && !store.isSavingRecording && !store.isStartingRecording {
+            NotchEmptyStateView(symbolName: "waveform", message: "还没有录音")
         } else {
-            NotchEmptyStateView(
-                symbolName: "waveform",
-                message: store.recordings.isEmpty ? "点击左侧按钮开始录制第一条录音" : "选择一条录音查看转写详情",
-                actionTitle: store.recordings.isEmpty ? "开始录音" : nil,
-                action: store.recordings.isEmpty ? { Task { await store.startRecording() } } : nil
-            )
+            Color.clear
         }
-    }
-
-    private var liveTranscriptStage: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.sm) {
-            HStack(alignment: .top, spacing: NotchSpace.sm) {
-                VStack(alignment: .leading, spacing: NotchSpace.xxs) {
-                    Text(store.isRecordingPaused ? "录音已暂停" : "实时转写")
-                        .font(NotchType.title)
-                        .foregroundStyle(NotchPalette.textPrimary)
-                    Text(liveTranscriptSubtitle)
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                }
-                Spacer()
-                liveLevelStrip
-                    .frame(height: 24)
-            }
-
-            Rectangle()
-                .fill(NotchPalette.separatorColor(for: contrast))
-                .frame(height: 0.5)
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: NotchSpace.xs) {
-                    if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty {
-                        Text(liveTranscriptEmptyHint)
-                            .font(NotchType.body)
-                            .foregroundStyle(NotchPalette.textTertiary)
-                    } else {
-                        Text(store.liveTranscriptFinal)
-                            .font(NotchType.body)
-                            .lineSpacing(6)
-                            .foregroundStyle(NotchPalette.textPrimary)
-                            .textSelection(.enabled)
-                        if !store.liveTranscriptInterim.isEmpty {
-                            Text(store.liveTranscriptInterim)
-                                .font(NotchType.body)
-                                .lineSpacing(6)
-                                .foregroundStyle(NotchPalette.textSecondary)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, NotchSpace.xxs)
-            }
-        }
-        .padding(.horizontal, NotchSpace.md)
-        .padding(.vertical, NotchSpace.sm)
-    }
-
-    private var liveLevelStrip: some View {
-        HStack(spacing: NotchSpace.sm) {
-            if store.recordingSourceMode != .systemAudio {
-                stageLevelBar(label: "麦克风", level: store.micLevel, color: NotchPalette.warning)
-            }
-            if store.recordingSourceMode != .microphone {
-                stageLevelBar(label: "系统声", level: store.systemLevel, color: NotchPalette.accent)
-            }
-        }
-    }
-
-    private func stageLevelBar(label: String, level: Float, color: Color) -> some View {
-        HStack(spacing: 6) {
-            Text(label)
-                .font(NotchType.caption)
-                .foregroundStyle(NotchPalette.textTertiary)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(NotchPalette.borderHairline)
-                    Capsule()
-                        .fill(color.opacity(store.isRecordingPaused ? 0.35 : 0.92))
-                        .frame(width: max(3, geo.size.width * CGFloat(min(max(level, 0), 1))))
-                        .animation(NotchMotion.resolve(.linear(duration: 0.08), reduceMotion: reduceMotion), value: level)
-                }
-            }
-            .frame(width: 56, height: 4)
-        }
-    }
-
-    private var liveTranscriptSubtitle: String {
-        let mode = store.recordingSourceMode.displayName
-        if !store.settings.asr.enabled {
-            return "\(mode) · 实时转写已关闭"
-        }
-        if !store.hasASRKey {
-            return "\(mode) · 未配置转写密钥"
-        }
-        if store.hadAudioGap {
-            return "\(mode) · 实时转写\(store.asrConnectionState.displayLabel) · 重连曾超出 30 秒缓冲（本地录音完整）"
-        }
-        return "\(mode) · 实时转写\(store.asrConnectionState.displayLabel)"
-    }
-
-    private var liveTranscriptEmptyHint: String {
-        if !store.settings.asr.enabled { return "实时转写已关闭" }
-        if !store.hasASRKey { return "未配置转写密钥，仅保存本地音频" }
-        return "正在转写..."
     }
 
     private func selectedRecordingStage(_ item: RecordingItem) -> some View {
         let isLoaded = activePlaybackRecordingID == item.id
         let totalDuration = isLoaded && playbackDuration > 0 ? playbackDuration : max(item.durationSeconds, 0)
-        let currentSeconds = isLoaded
-            ? (isScrubbing ? totalDuration * scrubFraction : playbackCurrentTime)
-            : (isScrubbing ? totalDuration * scrubFraction : 0)
-        let displayedProgress: Double = {
-            if isScrubbing { return scrubFraction }
-            guard isLoaded, totalDuration > 0 else { return 0 }
-            return min(1, max(0, playbackCurrentTime / totalDuration))
-        }()
+        let hasTranscript = item.transcript.contains { !$0.isWhitespace }
+        let canSummarize = hasTranscript && item.processingStatus != .transcribing
+        let emptyMessage = item.processingStatus == .transcribing ? "正在完成转写…" : "暂无转写内容"
 
         return VStack(alignment: .leading, spacing: NotchSpace.sm) {
-            headerSection(for: item)
+            headerSection(for: item, hasTranscript: hasTranscript)
+                .zIndex(1)
 
-            playbackBar(
-                item: item,
-                isLoaded: isLoaded,
-                currentSeconds: currentSeconds,
-                totalDuration: totalDuration,
-                displayedProgress: displayedProgress
-            )
+            playbackBar(item: item, isLoaded: isLoaded, totalDuration: totalDuration)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                Text(item.transcript.isEmpty ? "暂无转写内容" : item.transcript)
-                    .font(NotchType.body)
-                    .lineSpacing(6)
-                    .foregroundStyle(item.transcript.isEmpty ? NotchPalette.textTertiary : NotchPalette.textPrimary)
+            HStack(spacing: NotchSpace.xs) {
+                Text("转写正文")
+                    .font(NotchType.headline)
+                    .foregroundStyle(NotchPalette.textPrimary)
+                Spacer(minLength: 0)
+                Button {
+                    store.openRecordingSummarySheet(for: item.id)
+                } label: {
+                    HStack(spacing: 6) {
+                        NotchSymbol(name: "sparkles", color: canSummarize ? NotchPalette.ink : NotchPalette.textDisabled)
+                            .accessibilityHidden(true)
+                        Text("总结到笔记").lineLimit(1)
+                    }
+                }
+                .buttonStyle(NotchButtonStyle(role: .primary))
+                .fixedSize()
+                .disabled(!canSummarize)
+                .help(canSummarize ? "选择总结样式并生成笔记" : emptyMessage)
+            }
+
+            ScrollView(.vertical) {
+                Text(verbatim: hasTranscript ? item.transcript : emptyMessage)
+                    .font(NotchType.reading)
+                    .lineSpacing(NotchType.readingSpacing)
+                    .foregroundStyle(hasTranscript ? NotchPalette.textPrimary : NotchPalette.textTertiary)
                     .textSelection(.enabled)
-                    .frame(maxWidth: 500, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, NotchSpace.xxs)
                     .padding(.bottom, NotchSpace.md)
             }
+            .notchScroll(trailingGutter: NotchSpace.sm)
+            .id(item.id)
         }
         .padding(.horizontal, NotchSpace.md)
         .padding(.vertical, NotchSpace.sm)
         .onChange(of: item.id) { _, _ in
             editingTitleRecordingID = nil
-            isScrubbing = false
-            isMoreMenuOpen = false
         }
     }
 
-    private func headerSection(for item: RecordingItem) -> some View {
+    private func headerSection(for item: RecordingItem, hasTranscript: Bool) -> some View {
         HStack(alignment: .top, spacing: NotchSpace.sm) {
             VStack(alignment: .leading, spacing: NotchSpace.xxs) {
                 if editingTitleRecordingID == item.id {
                     TextField("录音标题", text: $draftTitle)
+                        .lineLimit(1)
                         .textFieldStyle(.plain)
                         .font(NotchType.title)
                         .foregroundStyle(NotchPalette.textPrimary)
                         .focused($isTitleFieldFocused)
-                        .padding(.horizontal, NotchSpace.xs)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, NotchSpace.xxs)
+                        .padding(.vertical, 1)
                         .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
@@ -212,13 +116,14 @@ struct RecordingDetailStageView: View {
                         HStack(spacing: 6) {
                             Text(item.title)
                                 .font(NotchType.title)
+                                .minimumScaleFactor(0.89)
                                 .foregroundStyle(NotchPalette.textPrimary)
                                 .lineLimit(1)
-                            if isTitleHovered {
-                                Image(systemName: "pencil")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(NotchPalette.textTertiary)
-                            }
+                            Image(systemName: "pencil")
+                                .font(NotchType.captionMedium)
+                                .foregroundStyle(NotchPalette.textTertiary)
+                                .opacity(isTitleHovered ? 1 : 0)
+                                .accessibilityHidden(true)
                         }
                         .padding(.horizontal, NotchSpace.xxs)
                         .padding(.vertical, 1)
@@ -228,8 +133,10 @@ struct RecordingDetailStageView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .notchFocusRing()
                     .onHover { isTitleHovered = $0 }
-                    .help("点击修改录音标题")
+                    .help(item.title + " · 点击修改标题")
+                    .accessibilityHint("修改录音标题")
                 }
 
                 HStack(spacing: 6) {
@@ -243,12 +150,13 @@ struct RecordingDetailStageView: View {
                     }
                 }
                 .font(NotchType.caption)
+                .lineLimit(1)
+                .foregroundStyle(NotchPalette.textSecondary)
                 .padding(.leading, NotchSpace.xxs)
             }
 
             Spacer(minLength: NotchSpace.xs)
 
-            // 主次分明的操作区：类别选择 + 总结到笔记（唯一主按钮）+ 更多操作浮层菜单
             HStack(spacing: 6) {
                 CategoryPickerButton(
                     store: store,
@@ -258,101 +166,69 @@ struct RecordingDetailStageView: View {
                     store.assignRecordingCategory(id: item.id, category: chosen)
                 }
 
-                Button {
-                    store.openRecordingSummarySheet(for: item.id)
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.text")
-                            .font(.system(size: 11, weight: .semibold))
-                        Text("总结到笔记")
+                Menu {
+                    Button("智能命名", systemImage: "sparkles") {
+                        store.renameRecordingSmartly(id: item.id)
                     }
+                    .disabled(!hasTranscript || item.processingStatus == .naming)
+                    Button("在访达中显示", systemImage: "folder") {
+                        store.revealRecordingInFinder(id: item.id)
+                    }
+                    Button("复制转写文本", systemImage: "doc.on.doc") {
+                        guard hasTranscript else { return }
+                        NSPasteboard.general.clearContents()
+                        let copied = NSPasteboard.general.setString(item.transcript, forType: .string)
+                        store.showNotice(copied ? "已复制转写文本" : "复制失败，请重试")
+                    }
+                    .disabled(!hasTranscript)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(NotchType.headline)
+                        .foregroundStyle(NotchPalette.textSecondary)
+                        .frame(width: NotchTheme.controlHeight, height: NotchTheme.controlHeight)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(NotchButtonStyle(role: .primary))
-
-                NotchMoreMenuButton(
-                    isOpen: $isMoreMenuOpen,
-                    items: [
-                        NotchActionMenuItem(symbolName: "sparkles", title: "智能命名") {
-                            store.renameRecordingSmartly(id: item.id)
-                        },
-                        NotchActionMenuItem(symbolName: "folder", title: "在访达中显示") {
-                            store.revealRecordingInFinder(id: item.id)
-                        },
-                        NotchActionMenuItem(symbolName: "doc.on.doc", title: "复制转写文本") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(item.transcript, forType: .string)
-                            store.showNotice("已复制转写文本")
-                        },
-                    ]
-                )
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("更多操作")
+                .accessibilityLabel("更多录音操作")
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
     private func playbackBar(
         item: RecordingItem,
         isLoaded: Bool,
-        currentSeconds: TimeInterval,
-        totalDuration: TimeInterval,
-        displayedProgress: Double
+        totalDuration: TimeInterval
     ) -> some View {
-        HStack(spacing: 10) {
-            NotchIconButton(
-                systemName: (isLoaded && isPlayingAudio) ? "pause.fill" : "play.fill",
-                isSelected: isLoaded && isPlayingAudio,
-                size: NotchTheme.controlHeight,
-                helpText: (isLoaded && isPlayingAudio) ? "暂停播放" : "播放录音"
-            ) {
+        let playing = isLoaded && isPlayingAudio
+        return HStack(spacing: 10) {
+            Button {
                 onTogglePlayback(item)
+            } label: {
+                NotchMedallion(symbol: playing ? "pause.fill" : "play.fill", isSelected: true, size: 28)
+                    .frame(width: 32, height: 32)
+                    .overlay {
+                        Circle().strokeBorder(NotchPalette.accent, lineWidth: isPlayHovered ? 2 : 0)
+                    }
+                    .contentShape(Circle())
             }
+            .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
+            .notchFocusRing(radius: 16)
+            .help(playing ? "暂停播放" : "播放录音")
+            .accessibilityLabel(playing ? "暂停播放" : "播放录音")
+            .onHover { isPlayHovered = $0 }
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: isPlayHovered)
 
-            Text(NotchFormatters.clockDuration(currentSeconds))
-                .font(NotchType.captionMono)
-                .monospacedDigit()
-                .foregroundStyle(NotchPalette.textSecondary)
-                .frame(minWidth: 36, alignment: .trailing)
-
-            GeometryReader { geo in
-                let width = max(1, geo.size.width)
-                let knobSize: CGFloat = (isScrubberHovered || isScrubbing) ? 10 : 7
-                let filledWidth = width * CGFloat(displayedProgress)
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(NotchPalette.borderStrong)
-                        .frame(height: (isScrubberHovered || isScrubbing) ? 4.5 : 3.5)
-                    Capsule()
-                        .fill(NotchPalette.accent)
-                        .frame(width: filledWidth, height: (isScrubberHovered || isScrubbing) ? 4.5 : 3.5)
-                    Circle()
-                        .fill(NotchPalette.textPrimary)
-                        .frame(width: knobSize, height: knobSize)
-                        .offset(x: min(max(0, filledWidth - knobSize / 2), width - knobSize))
-                        .opacity((isScrubberHovered || isScrubbing || displayedProgress > 0) ? 1 : 0)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            let fraction = min(1, max(0, Double(value.location.x / width)))
-                            isScrubbing = true
-                            scrubFraction = fraction
-                        }
-                        .onEnded { value in
-                            let fraction = min(1, max(0, Double(value.location.x / width)))
-                            isScrubbing = false
-                            onSeekPlayback(item, fraction)
-                        }
-                )
-            }
-            .frame(height: 20)
-            .onHover { isScrubberHovered = $0 }
-
-            Text(NotchFormatters.clockDuration(totalDuration))
-                .font(NotchType.captionMono)
-                .monospacedDigit()
-                .foregroundStyle(NotchPalette.textTertiary)
-                .frame(minWidth: 36, alignment: .leading)
+            RecordingPlaybackProgress(
+                playbackCurrentTime: playbackCurrentTime,
+                isLoaded: isLoaded,
+                totalDuration: totalDuration,
+                onSeek: { onSeekPlayback(item, $0) }
+            )
+            .id(item.id)
 
             Button {
                 onCyclePlaybackRate()
@@ -360,21 +236,24 @@ struct RecordingDetailStageView: View {
                 Text(formattedPlaybackRate)
                     .font(NotchType.captionMono)
                     .monospacedDigit()
-                    .frame(minWidth: 28)
+                    .frame(width: 38)
+                    .lineLimit(1)
             }
             .buttonStyle(NotchButtonStyle(role: playbackRate > 1.01 ? .primary : .secondary, compact: true))
             .help("切换播放倍速")
+            .accessibilityLabel("播放倍速")
+            .accessibilityValue(Text(formattedPlaybackRate))
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, NotchSpace.xs)
         .padding(.vertical, NotchSpace.xs)
-        .obsidianCard(cornerRadius: NotchRadius.m)
+        .obsidianCard(cornerRadius: 24)
     }
 
     private var formattedPlaybackRate: String {
         if abs(playbackRate - 1.0) < 0.01 { return "1x" }
         if abs(playbackRate - 2.0) < 0.01 { return "2x" }
         if abs(playbackRate - 1.5) < 0.01 { return "1.5x" }
-        return String(format: "%.2gx", playbackRate)
+        return String(format: "%.2fx", playbackRate)
     }
 
     private func beginTitleEdit(for item: RecordingItem) {
@@ -392,5 +271,112 @@ struct RecordingDetailStageView: View {
     private func cancelTitleEdit() {
         editingTitleRecordingID = nil
         isTitleFieldFocused = false
+    }
+}
+
+/// 只有时间和进度条读取播放时钟，拖动取消时自动还原到播放器的位置。
+private struct RecordingPlaybackProgress: View {
+    @Binding var playbackCurrentTime: TimeInterval
+    let isLoaded: Bool
+    let totalDuration: TimeInterval
+    let onSeek: (Double) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ViewState private var isHovered = false
+    @FocusState private var isFocused: Bool
+    @GestureState private var scrubFraction: Double? = nil
+
+    var body: some View {
+        let current = scrubFraction.map { totalDuration * $0 } ?? (isLoaded ? playbackCurrentTime : 0)
+        let progress = totalDuration > 0 ? min(1, max(0, current / totalDuration)) : 0
+        let elapsed = NotchFormatters.clockDuration(current)
+        let duration = NotchFormatters.clockDuration(totalDuration)
+        HStack(spacing: 10) {
+            Text(elapsed)
+                .font(NotchType.calloutMono)
+                .monospacedDigit()
+                .foregroundStyle(NotchPalette.textPrimary)
+                .fixedSize()
+                .frame(minWidth: totalDuration >= 3600 ? 60 : 36, alignment: .trailing)
+
+            scrubber(progress: progress)
+                .frame(height: 28)
+                .onHover { isHovered = $0 }
+                .focusable()
+                .focused($isFocused)
+                .focusEffectDisabled()
+                .onKeyPress(.leftArrow) {
+                    seek(to: current - 5)
+                    return .handled
+                }
+                .onKeyPress(.rightArrow) {
+                    seek(to: current + 5)
+                    return .handled
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("播放进度")
+                .accessibilityValue(Text("\(elapsed) / \(duration)"))
+                .accessibilityAdjustableAction { direction in
+                    seek(to: current + (direction == .increment ? 5 : -5))
+                }
+
+            Text(duration)
+                .font(NotchType.captionMono)
+                .monospacedDigit()
+                .foregroundStyle(NotchPalette.textSecondary)
+                .fixedSize()
+                .frame(minWidth: 36, alignment: .leading)
+        }
+    }
+
+    private func scrubber(progress: Double) -> some View {
+        GeometryReader { geo in
+            let diameter: CGFloat = 14
+            let travel = max(1, geo.size.width - diameter)
+            let offset = travel * CGFloat(progress)
+            let engaged = isHovered || isFocused || scrubFraction != nil
+            ZStack(alignment: .leading) {
+                Capsule(style: .circular)
+                    .fill(NotchPalette.borderColor(for: contrast, strong: true))
+                    .frame(height: 5)
+                    .padding(.horizontal, diameter / 2)
+                Capsule(style: .circular)
+                    .fill(NotchPalette.accent)
+                    .frame(width: offset, height: 5)
+                    .offset(x: diameter / 2)
+                Circle()
+                    .fill(NotchPalette.selectionFill)
+                    .frame(width: diameter, height: diameter)
+                    .overlay {
+                        if isFocused {
+                            Circle()
+                                .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
+                                .padding(-4)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .scaleEffect(engaged ? 1 : 12 / diameter)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: engaged)
+                    .offset(x: offset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($scrubFraction) { value, fraction, _ in
+                        fraction = min(1, max(0, Double((value.location.x - diameter / 2) / travel)))
+                    }
+                    .onChanged { _ in isFocused = true }
+                    .onEnded { value in
+                        onSeek(min(1, max(0, Double((value.location.x - diameter / 2) / travel))))
+                    }
+            )
+        }
+    }
+
+    private func seek(to seconds: Double) {
+        guard totalDuration > 0 else { return }
+        onSeek(min(1, max(0, seconds / totalDuration)))
     }
 }

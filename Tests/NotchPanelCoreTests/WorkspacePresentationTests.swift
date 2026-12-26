@@ -1,0 +1,187 @@
+import AppKit
+import NotchPanelCore
+@testable import NotchPanelUI
+import SwiftUI
+import Testing
+
+@Suite("WorkspacePresentationTests")
+@MainActor
+struct WorkspacePresentationTests {
+    @Test("标准与紧凑宽度分别使用带图标标题和完整文字，进一步缩小后保留图标")
+    func headerAdaptsToActualWing() {
+        let geometry = NotchGeometrySnapshot.calculate(
+            screenFrame: CGRect(x: 0, y: 0, width: 1512, height: 982),
+            auxiliaryTopLeft: CGRect(x: 0, y: 945, width: 663, height: 37),
+            auxiliaryTopRight: CGRect(x: 848, y: 945, width: 664, height: 37)
+        )
+        for (width, style) in [(840.0, HeaderTabLayout.full), (720.0, .titles), (640.0, .titles), (600.0, .icons)] {
+            let panel = geometry.workspacePanelFrame(width: width, height: 468)
+            let wing = geometry.collapsedBarFrame.minX - panel.minX
+            #expect(HeaderTabLayout(wing: wing) == style)
+            if style != .icons {
+                let widthForTitle = (wing - 34) / 4 - (style == .full ? 20 : 0)
+                let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+                for tab in WorkspaceTab.defaultLandingCandidates {
+                    #expect((tab.title as NSString).size(withAttributes: [.font: font]).width <= widthForTitle)
+                }
+            }
+        }
+    }
+
+    @Test("负坐标小尺寸副屏保留左右边距和浮层顶部间隔")
+    func boundedFrames() {
+        let screen = CGRect(x: -680, y: -60, width: 680, height: 398)
+        let geometry = NotchGeometrySnapshot.calculate(screenFrame: screen, auxiliaryTopLeft: nil, auxiliaryTopRight: nil)
+        let panel = geometry.workspacePanelFrame(width: 840, height: 468)
+        let floating = geometry.belowNotchFloatingFrame(width: 720, height: 460)
+        for rect in [panel, floating] {
+            #expect(screen.contains(rect))
+            #expect(rect.minY >= screen.minY + 12)
+            #expect(rect.minX >= screen.minX + 12)
+            #expect(rect.maxX <= screen.maxX - 12)
+        }
+        #expect(panel.maxY == screen.maxY)
+        #expect(floating.maxY == geometry.collapsedBarFrame.minY - 6)
+    }
+
+    @Test("下拉菜单在左、右、上、下边缘均可见，长列表拥有滚动空间")
+    func safePopupPlacement() {
+        let visible = CGRect(x: -1200, y: -180, width: 820, height: 408)
+        for x in [-1198, -800, -515] {
+            for y in [-165, 0, 198] {
+                let anchor = CGRect(x: x, y: y, width: 132, height: 28)
+                let rect = DropdownPlacement.frame(for: CGSize(width: 300, height: 1120), at: anchor, visible: visible)
+                #expect(visible.insetBy(dx: 8, dy: 8).contains(rect))
+                #expect(!rect.intersects(anchor))
+                #expect(rect.height >= 120 && rect.height <= 260)
+            }
+        }
+        #expect(NotchDropdownOption(value: 0, title: "a").rowHeight == 30)
+        #expect(NotchDropdownOption(value: 1, title: "b", subtitle: "说明").rowHeight == 46)
+    }
+
+    @Test("工作台切页快捷键避开 Markdown 标题快捷键")
+    func tabCommands() {
+        for (index, tab) in WorkspaceTab.defaultLandingCandidates.enumerated() {
+            let key = String(index + 1)
+            #expect(WorkspacePanelController.tabForShortcut(key) == tab)
+            if index < 3 {
+                #expect(WorkspacePanelController.tabForShortcut(key, editingMarkdown: true) == nil)
+            }
+        }
+        #expect(WorkspacePanelController.tabForShortcut(",") == .settings)
+        #expect(WorkspacePanelController.tabForShortcut("0") == nil)
+        #expect(WorkspacePanelController.tabForShortcut("9") == nil)
+        #expect(WorkspacePanelController.tabForShortcut(nil) == nil)
+    }
+
+    @Test("录音卡各状态保持同一高度，长时计时和双按钮不撑宽侧栏")
+    func compactRecorder() {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        defer { store.shutdown() }
+        let available: CGFloat = 260 - 2 * NotchSpace.sm
+        #expect(RecorderControlDeckView.cardHeight == 52)
+        #expect(RecorderControlDeckView.buttonSize >= 36)
+        #expect(RecorderControlDeckView.discSize < RecorderControlDeckView.buttonSize)
+        for mode in AudioSourceMode.allCases {
+            store.recordingSourceMode = mode
+            enum Phase: CaseIterable { case idle, starting, recording, paused, saving }
+            for phase in Phase.allCases {
+                store.isStartingRecording = phase == .starting
+                store.isRecording = phase == .recording || phase == .paused
+                store.isRecordingPaused = phase == .paused
+                store.isSavingRecording = phase == .saving
+                store.recordingElapsed = 360_000
+                let host = NSHostingView(rootView: RecorderControlDeckView(store: store).fixedSize())
+                let size = host.fittingSize
+                #expect(size.width <= available)
+                #expect(size.height == RecorderControlDeckView.cardHeight)
+            }
+        }
+    }
+
+    @Test("时间格式覆盖跨小时、空值、已过与将到的重置时间")
+    func timeLabels() {
+        #expect(NotchFormatters.clockDuration(3599.9) == "59:59")
+        #expect(NotchFormatters.clockDuration(3982) == "1:06:22")
+        #expect(NotchFormatters.clockDuration(.nan) == "00:00")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(NotchHoverPopoverView.formatResetTime(now, now: now).contains("待更新"))
+        #expect(NotchHoverPopoverView.formatResetTime(now.addingTimeInterval(55), now: now) == "即将重置")
+    }
+
+    @Test("主要文字与深色表面、主按钮和危险按钮三态对比度都达到 4.5")
+    func contrast() throws {
+        let palette = NotchPalette.self
+        let text = [palette.textPrimary, palette.textSecondary, palette.textTertiary, palette.textDisabled,
+                    palette.accent, palette.danger, palette.warning, palette.success]
+        let surfaces = [palette.canvas, palette.inset, palette.surface1, palette.surface2, palette.surface3]
+        for fill in [palette.porcelain, palette.buttonBlue, palette.buttonHover, palette.buttonPressed] {
+            let value = try ratio(palette.ink, over: components(fill))
+            #expect(value >= 4.5)
+        }
+        for base in surfaces {
+            let surface = try components(base)
+            for foreground in text {
+                let value = try ratio(foreground, over: surface)
+                #expect(value >= 4.5)
+            }
+            for tint in [palette.selectedTint, palette.selectedTintHover, palette.selectedTintPressed] {
+                let value = try ratio(palette.actionText, over: components(tint, background: surface))
+                #expect(value >= 4.5)
+            }
+            for alpha in [0.12, 0.18, 0.24] {
+                let value = try ratio(palette.destructiveText, over: components(palette.danger.opacity(alpha), background: surface))
+                #expect(value >= 4.5)
+            }
+        }
+    }
+
+    @Test("减少动态效果时禁用几何动画，内容在外壳展开结束前出现")
+    func motionPolicy() {
+        #expect(NotchMotion.resolve(NotchMotion.base, reduceMotion: true, allowFade: false) == nil)
+        #expect(NotchMotion.contentInDelay + NotchMotion.contentInDuration <= NotchMotion.shellExpandDuration)
+        #expect(NotchMotion.popoverContentInDelay + NotchMotion.contentInDuration <= NotchMotion.popoverExpandDuration)
+        #expect(NotchMotion.contentOutDuration < NotchMotion.shellCollapseDuration)
+    }
+
+    @Test("悬浮层快速反向、减弱动态与取消后，遮罩和内容层复位")
+    func reverseAndReduceMotion() throws {
+        let shell = NSView(frame: CGRect(x: 0, y: 0, width: 324, height: 260))
+        let content = NSView(frame: shell.bounds)
+        shell.wantsLayer = true
+        content.wantsLayer = true
+        shell.addSubview(content)
+        let host = try #require(shell.layer)
+        let body = try #require(content.layer)
+        let animator = NotchShellMorphAnimator()
+        animator.run(opening: true, surface: .popover, shell: shell, content: content, reduceMotion: false)
+        #expect(host.mask != nil)
+        animator.run(opening: false, surface: .popover, shell: shell, content: content, reduceMotion: false)
+        animator.run(opening: true, surface: .popover, shell: shell, content: content, reduceMotion: true)
+        #expect(host.mask == nil)
+        #expect(body.animation(forKey: "shell.transform") == nil)
+        #expect(CATransform3DIsIdentity(body.transform))
+        animator.cancel(shell: shell, content: content)
+        #expect(!animator.running)
+        #expect(host.opacity == 1 && body.opacity == 1)
+        #expect(host.animation(forKey: "shell.opacity") == nil)
+    }
+
+    private func components(_ color: Color, background: [Double] = [0, 0, 0]) throws -> [Double] {
+        let sRGB = try #require(NSColor(color).usingColorSpace(.sRGB))
+        let alpha = Double(sRGB.alphaComponent)
+        let rgb = [sRGB.redComponent, sRGB.greenComponent, sRGB.blueComponent]
+        return zip(rgb, background).map { Double($0) * alpha + $1 * (1 - alpha) }
+    }
+
+    private func ratio(_ foreground: Color, over background: [Double]) throws -> Double {
+        func luminance(_ components: [Double]) -> Double {
+            let linear = components.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722
+        }
+        let fg = try luminance(components(foreground, background: background))
+        let bg = luminance(background)
+        return (max(fg, bg) + 0.05) / (min(fg, bg) + 0.05)
+    }
+}

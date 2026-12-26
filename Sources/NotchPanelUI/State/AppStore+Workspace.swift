@@ -311,7 +311,9 @@ extension AppStore {
         let oldHotkeys = (settings.summonShortcut, settings.recordingShortcut)
         let oldClip = settings.clipboard
         settings = normalized
-        recordingSourceMode = normalized.audio.defaultSourceMode
+        if !isRecording && !isStartingRecording {
+            recordingSourceMode = normalized.audio.defaultSourceMode
+        }
         if !normalized.agentMonitor.hoverPopoverEnabled {
             hoverDelayTask?.cancel()
             isRingHovered = false
@@ -321,7 +323,11 @@ extension AppStore {
 
         Task { [weak self] in
             guard let self else { return }
-            try? await self.services.settingsStore.save(normalized)
+            do {
+                try await self.services.settingsStore.save(normalized)
+            } catch {
+                self.showNotice("设置未写入磁盘，重启后可能恢复原值")
+            }
             if oldHotkeys.0 != normalized.summonShortcut || oldHotkeys.1 != normalized.recordingShortcut {
                 await self.services.hotkeyService.apply(
                     summon: normalized.summonShortcut,
@@ -398,30 +404,6 @@ extension AppStore {
         )
         lastCompletedAgent = event
         completionFlashToken = event.id
-    }
-
-    public func saveAPIConfiguration(
-        asr: ASRConfig,
-        asrKeyInput: String,
-        naming: NamingAPIConfig,
-        namingKeyInput: String
-    ) async {
-        var next = settings
-        next.asr = asr
-        next.naming = naming
-        saveSettings(next)
-
-        let trimmedASR = asrKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedASR.isEmpty {
-            try? await services.settingsStore.saveSecret(trimmedASR, for: .asrAPIKey)
-            hasASRKey = true
-        }
-        let trimmedNaming = namingKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedNaming.isEmpty {
-            try? await services.settingsStore.saveSecret(trimmedNaming, for: .namingAPIKey)
-            hasNamingKey = true
-        }
-        showNotice("API 配置已保存")
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {

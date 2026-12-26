@@ -1,8 +1,40 @@
 import AppKit
 import NotchPanelCore
+import Observation
 import SwiftUI
 
-/// 原生快捷键录制控件：Fn 单击 / 双击统一采用分段控件，状态采用无胶囊色点徽章，所有操作等高 28pt。
+/// 设置窗口内同一时刻只有一行接收按键，切换行或失焦立即注销本地监听。
+@MainActor
+@Observable
+private final class HotkeyCaptureSession {
+    static let shared = HotkeyCaptureSession()
+    private(set) var owner: UUID?
+    @ObservationIgnored private var keyMonitor: Any?
+
+    func begin(id: UUID, handleKey: @escaping @MainActor (NSEvent) -> Void) {
+        end()
+        owner = id
+        let window = NSApp.keyWindow
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
+            guard let self, self.owner == id else { return event }
+            guard let window, event.window === window, window.isKeyWindow else {
+                self.end()
+                return event
+            }
+            guard !event.isARepeat else { return nil }
+            handleKey(event)
+            return nil
+        }
+    }
+
+    func end() {
+        guard owner != nil else { return }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+        owner = nil
+    }
+}
+
 public struct HotkeyRecorderControl: View {
     public let title: String
     public let subtitle: String?
@@ -13,10 +45,12 @@ public struct HotkeyRecorderControl: View {
     public let onUpdate: (HotkeyBinding?) -> Void
     public let onRequestPermission: (() -> Void)?
 
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var isRecordingCombo = false
-    @ViewState private var keyMonitor: Any?
+    @ViewState private var id = UUID()
+    @ViewState private var needsModifier = false
+    private let session = HotkeyCaptureSession.shared
+    private var isRecordingCombo: Bool { session.owner == id }
+    static var isCapturing: Bool { HotkeyCaptureSession.shared.owner != nil }
+    static func cancelCapture() { HotkeyCaptureSession.shared.end() }
 
     public init(
         title: String,
@@ -38,145 +72,109 @@ public struct HotkeyRecorderControl: View {
         self.onRequestPermission = onRequestPermission
     }
 
-    private var isFnBinding: Bool {
-        binding == .fnSingle || binding == .fnDouble
-    }
-
     public var body: some View {
-        rowContent
-            .modifier(HotkeyCardWrapper(embedded: embedded))
-            .onDisappear { stopCapturing() }
-    }
-
-    private var rowContent: some View {
-        HStack(alignment: .center, spacing: NotchSpace.xs) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: NotchSpace.xs) {
-                    Text(title)
-                        .font(NotchType.bodyMedium)
-                        .foregroundStyle(NotchPalette.textPrimary)
-
-                    if let status {
+        HStack(spacing: NotchSpace.xs) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(NotchType.bodyMedium)
+                    .foregroundStyle(NotchPalette.textPrimary)
+                if let status {
+                    HStack(spacing: 6) {
                         NotchStatusBadge(
-                            label: status.displayLabel,
+                            label: status == .missingPermission ? "缺少权限" : status.displayLabel,
                             color: statusColor(status),
                             textColor: status == .listening ? NotchPalette.textSecondary : statusColor(status)
                         )
+                        .help(status.displayLabel)
                         if status == .missingPermission, let onRequestPermission {
-                            Button("打开设置") { onRequestPermission() }
-                                .buttonStyle(.plain)
+                            Button("打开设置", action: onRequestPermission)
+                                .buttonStyle(.link)
                                 .font(NotchType.captionSemibold)
-                                .foregroundStyle(NotchPalette.accent)
+                                .fixedSize()
                         }
                     }
                 }
-
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-
-            Spacer(minLength: NotchSpace.xs)
-
+            .frame(maxWidth: .infinity, alignment: .leading)
             if isRecordingCombo {
-                HStack(spacing: 6) {
-                    Text("按下组合键...")
-                        .font(NotchType.callout)
-                        .foregroundStyle(NotchPalette.warning)
-                        .padding(.horizontal, 10)
-                        .frame(height: NotchTheme.controlHeight)
-                        .background(
-                            NotchPalette.warning.opacity(0.14),
-                            in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                                .strokeBorder(NotchPalette.warning.opacity(0.32), lineWidth: 0.75)
-                        )
-
-                    if binding != nil {
-                        Button("清除") {
-                            stopCapturing()
-                            onUpdate(nil)
-                        }
-                        .buttonStyle(NotchButtonStyle(role: .secondary))
-                    }
-
-                    Button("取消") {
-                        stopCapturing()
-                    }
-                    .buttonStyle(NotchButtonStyle(role: .secondary))
-                }
+                captureControls
             } else {
-                HStack(spacing: 6) {
-                    if allowFnModes {
-                        fnSegmentedControl
-                    }
-
-                    if !allowFnModes || !isFnBinding {
-                        let keyShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                        Text(binding?.displayLabel ?? "未设置")
-                            .font(NotchType.calloutMono)
-                            .monospacedDigit()
-                            .foregroundStyle(binding == nil ? NotchPalette.textTertiary : NotchPalette.textPrimary)
-                            .padding(.horizontal, 10)
-                            .frame(height: NotchTheme.controlHeight)
-                            .background(NotchPalette.inset, in: keyShape)
-                            .overlay(keyShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
-                    }
-
-                    Button(binding == nil ? "录制" : "重新录制") {
-                        startCapturing()
-                    }
-                    .buttonStyle(NotchButtonStyle(role: .secondary))
-                }
+                bindingControls
             }
         }
+        .padding(.vertical, NotchSpace.xs)
         .frame(minHeight: 44)
+        .modifier(HotkeyCardWrapper(embedded: embedded))
+        .accessibilityElement(children: .contain)
+        .onDisappear { stopCapturing() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            stopCapturing()
+        }
     }
 
-    /// Fn 单击 / 双击统一分段控件：取消突兀实心蓝胶囊，与其他分段控件一致采用 surface1 槽 + surface2/accent 选中态。
-    private var fnSegmentedControl: some View {
-        let outerShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-        let innerShape = RoundedRectangle(cornerRadius: NotchRadius.s - 2, style: .continuous)
-        let options: [(String, HotkeyBinding)] = [
-            ("Fn 单击", .fnSingle),
-            ("Fn 双击", .fnDouble),
-        ]
-        return HStack(spacing: 2) {
-            ForEach(options, id: \.0) { label, target in
-                let selected = binding == target
-                Button {
+    private var captureControls: some View {
+        HStack(spacing: NotchSpace.xs) {
+            Text(needsModifier ? "请同时按住修饰键" : "请按下组合键")
+                .font(NotchType.callout)
+                .foregroundStyle(needsModifier ? NotchPalette.warning : NotchPalette.accent)
+                .frame(width: 120)
+                .modifier(SettingsInsetControl(focused: true))
+                .accessibilityHint("按住 Command、Option、Control 或 Shift，再按另一个键。按 Esc 取消。")
+            if binding != nil {
+                Button("清除") {
                     stopCapturing()
-                    withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
-                        onUpdate(target)
-                    }
-                } label: {
-                    Text(label)
-                        .font(selected ? NotchType.calloutSemibold : NotchType.callout)
-                        .foregroundStyle(selected ? NotchPalette.accent : NotchPalette.textSecondary)
-                        .padding(.horizontal, 10)
-                        .frame(maxHeight: .infinity)
-                        .background(
-                            selected ? NotchPalette.selectedTint : Color.clear,
-                            in: innerShape
-                        )
-                        .overlay {
-                            if selected {
-                                innerShape.strokeBorder(NotchPalette.accent.opacity(0.32), lineWidth: 0.75)
-                            }
-                        }
-                        .contentShape(innerShape)
+                    onUpdate(nil)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NotchButtonStyle(role: .danger, compact: true))
+                .accessibilityLabel("清除\(title)")
             }
+            Button("取消", action: stopCapturing)
+                .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
         }
-        .padding(2)
-        .frame(height: NotchTheme.controlHeight)
-        .background(NotchPalette.inset, in: outerShape)
-        .overlay(outerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
+        .fixedSize()
+    }
+
+    private var bindingControls: some View {
+        HStack(spacing: NotchSpace.xs) {
+            if allowFnModes {
+                NotchSegmentedControl(
+                    options: [
+                        NotchSegmentedOption<HotkeyBinding?>(value: .fnSingle, title: "Fn 单击"),
+                        NotchSegmentedOption<HotkeyBinding?>(value: .fnDouble, title: "Fn 双击")
+                    ],
+                    selection: Binding(get: { binding }, set: { value in
+                        session.end()
+                        onUpdate(value)
+                    }),
+                    equalWidth: true
+                )
+                .frame(width: 132)
+            }
+            if !allowFnModes || (binding != .fnSingle && binding != .fnDouble) {
+                let label = binding?.displayLabel ?? "未设置"
+                Text(label)
+                    .font(binding == nil ? NotchType.callout : NotchType.bodySemibold)
+                    .foregroundStyle(binding == nil ? NotchPalette.textSecondary : NotchPalette.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.86)
+                    .padding(.horizontal, NotchSpace.xs)
+                    .frame(width: allowFnModes ? 86 : 132)
+                    .modifier(SettingsInsetControl())
+                    .help(label)
+            }
+            Button(binding == nil ? "录制" : "重新录制", action: startCapturing)
+                .buttonStyle(NotchButtonStyle(role: .secondary))
+                .fixedSize()
+                .accessibilityLabel("录制\(title)")
+                .accessibilityValue(binding?.displayLabel ?? "未设置")
+                .help("按下组合键完成录制，Esc 取消")
+        }
     }
 
     private func statusColor(_ status: HotkeyListenerStatus) -> Color {
@@ -189,42 +187,37 @@ public struct HotkeyRecorderControl: View {
     }
 
     private func startCapturing() {
-        stopCapturing()
-        isRecordingCombo = true
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 {
-                stopCapturing()
-                return nil
-            }
+        needsModifier = false
+        session.begin(id: id) { event in
+            if event.keyCode == 53 { stopCapturing(); return }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            guard !flags.isEmpty else { return nil }
-            let label = Self.formatCombo(flags: flags, key: event.charactersIgnoringModifiers?.uppercased() ?? "")
-            let captured = HotkeyBinding.combo(
-                keyCode: event.keyCode,
-                modifiers: UInt64(flags.rawValue),
-                displayLabel: label
-            )
+            guard !flags.isEmpty else { needsModifier = true; return }
+            let label = Self.formatCombo(flags: flags, event: event)
             stopCapturing()
-            onUpdate(captured)
-            return nil
+            onUpdate(.combo(keyCode: event.keyCode, modifiers: UInt64(flags.rawValue), displayLabel: label))
         }
     }
 
     private func stopCapturing() {
-        isRecordingCombo = false
-        if let monitor = keyMonitor {
-            NSEvent.removeMonitor(monitor)
-            keyMonitor = nil
-        }
+        if isRecordingCombo { session.end() }
     }
 
-    private static func formatCombo(flags: NSEvent.ModifierFlags, key: String) -> String {
+    private static func formatCombo(flags: NSEvent.ModifierFlags, event: NSEvent) -> String {
         var prefix = ""
         if flags.contains(.control) { prefix += "⌃" }
         if flags.contains(.option) { prefix += "⌥" }
         if flags.contains(.shift) { prefix += "⇧" }
         if flags.contains(.command) { prefix += "⌘" }
-        return prefix + (key.isEmpty ? "Key" : key)
+        let symbols: [UInt16: String] = [
+            36: "↩", 48: "⇥", 49: "空格", 51: "⌫", 76: "⌤", 115: "↖", 116: "⇞", 117: "⌦",
+            119: "↘", 121: "⇟", 123: "←", 124: "→", 125: "↓", 126: "↑"
+        ]
+        if let symbol = symbols[event.keyCode] { return prefix + symbol }
+        let key = event.charactersIgnoringModifiers?.uppercased() ?? ""
+        if let code = key.unicodeScalars.first?.value, (0xF704...0xF726).contains(code) {
+            return prefix + "F\(code - 0xF703)"
+        }
+        return prefix + (key.isEmpty ? "键 \(event.keyCode)" : key)
     }
 }
 

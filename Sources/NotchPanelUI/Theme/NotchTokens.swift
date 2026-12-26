@@ -18,31 +18,33 @@ public enum NotchPalette {
     public static let surface3 = Color(red: 0.137, green: 0.145, blue: 0.161)
 
     // MARK: - 交互状态叠层与边框
-    public static let hoverOverlay = Color.white.opacity(0.04)
-    public static let pressedOverlay = Color.white.opacity(0.07)
+    public static let hoverOverlay = Color.white.opacity(0.075)
+    public static let pressedOverlay = Color.white.opacity(0.12)
     public static let selectedTint = accent.opacity(0.14)
     public static let selectedTintHover = accent.opacity(0.20)
     public static let selectedTintPressed = accent.opacity(0.26)
 
-    public static let borderHairline = Color.white.opacity(0.07)
-    public static let borderStrong = Color.white.opacity(0.12)
+    public static let borderHairline = Color.white.opacity(0.105)
+    public static let borderStrong = Color.white.opacity(0.20)
     public static let borderContrast = Color.white.opacity(0.22)
-    public static let separator = Color.white.opacity(0.05)
-    public static let focusRing = accent.opacity(0.60)
+    public static let separator = Color.white.opacity(0.09)
+    public static let focusRing = accent
 
     // MARK: - 文字对比层级
     /// 主文字 #EDEEF0
     public static let textPrimary = Color(red: 0.929, green: 0.933, blue: 0.941)
-    /// 次要文字 #A0A3A9
-    public static let textSecondary = Color(red: 0.627, green: 0.639, blue: 0.663)
-    /// 弱化元信息 #858992（对比度约 5.4:1，兼顾层级与可读性）
-    public static let textTertiary = Color(red: 0.522, green: 0.537, blue: 0.573)
-    /// 禁用态与已完成划掉文字 #737882（保持弱化层级且清晰可读）
-    public static let textDisabled = Color(red: 0.451, green: 0.471, blue: 0.510)
+    /// 次要文字 #BDC3CE
+    public static let textSecondary = Color(red: 0.741, green: 0.765, blue: 0.808)
+    /// 弱化元信息 #A1A7B2
+    public static let textTertiary = Color(red: 0.631, green: 0.655, blue: 0.698)
+    /// 禁用态与已完成划掉文字 #949AA4（保持弱化层级且清晰可读）
+    public static let textDisabled = Color(red: 0.580, green: 0.604, blue: 0.643)
 
     // MARK: - 单一信号色与语义色
-    /// Signal Blue #4DA3FF：选中、焦点、开关、主按钮
-    public static let accent = Color(red: 0.302, green: 0.639, blue: 1.0)
+    /// Signal Blue #61B3FF：选中、焦点、开关、主按钮
+    public static let accent = Color(red: 0.38, green: 0.70, blue: 1.0)
+    public static let actionText = Color(red: 0.625, green: 0.827, blue: 1)
+    public static let destructiveText = Color(red: 1, green: 0.71, blue: 0.74)
     /// 录音红 #FF453A：仅用于录音状态与录音主按钮
     public static let recording = Color(red: 1.0, green: 0.271, blue: 0.227)
     /// 录音刘海指示琥珀 #FFC43D
@@ -51,8 +53,8 @@ public enum NotchPalette {
     public static let success = Color(red: 0.204, green: 0.780, blue: 0.482)
     /// 警告黄 #F5B53D：等待、额度一般、临近截止
     public static let warning = Color(red: 0.961, green: 0.710, blue: 0.239)
-    /// 危险红 #F0606A：删除、错误、逾期、额度不足
-    public static let danger = Color(red: 0.941, green: 0.376, blue: 0.416)
+    /// 危险红 #FF828C：删除、错误、逾期、额度不足
+    public static let danger = Color(red: 1, green: 0.51, blue: 0.55)
     /// Claude 标识紫 #B88FF5
     public static let claudeLavender = Color(red: 0.722, green: 0.561, blue: 0.961)
     /// 完成脉冲冰蓝 #BDF0FF
@@ -76,37 +78,43 @@ public enum NotchPalette {
     }
 }
 
-/// 严格 6 级排版体系，杜绝零散字号。数字场景统一附加 `.monospacedDigit()`。
+/// 紧凑工作台按阅读任务分级。调小图形或字号时保留控件的命中区域。
 public enum NotchType {
-    /// 22pt Semibold Mono：录音计时等核心读数
-    public static let display = Font.system(size: 22, weight: .semibold, design: .monospaced)
-    /// 15pt Semibold：详情主标题、笔记标题、设置页主标题
-    public static let title = Font.system(size: 15, weight: .semibold)
-    /// 13pt Semibold：模块标题、分类标题、弹窗标题
+    /// 独立统计数字与页面层级
+    public static let display = Font.system(size: 18, weight: .semibold, design: .monospaced)
+    public static let title = Font.system(size: 14, weight: .semibold)
     public static let headline = Font.system(size: 13, weight: .semibold)
-    /// 12.5pt Regular / Medium / Semibold：正文与列表主文案
-    public static let body = Font.system(size: 12.5, weight: .regular)
-    public static let bodyMedium = Font.system(size: 12.5, weight: .medium)
-    public static let bodySemibold = Font.system(size: 12.5, weight: .semibold)
-    /// 11.5pt Regular / Medium / Semibold / Mono：按钮、Tab、输入框、表单项
-    public static let calloutRegular = Font.system(size: 11.5, weight: .regular)
-    public static let callout = Font.system(size: 11.5, weight: .medium)
-    public static let calloutSemibold = Font.system(size: 11.5, weight: .semibold)
-    public static let calloutMono = Font.system(size: 11.5, weight: .semibold, design: .monospaced)
-    /// 10.5pt Regular / Medium / Semibold / Mono：时间、分组小标、计数等元信息
-    public static let caption = Font.system(size: 10.5, weight: .regular)
-    public static let captionMedium = Font.system(size: 10.5, weight: .medium)
-    public static let captionSemibold = Font.system(size: 10.5, weight: .semibold)
-    public static let captionMono = Font.system(size: 10.5, weight: .medium, design: .monospaced)
+
+    /// 转写、长文预览和原生编辑器共用同一套正文度量。
+    static let readingSize: CGFloat = 12.5
+    static var readingFont: NSFont { .systemFont(ofSize: readingSize) }
+    static let reading = Font.system(size: readingSize)
+    static let readingSpacing: CGFloat = 4
+
+    /// 单行列表、输入与控件共用 12pt，切入编辑时不改变字面大小。
+    public static let body = Font.system(size: 12)
+    public static let bodyMedium = Font.system(size: 12, weight: .medium)
+    public static let bodySemibold = Font.system(size: 12, weight: .semibold)
+    public static let calloutRegular = body
+    public static let callout = bodyMedium
+    public static let calloutSemibold = bodySemibold
+    public static let calloutMono = Font.system(size: 12, weight: .semibold, design: .monospaced)
+
+    /// 时间、日期、计数等辅助信息
+    public static let caption = Font.system(size: 11)
+    public static let captionMedium = Font.system(size: 11, weight: .medium)
+    public static let captionSemibold = Font.system(size: 11, weight: .semibold)
+    public static let captionMono = Font.system(size: 11, weight: .medium, design: .monospaced)
 }
 
 /// 严格 4 级圆角 + 外框同心圆角
 public enum NotchRadius {
     public static let xs: CGFloat = 5
     public static let s: CGFloat = 8
-    public static let m: CGFloat = 12
-    public static let l: CGFloat = 16
-    public static let panel: CGFloat = 20
+    public static let pill: CGFloat = 14
+    public static let m: CGFloat = 14
+    public static let l: CGFloat = 18
+    public static let panel: CGFloat = 22
 }
 
 /// 4pt 空间网格
@@ -127,22 +135,21 @@ public enum NotchMotion {
         .timingCurve(0.16, 1, 0.3, 1, duration: duration)
     }
 
-    public static var islandMorphCurve: CAMediaTimingFunction { .init(controlPoints: 0.22, 1, 0.36, 1) }
+    public static var islandMorphCurve: CAMediaTimingFunction { .init(controlPoints: 0.21, 0.60, 0.24, 1) }
     public static var expoOutCurve: CAMediaTimingFunction { .init(controlPoints: 0.16, 1, 0.3, 1) }
-    public static var softCollapseCurve: CAMediaTimingFunction { .init(controlPoints: 0.4, 0, 0.2, 1) }
+    public static var softCollapseCurve: CAMediaTimingFunction { .init(controlPoints: 0.36, 0, 0.27, 1) }
 
-    public static let shellExpandDuration: Double = 0.30
-    public static let shellCollapseDuration: Double = 0.22
-    public static let contentInDelay: Double = 0.08
+    public static let shellExpandDuration: Double = 0.27
+    public static let shellCollapseDuration: Double = 0.21
+    public static let contentInDelay: Double = 0.05
     public static let contentInDuration: Double = 0.16
-    public static let contentOutDuration: Double = 0.09
-    public static let collapseDelay: Double = 0.05
-    public static let popoverExpandDuration: Double = 0.24
-    public static let popoverCollapseDuration: Double = 0.18
-    public static let popoverContentInDelay: Double = 0.06
+    public static let contentOutDuration: Double = 0.11
+    public static let popoverExpandDuration: Double = 0.20
+    public static let popoverCollapseDuration: Double = 0.16
+    public static let popoverContentInDelay: Double = 0.04
 
-    public static let iconPressScale: CGFloat = 0.90
-    public static let tabPressScale: CGFloat = 0.95
+    public static let iconPressScale: CGFloat = 0.94
+    public static let tabPressScale: CGFloat = 0.98
     public static let buttonPressScale: CGFloat = 0.96
     public static let cardPressScale: CGFloat = 0.99
 
@@ -172,7 +179,9 @@ public struct NotchFloatingSurfaceModifier: ViewModifier {
                     if useMaterial && !reduceTransparency {
                         VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
                     }
-                    NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.95)
+                    LinearGradient(colors: [NotchPalette.raised, NotchPalette.surface3],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .opacity(reduceTransparency || !useMaterial ? 1.0 : 0.97)
                 }
                 .clipShape(shape)
             }
@@ -183,7 +192,7 @@ public struct NotchFloatingSurfaceModifier: ViewModifier {
     }
 }
 
-/// 键盘焦点环修饰器（Signal Blue 60%，2pt，外扩 2pt）
+/// 键盘焦点环修饰器（Signal Blue，2pt，外扩 2pt）
 public struct NotchFocusRingModifier: ViewModifier {
     let isFocused: Bool
     let cornerRadius: CGFloat
@@ -221,15 +230,13 @@ public struct NotchSwitchToggleStyle: ToggleStyle {
 
         Button {
             guard isEnabled else { return }
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                configuration.isOn.toggle()
-            }
+            configuration.isOn.toggle()
         } label: {
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule(style: .continuous)
+            ZStack {
+                Capsule(style: .circular)
                     .fill(trackColor)
                     .overlay {
-                        Capsule(style: .continuous)
+                        Capsule(style: .circular)
                             .strokeBorder(
                                 isOn
                                     ? Color.white.opacity(contrast == .increased ? 0.30 : 0.14)
@@ -242,15 +249,18 @@ public struct NotchSwitchToggleStyle: ToggleStyle {
                     .fill(Color.white)
                     .frame(width: 14, height: 14)
                     .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
-                    .padding(2)
+                    .offset(x: isOn ? 7 : -7)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: isOn)
             }
             .frame(width: 32, height: 18)
-            .contentShape(Capsule())
+            .frame(height: 24)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPressStyle(scale: 1))
         .disabled(!isEnabled)
-        .opacity(isEnabled ? 1.0 : 0.40)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isOn)
+        .notchFocusRing(radius: 10)
+        .accessibilityValue(isOn ? "已打开" : "已关闭")
+        .opacity(isEnabled ? 1.0 : 0.62)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
         .onHover { isHovered = $0 }
     }

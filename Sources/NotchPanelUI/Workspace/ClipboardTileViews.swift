@@ -1,14 +1,63 @@
 import AppKit
+import ImageIO
 import NotchPanelCore
 import SwiftUI
 
-/// 剪贴板紧凑网格卡片：
-/// - 统一 12pt 圆角与无阴影 surface1 描边分层，支持键盘焦点环
-/// - 图片卡移除分辨率噪声，底部压暗梯度保护可读性；悬停呈现预览、置顶与删除
+/// 卡片与大图共用 ImageIO 的按需缩小解码。复制、粘贴始终使用原始文件。
+private struct ClipboardImagePreview: View {
+    let url: URL?
+    let full: Bool
+    @ViewState private var image: CGImage?
+    @ViewState private var loading = true
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                NotchPalette.inset
+                if let image {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .aspectRatio(contentMode: full ? .fit : .fill)
+                } else if loading {
+                    Image(systemName: "photo")
+                        .foregroundStyle(NotchPalette.textTertiary)
+                } else {
+                    Label("图片不可用", systemImage: "exclamationmark.triangle")
+                        .font(NotchType.callout)
+                        .foregroundStyle(NotchPalette.textSecondary)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
+        }
+        .task(id: url) {
+            loading = true
+            image = nil
+            let result = await Self.decode(url, limit: full ? 1600 : 480)
+            guard !Task.isCancelled else { return }
+            image = result
+            loading = false
+        }
+    }
+
+    private nonisolated static func decode(_ url: URL?, limit: Int) async -> CGImage? {
+        guard let url, !Task.isCancelled,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+}
+
 struct ClipboardGridTile: View {
     let item: ClipboardItem
     let imageURL: URL?
     let isKeyboardFocused: Bool
+    let autoPaste: Bool
     let onSelect: () -> Void
     let onPreview: () -> Void
     let onTogglePin: () -> Void
@@ -17,206 +66,130 @@ struct ClipboardGridTile: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isHovering = false
-    @ViewState private var thumbnail: NSImage?
+
+    private var sourceName: String {
+        if let name = item.sourceAppName, !name.isEmpty { return name }
+        return item.kind == .image ? "图片" : "文本"
+    }
+
+    private var pinTitle: String { item.isPinned ? "取消置顶" : "置顶" }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
-        ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
             if item.kind == .image {
-                imageTileBody
+                ClipboardImagePreview(url: imageURL, full: false)
             } else {
-                textTileBody
+                Text(verbatim: Self.readablePreviewText(item.textContent ?? ""))
+                    .font(NotchType.calloutRegular)
+                    .lineSpacing(2.5)
+                    .foregroundStyle(NotchPalette.textPrimary)
+                    .lineLimit(4)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, 11)
+                    .padding(.top, 10)
+                    .padding(.bottom, 5)
             }
-
-            footerOverlay
+            Color.clear.frame(height: 30)
         }
-        .frame(height: 112)
+        .frame(height: 116)
+        .background {
+            shape.fill(NotchPalette.cardFill)
+            shape.fill(NotchPalette.hoverOverlay)
+                .opacity(isHovering ? 1 : 0)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
+        }
         .clipShape(shape)
         .overlay {
-            if isKeyboardFocused {
-                shape.strokeBorder(NotchPalette.accent, lineWidth: 1.5)
-            } else if item.isPinned {
-                shape.strokeBorder(NotchPalette.warning.opacity(isHovering ? 0.46 : 0.26), lineWidth: 0.75)
-            } else {
-                shape.strokeBorder(
-                    NotchPalette.borderColor(for: contrast, strong: isHovering),
-                    lineWidth: contrast == .increased ? 1.0 : 0.75
-                )
-            }
+            shape.strokeBorder(
+                isKeyboardFocused ? NotchPalette.accent :
+                    NotchPalette.borderColor(for: contrast, strong: isHovering || item.isPinned),
+                lineWidth: isKeyboardFocused ? 1.5 : 0.75
+            )
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
+            .allowsHitTesting(false)
         }
-        .notchFocusRing(isKeyboardFocused, cornerRadius: NotchRadius.m)
         .contentShape(shape)
-        .onTapGesture { onSelect() }
-        .onHover { hovering in
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                isHovering = hovering
-            }
+        .onTapGesture(perform: onSelect)
+        .overlay(alignment: .bottom) {
+            footer
+                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: NotchRadius.m, bottomTrailingRadius: NotchRadius.m))
+                .padding(1)
         }
-        .task(id: imageURL) {
-            guard item.kind == .image, let url = imageURL else { return }
-            if FileManager.default.fileExists(atPath: url.path) {
-                thumbnail = NSImage(contentsOf: url)
-            }
+        .onHover { isHovering = $0 }
+        .contextMenu {
+            Button("预览", systemImage: "eye", action: onPreview)
+            Button(pinTitle, systemImage: item.isPinned ? "pin.slash" : "pin", action: onTogglePin)
+            Divider()
+            Button("删除记录", systemImage: "trash", role: .destructive, action: onDelete)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(sourceName)，\(item.isPinned ? "已置顶，" : "")\(String((item.textContent ?? item.previewTitle).prefix(100)))"))
+        .accessibilityValue(Text(NotchFormatters.shortRelativeDate(item.createdAt)))
+        .accessibilityHint(autoPaste ? "粘贴到原应用" : "复制到剪贴板")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(isKeyboardFocused ? .isSelected : [])
+        .accessibilityAction(.default, onSelect)
+        .accessibilityAction(named: "预览", onPreview)
+        .accessibilityAction(named: Text(pinTitle), onTogglePin)
+        .accessibilityAction(named: "删除记录", onDelete)
     }
 
-    private var textTileBody: some View {
-        let raw = item.textContent?.trimmingCharacters(in: .whitespacesAndNewlines) ?? item.previewTitle
-        return ZStack {
-            NotchPalette.surface1
-            if isHovering {
-                NotchPalette.hoverOverlay
-            }
-            Text(Self.readablePreviewText(raw))
-                .font(NotchType.calloutRegular)
-                .lineSpacing(3.5)
-                .foregroundStyle(NotchPalette.textPrimary)
-                .lineLimit(4)
-                .allowsTightening(true)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.horizontal, 10)
-                .padding(.top, 10)
-                .padding(.bottom, 28)
-        }
-    }
-
-    /// 仅在路径分隔符与驼峰边界插入零宽软断点，避免打散短横线/下划线命令参数
-    private static func readablePreviewText(_ text: String) -> String {
-        guard text.count > 22 else { return text }
+    private static func readablePreviewText(_ raw: String) -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "空文本" }
         var out = ""
-        out.reserveCapacity(text.count + 12)
-        var prev: Character?
-        for ch in text {
-            if let p = prev {
-                if p == "/" || p == "." {
-                    out.append("\u{200B}")
-                } else if p.isLowercase && ch.isUppercase {
-                    out.append("\u{200B}")
-                }
+        var previous: Character?
+        // 只为卡片可见部分设置软换行，全文预览与粘贴保持原文。
+        for character in text.prefix(240) {
+            if let p = previous, p == "/" || p == "." || (p.isLowercase && character.isUppercase) {
+                out.append("\u{200B}")
             }
-            out.append(ch)
-            prev = ch
+            out.append(character)
+            previous = character
         }
         return out
     }
 
-    @ViewBuilder
-    private var imageTileBody: some View {
-        GeometryReader { geo in
-            if let thumbnail {
-                Image(nsImage: thumbnail)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-            } else {
-                mockImageArtwork
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
-        }
-    }
-
-    private var mockImageArtwork: some View {
-        let isSecond = (item.imageRelativePath ?? "").contains("2")
-        let tint = isSecond ? NotchPalette.success : NotchPalette.accent
-        return ZStack {
-            NotchPalette.surface1
-            LinearGradient(
-                colors: [tint.opacity(0.16), NotchPalette.canvas],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                .fill(NotchPalette.surface2.opacity(0.75))
-                .overlay(
-                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                        .strokeBorder(NotchPalette.borderStrong, lineWidth: 0.75)
-                )
-                .frame(width: 88, height: 50)
-                .overlay {
-                    Image(systemName: isSecond ? "waveform.path.ecg" : "photo.on.rectangle.angled")
-                        .font(.system(size: 18, weight: .light))
-                        .foregroundStyle(NotchPalette.textSecondary)
-                }
-        }
-    }
-
-    private var footerOverlay: some View {
-        let isImage = item.kind == .image
-        return HStack(spacing: 5) {
+    private var footer: some View {
+        HStack(spacing: 5) {
             if isHovering {
-                tileIconButton("eye", help: "查看完整内容", action: onPreview)
-                tileIconButton(
-                    item.isPinned ? "pin.slash" : "pin",
-                    tint: item.isPinned ? NotchPalette.warning : nil,
-                    help: item.isPinned ? "取消置顶" : "置顶",
-                    action: onTogglePin
-                )
-                Spacer()
-                tileIconButton("trash", tint: NotchPalette.danger, help: "删除", action: onDelete)
+                tileButton("eye", title: "预览（空格）", action: onPreview)
+                tileButton(item.isPinned ? "pin.slash" : "pin", title: pinTitle,
+                           tint: item.isPinned ? NotchPalette.warning : nil, action: onTogglePin)
+                Spacer(minLength: 0)
+                tileButton("trash", title: "删除记录", tint: NotchPalette.danger, action: onDelete)
             } else {
-                if item.isPinned {
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NotchPalette.warning)
-                }
-                if let appName = item.sourceAppName, !appName.isEmpty {
-                    Text(appName)
-                        .font(NotchType.caption)
-                        .foregroundStyle(isImage ? NotchPalette.textPrimary.opacity(0.92) : NotchPalette.textTertiary)
-                        .lineLimit(1)
-                } else if isImage {
-                    Text("图片")
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textPrimary.opacity(0.90))
-                }
-                Spacer()
+                NotchMedallion(
+                    symbol: item.isPinned ? "pin.fill" : (item.kind == .image ? "photo" : "text.alignleft"),
+                    tint: item.isPinned ? NotchPalette.warning : NotchPalette.textSecondary,
+                    size: 20
+                )
+                Text(sourceName)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.textSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
                 Text(NotchFormatters.timeOnly(item.createdAt))
                     .font(NotchType.caption)
                     .monospacedDigit()
-                    .foregroundStyle(isImage ? NotchPalette.textPrimary.opacity(0.88) : NotchPalette.textTertiary)
+                    .foregroundStyle(NotchPalette.textTertiary)
+                    .fixedSize()
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, isImage ? 18 : 4)
-        .padding(.bottom, isImage ? 8 : 7)
-        .background {
-            if isImage {
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(0.0),
-                        Color.black.opacity(isHovering ? 0.62 : 0.42),
-                        Color.black.opacity(isHovering ? 0.88 : 0.72),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            } else if isHovering {
-                LinearGradient(
-                    colors: [NotchPalette.surface2.opacity(0.0), NotchPalette.surface2.opacity(0.96)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
+        .padding(.horizontal, isHovering ? 5 : 8)
+        .frame(height: 29)
+        .background(NotchPalette.surface1.opacity(isHovering ? 1 : 0.85))
+        .overlay(alignment: .top) {
+            Rectangle().fill(NotchPalette.separatorColor(for: contrast)).frame(height: 0.5)
         }
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
+        .notchPageChange(id: isHovering)
     }
 
-    private func tileIconButton(_ symbol: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(tint ?? NotchPalette.textPrimary)
-                .frame(width: 22, height: 22)
-                .background(NotchPalette.surface3.opacity(0.86), in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                        .strokeBorder(NotchPalette.borderStrong, lineWidth: 0.6)
-                )
-        }
-        .buttonStyle(.plain)
-        .help(help)
+    private func tileButton(_ symbol: String, title: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+        NotchIconButton(systemName: symbol, tint: tint, size: 24, helpText: title, action: action)
+            .accessibilityLabel(Text(title))
     }
 }
 
@@ -229,48 +202,61 @@ struct ClipboardFullPreviewSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: NotchSpace.sm) {
-            HStack {
-                Text(item.kind == .image ? "图片完整预览" : "剪贴板全文")
+            HStack(spacing: NotchSpace.xs) {
+                Label(item.kind == .image ? "图片预览" : "剪贴板全文",
+                      systemImage: item.kind == .image ? "photo" : "doc.text")
                     .font(NotchType.headline)
                     .foregroundStyle(NotchPalette.textPrimary)
-                Spacer()
+                    .fixedSize()
+                if let source = item.sourceAppName {
+                    Text(source).font(NotchType.callout).lineLimit(1)
+                }
+                Spacer(minLength: 0)
                 Text(NotchFormatters.shortRelativeDate(item.createdAt))
                     .font(NotchType.caption)
                     .monospacedDigit()
-                    .foregroundStyle(NotchPalette.textTertiary)
+                    .fixedSize()
             }
+            .foregroundStyle(NotchPalette.textSecondary)
 
-            if item.kind == .image, let url = imageURL, let img = NSImage(contentsOf: url) {
-                Image(nsImage: img)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
-            } else {
-                ScrollView(.vertical, showsIndicators: false) {
-                    Text(item.textContent ?? item.previewTitle)
-                        .font(NotchType.body)
-                        .lineSpacing(4)
-                        .foregroundStyle(NotchPalette.textPrimary)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(NotchSpace.sm)
+            Group {
+                if item.kind == .image {
+                    ClipboardImagePreview(url: imageURL, full: true)
+                        .accessibilityLabel(Text(item.previewTitle))
+                } else {
+                    ScrollView(.vertical) {
+                        Text(verbatim: item.textContent ?? item.previewTitle)
+                            .font(NotchType.reading)
+                            .lineSpacing(NotchType.readingSpacing)
+                            .foregroundStyle(NotchPalette.textPrimary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(NotchSpace.sm)
+                    }
+                    .notchScroll()
                 }
-                .obsidianCard(cornerRadius: NotchRadius.m)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(NotchPalette.inset)
+            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.s))
 
             HStack(spacing: NotchSpace.xs) {
                 Button("关闭") { dismiss() }
                     .buttonStyle(NotchButtonStyle(role: .secondary))
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("仅复制") { onCopy() }
-                    .buttonStyle(NotchButtonStyle(role: .secondary))
+                Button("仅复制") {
+                    dismiss()
+                    onCopy()
+                }
+                .buttonStyle(NotchButtonStyle(role: .secondary))
                 Button("快捷粘贴") { onPaste() }
                     .buttonStyle(NotchButtonStyle(role: .primary))
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(NotchSpace.md)
-        .frame(width: 440, height: 344)
+        .frame(width: 532, height: 332)
         .background(NotchPalette.canvas)
         .preferredColorScheme(.dark)
     }

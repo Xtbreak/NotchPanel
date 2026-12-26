@@ -6,6 +6,7 @@ struct SettingsAgentSourceRow: View {
     @Bindable var store: AppStore
     let source: AgentSource
     @Binding var isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     private static let claudeStatuslineCommand =
         #"/bin/sh -c 'payload="$(cat)"; printf "%s" "$payload" | curl -sS -m 1 -X POST -H "Content-Type: application/json" --data-binary @- http://127.0.0.1:43821/usage/claude >/dev/null 2>&1 &'"#
@@ -22,41 +23,55 @@ struct SettingsAgentSourceRow: View {
             )
         // 明确区分开关状态与底层连接状态，避免开关已开启却仍显示“未启用”的矛盾
         let effectiveState: AgentConnectionState = {
-            if !isOn { return .disabled }
+            if !isEnabled || !isOn { return .disabled }
             if rawStatus.state == .disabled { return .waitingQuota }
             return rawStatus.state
         }()
         let color = NotchTheme.connectionColor(for: effectiveState)
         let isRefreshing = store.refreshingQuotaSources.contains(source)
         let displaySummary: String = {
+            if !isEnabled { return "监控已关闭" }
             if !isOn { return "已关闭" }
             if rawStatus.state == .disabled {
                 return store.settings.agentMonitor.pace(for: source).every == .manual ? "已开启 · 手动刷新" : "待刷新"
             }
-            if rawStatus.state == .connected, let used = rawStatus.latestQuotaPercent {
+            if rawStatus.state == .connected, let used = rawStatus.latestQuotaPercent, used.isFinite {
                 let remaining = Int(max(0, min(100, 100 - used)).rounded())
-                return "已连接 · 剩 \(remaining)%"
+                return "已连接 · 剩余 \(remaining)%"
             }
             return rawStatus.summary
         }()
-        let status = rawStatus
-
         HStack(spacing: NotchSpace.xs) {
-            Text(source.displayName)
-                .font(NotchType.bodyMedium)
-                .foregroundStyle(NotchPalette.textPrimary)
-
-            NotchStatusBadge(label: displaySummary, color: color)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(source.displayName)
+                    .font(NotchType.bodyMedium)
+                    .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Circle()
+                        .fill(color)
+                        .frame(width: 6, height: 6)
+                        .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
+                        .accessibilityHidden(true)
+                    Text(displaySummary)
+                        .font(NotchType.captionMedium)
+                        .monospacedDigit()
+                        .foregroundStyle(NotchPalette.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
 
             Spacer(minLength: 6)
 
-            if let command = forwardCommandToOffer(status: status) {
+            if isEnabled, let command = forwardCommandToOffer(status: rawStatus) {
                 Button("复制上报命令") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                    store.showNotice("已复制 \(source.displayName) 状态栏上报命令")
+                    let copied = NSPasteboard.general.setString(command, forType: .string)
+                    store.showNotice(copied ? "已复制 \(source.displayName) 状态栏上报命令" : "复制失败，请重试")
                 }
                 .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
+                .fixedSize()
+                .accessibilityLabel("复制 \(source.displayName) 上报命令")
                 .help("复制到 \(source.displayName) 的状态栏钩子以被动上报最新额度")
             }
 
@@ -80,8 +95,10 @@ struct SettingsAgentSourceRow: View {
                             }
                         }
                     ),
-                    width: 88
+                    width: 104
                 )
+                .accessibilityLabel("\(source.displayName) 刷新间隔")
+                .accessibilityValue(currentPace.every.displayName)
                 .help(paceTooltip)
 
                 NotchIconButton(
@@ -92,11 +109,12 @@ struct SettingsAgentSourceRow: View {
                 ) {
                     Task { await store.refreshQuota(for: source) }
                 }
+                .accessibilityLabel("刷新 \(source.displayName) 额度")
             }
 
-            Toggle("", isOn: $isOn)
-                .notchSwitchStyle()
+            SettingsSwitch(title: "监控 \(source.displayName)", isOn: $isOn)
         }
+        .padding(.vertical, NotchSpace.xs)
         .frame(minHeight: 44)
     }
 
@@ -139,7 +157,6 @@ struct SettingsQuotaTierLegendRow: View {
             tierChip(label: "50–74%", color: NotchPalette.quotaSufficient)
             tierChip(label: "20–49%", color: NotchPalette.quotaModerate)
             tierChip(label: "<20%", color: NotchPalette.quotaLow)
-            Spacer()
         }
     }
 
@@ -151,7 +168,7 @@ struct SettingsQuotaTierLegendRow: View {
             Text(label)
                 .font(NotchType.caption)
                 .monospacedDigit()
-                .foregroundStyle(NotchPalette.textTertiary)
+                .foregroundStyle(NotchPalette.textSecondary)
         }
     }
 }
@@ -160,6 +177,7 @@ struct SettingsRingVisualLegend: View {
     @Bindable var store: AppStore
     let slots: [AgentQuotaBarSlot]
 
+    @ViewState private var isPreviewHovered = false
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
@@ -180,36 +198,33 @@ struct SettingsRingVisualLegend: View {
                         .fill(NotchPalette.recordingAmber.opacity(0.80))
                         .frame(width: 3.6, height: 3.6)
                 }
-                .frame(width: 24, height: 24)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                        .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
+                .frame(width: NotchTheme.controlHeight, height: NotchTheme.controlHeight)
+                .background(Color.black, in: Circle())
+                .overlay {
+                    Circle().strokeBorder(
+                        isPreviewHovered ? NotchPalette.accent : NotchPalette.borderColor(for: contrast, strong: true),
+                        lineWidth: contrast == .increased ? 1.5 : 1
+                    )
+                }
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .notchFocusRing(radius: NotchRadius.pill)
+            .onHover { isPreviewHovered = $0 }
+            .accessibilityLabel("预览额度环闪烁")
             .help("点击预览 2 秒闪烁")
 
-            if slots.count > 1 {
-                ForEach(slots) { slot in
-                    let label = "\(slot.position.shortLabel)：\(slot.source.displayName)"
-                    let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchPalette.textTertiary
-                    Button {
-                        store.triggerTestBarBlink(for: slot.source)
-                    } label: {
-                        NotchStatusBadge(label: label, color: dotColor, textColor: NotchPalette.textSecondary)
-                            .padding(.horizontal, NotchSpace.xs)
-                            .frame(height: 24)
-                            .background(NotchPalette.hoverOverlay, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                                    .strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.6)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("点击预览\(label) 2 秒闪烁")
+            ForEach(slots) { slot in
+                let label = slots.count == 1 ? slot.source.displayName : "\(slot.position.shortLabel) · \(slot.source.displayName)"
+                let dotColor = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchPalette.textTertiary
+                Button {
+                    store.triggerTestBarBlink(for: slot.source)
+                } label: {
+                    NotchStatusBadge(label: label, color: dotColor, textColor: NotchPalette.textPrimary)
                 }
+                .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
+                .accessibilityLabel("预览\(label)闪烁")
+                .help("点击预览\(label) 2 秒闪烁")
             }
         }
     }
@@ -260,8 +275,12 @@ struct SettingsDualRingAssignmentRow: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: NotchTheme.settingsCompactDropdownWidth
+                width: 136
             )
+            .accessibilityLabel("外环来源")
+            .accessibilityValue(resolvedOuter.displayName)
+
+            Spacer(minLength: 0)
 
             NotchIconButton(
                 systemName: "arrow.left.arrow.right",
@@ -274,7 +293,7 @@ struct SettingsDualRingAssignmentRow: View {
                 store.saveSettings(next)
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Text("内环")
                 .font(NotchType.callout)
@@ -295,8 +314,10 @@ struct SettingsDualRingAssignmentRow: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: NotchTheme.settingsCompactDropdownWidth
+                width: 136
             )
+            .accessibilityLabel("内环来源")
+            .accessibilityValue(resolvedInner.displayName)
         }
         .frame(minHeight: 44)
     }
@@ -331,7 +352,7 @@ struct SettingsSingleRingPickerRow: View {
             return .autoLatest
         }()
 
-        SettingsFormRow(title: "显示来源") {
+        SettingsFormRow("显示来源") {
             NotchDropdownPicker(
                 options: singleOptions,
                 selection: Binding(
@@ -342,8 +363,10 @@ struct SettingsSingleRingPickerRow: View {
                         store.saveSettings(next)
                     }
                 ),
-                width: NotchTheme.settingsDropdownWidth
+                width: 196
             )
+            .accessibilityLabel("显示来源")
+            .accessibilityValue(currentSelection.displayName)
         }
     }
 }

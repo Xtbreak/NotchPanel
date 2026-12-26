@@ -21,6 +21,14 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
     private var hasPendingExternalSync = false
     private var hasPendingModeChange = false
     private var noteUndoManagers: [UUID: UndoManager] = [:]
+    private var undoAccessOrder: [UUID] = []
+    private var editorHasFocus = false
+
+    func setEditorFocus(_ focused: Bool) {
+        guard focused != editorHasFocus else { return }
+        editorHasFocus = focused
+        restyle(force: false)
+    }
 
     init(_ parent: LiveMarkdownEditorView) {
         self.parent = parent
@@ -42,28 +50,40 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
         restyle(force: true)
     }
 
+    func finishCompositionIfNeeded() {
+        guard let textView, textView.hasMarkedText() else { return }
+        // 组合文字属于旧绑定。隔离解标的同步通知，提交后才安装新绑定。
+        isApplyingProgrammaticChange = true
+        textView.unmarkText()
+        let original = parent
+        let previousValue = original.text
+        let committed = textView.string
+        isApplyingProgrammaticChange = false
+        if previousValue != committed {
+            // SwiftUI 正在刷新视图，下一次主线程调度只回写未被其他编辑覆盖的旧笔记。
+            Task { @MainActor in
+                guard original.text == previousValue else { return }
+                original.text = committed
+            }
+        }
+    }
+
     func syncFromSwiftUI(_ nextParent: LiveMarkdownEditorView) {
         guard let textView else { return }
-        let previousNoteID = lastNoteID
-        parent = nextParent
-
-        let switchedNote = previousNoteID != nextParent.noteID
+        let switchedNote = lastNoteID != nextParent.noteID
         let switchedMode = lastSourceMode != nextParent.isSourceMode
 
-        // 组合输入期间：若仅是模式切换或同笔记外部同步，延迟到组合结束；若用户明确切换了另一篇笔记，先提交未落地的组合文本再切换
         if textView.hasMarkedText() {
             if switchedNote {
-                textView.unmarkText()
-                if let oldID = previousNoteID {
-                    // 旧笔记组合已结束，随后切换至新笔记（不把旧文本串写进新笔记）
-                    _ = oldID
-                }
+                finishCompositionIfNeeded()
             } else {
+                parent = nextParent
                 if switchedMode { hasPendingModeChange = true }
-                if textView.string != nextParent.text { hasPendingExternalSync = true }
+                if cachedText != nextParent.text { hasPendingExternalSync = true }
                 return
             }
         }
+        parent = nextParent
 
         let textChangedExternally = textView.string != nextParent.text
 
@@ -104,10 +124,10 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
             cachedDocument = LiveMarkdownParser.parse(currentText)
         }
 
-        let selection = MarkdownSelectionResolver.clampedSelection(
-            textView.selectedRange(),
-            maxLength: (currentText as NSString).length
-        )
+        // 未聚焦的阅读状态不显露最后一行的围栏或链接分隔符。
+        let selection = editorHasFocus
+            ? MarkdownSelectionResolver.clampedSelection(textView.selectedRange(), maxLength: (currentText as NSString).length)
+            : NSRange(location: NSNotFound, length: 0)
         let signature = MarkdownSelectionResolver.revealSignature(
             for: cachedDocument,
             selection: selection,
@@ -149,14 +169,18 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
 
     public func undoManager(for view: NSTextView) -> UndoManager? {
         guard let noteID = lastNoteID else { return nil }
+        if undoAccessOrder.last != noteID {
+            undoAccessOrder.removeAll { $0 == noteID }
+            undoAccessOrder.append(noteID)
+        }
         if let existing = noteUndoManagers[noteID] {
             return existing
         }
         let manager = UndoManager()
         manager.levelsOfUndo = 80
         // 仅保留最近 16 篇笔记的独立撤销栈，严控内存占用
-        if noteUndoManagers.count >= 16, let dropKey = noteUndoManagers.keys.first(where: { $0 != noteID }) {
-            noteUndoManagers.removeValue(forKey: dropKey)
+        if undoAccessOrder.count > 16 {
+            noteUndoManagers.removeValue(forKey: undoAccessOrder.removeFirst())
         }
         noteUndoManagers[noteID] = manager
         return manager

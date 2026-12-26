@@ -146,6 +146,27 @@ struct LiveMarkdownLayoutTests {
         #expect(eofCaret.minX > eofBullet.maxX)
     }
 
+    @Test("紧凑排版中英文、表情和标题切换源码模式时保持输入字号与正文一致")
+    func readingAndTypingMatch() throws {
+        let text = "# 计划 Plans\n## 进度\n### 讨论\n笔记 🗓️ 与 Notes\n1. 项目"
+        let cases: [(String, CGFloat)] = [("计划", 16), ("进度", 14), ("讨论", 13), ("笔记", 12.5), ("项目", 12.5)]
+        for source in [true, false] {
+            for (word, size) in cases {
+                let index = (text as NSString).range(of: word).location
+                let harness = EditorHarness(text: text, width: 320, selection: NSRange(location: index, length: 0), isSourceMode: source)
+                let rendered = try #require(harness.storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont)
+                let typing = try #require(harness.textView.typingAttributes[.font] as? NSFont)
+                #expect(rendered.pointSize == size)
+                #expect(typing.pointSize == rendered.pointSize)
+                #expect(harness.textView.string == text)
+                if word == "笔记" {
+                    let style = try #require(harness.textView.typingAttributes[.paragraphStyle] as? NSParagraphStyle)
+                    #expect(style.lineSpacing == 4)
+                }
+            }
+        }
+    }
+
     @Test("源码模式清除全部隐藏标记且输入属性按当前段落类型正确更新")
     func sourceModeAndTypingAttributesAreAccurate() {
         let md = "# 标题\n- \n```swift\nlet x = 1\n```"

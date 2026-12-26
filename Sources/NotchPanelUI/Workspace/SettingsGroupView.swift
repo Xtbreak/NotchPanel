@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 设置页主标题（Title 15pt Semibold）
 struct SettingsPageHeader: View {
     let title: String
 
@@ -8,11 +7,10 @@ struct SettingsPageHeader: View {
         Text(title)
             .font(NotchType.title)
             .foregroundStyle(NotchPalette.textPrimary)
-            .padding(.bottom, NotchSpace.xxs)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
-/// macOS 系统设置风格分组容器：卡外 Caption 分组标题 + 卡内无阴影 surface1 列表组。
 struct SettingsGroupCard<Content: View>: View {
     let title: String
     let isDisabled: Bool
@@ -25,115 +23,120 @@ struct SettingsGroupCard<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: NotchSpace.xs) {
             Text(title)
-                .font(NotchType.captionMedium)
-                .tracking(0.4)
-                .foregroundStyle(NotchPalette.textTertiary)
-                .padding(.leading, NotchSpace.xxs)
+                .font(NotchType.calloutSemibold)
+                .foregroundStyle(NotchPalette.textSecondary)
+                .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 0) {
                 content()
             }
-            .padding(.horizontal, NotchSpace.sm)
+            .padding(.horizontal, NotchSpace.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .obsidianCard(cornerRadius: NotchRadius.m)
+            .obsidianCard(cornerRadius: NotchRadius.l)
             .disabled(isDisabled)
-            .opacity(isDisabled ? 0.45 : 1.0)
+            .accessibilityElement(children: .contain)
         }
     }
 }
 
-/// 分组内标准分隔线（0.5pt）
 struct SettingsRowDivider: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         Rectangle()
             .fill(NotchPalette.separatorColor(for: contrast))
-            .frame(height: 0.5)
+            .frame(height: contrast == .increased ? 1 : 0.5)
+            .accessibilityHidden(true)
     }
 }
 
-/// 标准设置行（统一 44pt 视觉行高，零位移）
+/// 说明与标题共用一列。悬停、切换开关和键盘聚焦都不会挤压右侧控件。
 struct SettingsFormRow<Trailing: View>: View {
     let title: String
     let subtitle: String?
-    let hint: String?
     @ViewBuilder let trailing: () -> Trailing
+    @Environment(\.isEnabled) private var isEnabled
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var isHovering = false
-
-    init(
-        title: String,
-        subtitle: String? = nil,
-        hint: String? = nil,
-        @ViewBuilder trailing: @escaping () -> Trailing
-    ) {
+    init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
-        self.hint = hint
         self.trailing = trailing
     }
 
     var body: some View {
-        HStack(spacing: NotchSpace.xs) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
-                    Text(title)
-                        .font(NotchType.bodyMedium)
-                        .foregroundStyle(NotchPalette.textPrimary)
-
-                    if hint != nil {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(isHovering ? NotchPalette.textSecondary : NotchPalette.textTertiary)
-                    }
-                }
-                .fixedSize(horizontal: true, vertical: false)
-
+        HStack(spacing: NotchSpace.sm) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(NotchType.bodyMedium)
+                    .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .font(NotchType.calloutRegular)
+                        .foregroundStyle(isEnabled ? NotchPalette.textSecondary : NotchPalette.textTertiary)
+                        .lineSpacing(2)
                 }
             }
-
-            if let hint, isHovering {
-                SettingsHoverHintBubble(text: hint)
-            }
-
-            Spacer(minLength: NotchSpace.xs)
-
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
             trailing()
+                .fixedSize(horizontal: true, vertical: false)
         }
+        .padding(.vertical, NotchSpace.xs)
         .frame(minHeight: 44)
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            guard hint != nil else { return }
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                isHovering = hovering
-            }
-        }
+        .accessibilityElement(children: .contain)
     }
 }
 
-/// 非激活面板可用的原位悬停说明浮泡（零布局挤压）
-struct SettingsHoverHintBubble: View {
-    let text: String
+struct SettingsSwitch: View {
+    let title: String
+    @Binding var isOn: Bool
+    var showsStatus = false
 
     var body: some View {
-        Text(text)
-            .font(NotchType.caption)
-            .foregroundStyle(NotchPalette.textPrimary)
-            .lineLimit(1)
-            .padding(.horizontal, NotchSpace.xs)
-            .padding(.vertical, NotchSpace.xxs)
-            .notchFloatingSurface(cornerRadius: NotchRadius.s, useMaterial: false)
-            .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .leading)))
-            .allowsHitTesting(false)
+        HStack(spacing: NotchSpace.xs) {
+            if showsStatus {
+                Text(isOn ? "已开启" : "已关闭")
+                    .font(NotchType.callout)
+                    .foregroundStyle(NotchPalette.textSecondary)
+                    .accessibilityHidden(true)
+            }
+            Toggle(title, isOn: $isOn)
+                .notchSwitchStyle()
+                .accessibilityLabel(title)
+                .accessibilityValue(isOn ? "已开启" : "已关闭")
+        }
+        .fixedSize()
+    }
+}
+
+/// 快捷键与 API 输入共用内凹表面，聚焦描边向内绘制，避免覆盖相邻按钮。
+struct SettingsInsetControl: ViewModifier {
+    var focused = false
+    var hovered = false
+    var disabled = false
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = Capsule(style: .circular)
+        let border = disabled ? NotchPalette.separatorColor(for: contrast)
+            : (focused ? NotchPalette.focusRing : NotchPalette.borderColor(for: contrast, strong: hovered))
+        content
+            .frame(height: NotchTheme.controlHeight)
+            .background(
+                LinearGradient(
+                    colors: [NotchPalette.inset, NotchPalette.canvas],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: shape
+            )
+            .overlay {
+                shape.strokeBorder(border, lineWidth: focused || contrast == .increased ? 1.5 : 0.75)
+                    .allowsHitTesting(false)
+            }
+            .contentShape(shape)
     }
 }

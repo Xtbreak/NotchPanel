@@ -4,6 +4,17 @@ import AppKit
 final class NonActivatingPanel: NSPanel {
     var allowsKeyWindow: Bool = false
 
+    var acceptsClick: ((CGPoint) -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            if acceptsClick?(event.locationInWindow) == false { return }
+        default: break
+        }
+        super.sendEvent(event)
+    }
+
     override var canBecomeKey: Bool { allowsKeyWindow }
     override var canBecomeMain: Bool { false }
 

@@ -1,167 +1,129 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 录音控制卡片：
-/// - 左信息、中精雕实时音柱、右等大双圆钮（32×32 圆形，暂停与停止严格同形同大）
-/// - 干净墨岩底配合细微呼吸描边，彻底去除模糊色雾；闲置态零后台动画占用
+/// 录音控制台。电平取自采集事件，暂停时停止动画。
 struct RecorderControlDeckView: View {
     @Bindable var store: AppStore
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
-    @ViewState private var breathPhase = false
-    @ViewState private var smoothedLevel: Double = 0
+    @ViewState private var changingPause = false
 
-    private static let buttonSize: CGFloat = 32
+    /// 缩小视觉圆盘，保留原有鼠标命中范围和键盘焦点环。
+    static let buttonSize: CGFloat = 36
+    static let discSize: CGFloat = 30
+    static let cardHeight: CGFloat = 52
 
-    private var activeLevel: Double {
-        guard store.isRecording && !store.isRecordingPaused else { return 0 }
-        let raw = Double(max(store.mixedLevel, max(store.micLevel, store.systemLevel)))
-        return min(1.0, max(0.08, raw * 1.5))
+    private var isIdle: Bool {
+        !store.isRecording && !store.isStartingRecording && !store.isSavingRecording
     }
 
-    private var isActivelyRecording: Bool {
-        store.isRecording && !store.isRecordingPaused
+    private var controlsBusy: Bool {
+        store.isStartingRecording || store.isSavingRecording || changingPause
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
-        HStack(spacing: NotchSpace.xs) {
-            // 1. 左侧：状态与计时/条数双行层级
-            statusInfoColumn
-
-            Spacer(minLength: NotchSpace.xxs)
-
-            // 2. 中部（仅录音中）：干净锐利的实时细竖条音柱，零模糊脏底
-            if store.isRecording {
-                RecordingMeterBars(
-                    level: smoothedLevel,
-                    isPaused: store.isRecordingPaused,
-                    reduceMotion: reduceMotion
-                )
-                .transition(.opacity)
-            }
-
-            // 3. 右侧：严格等大（32×32 圆形）的暂停与录音/停止按钮组
-            HStack(spacing: NotchSpace.xs) {
-                if store.isRecording {
-                    pauseResumeButton
-                        .transition(
-                            reduceMotion
-                                ? .opacity
-                                : .asymmetric(
-                                    insertion: .scale(scale: 0.85).combined(with: .opacity),
-                                    removal: .scale(scale: 0.85).combined(with: .opacity)
-                                )
-                        )
-                }
-
+        let shape = RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous)
+        Group {
+            if isIdle {
                 primaryRecordButton
+                    .contextMenu {
+                        Button("打开设置") { store.selectedTab = .settings }
+                    }
+                    .accessibilityAction(named: "打开设置") { store.selectedTab = .settings }
+            } else {
+                HStack(spacing: NotchSpace.xs) {
+                    statusInfoColumn
+                    Spacer(minLength: NotchSpace.xxs)
+                    if store.isRecording {
+                        RecordingMeterBars(store: store, reduceMotion: reduceMotion)
+                            .accessibilityHidden(true)
+                        pauseResumeButton
+                    }
+                    primaryRecordButton
+                }
+                .padding(.horizontal, NotchSpace.sm)
             }
         }
-        .padding(.horizontal, NotchSpace.sm)
-        .frame(height: 58)
-        .background { deckBackground.clipShape(shape) }
-        .overlay(
-            shape.strokeBorder(
-                deckBorderColor,
-                lineWidth: isActivelyRecording ? 1.0 : (contrast == .increased ? 1.0 : 0.75)
-            )
-        )
-        .animation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion), value: store.isRecording)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: store.isRecordingPaused)
-        .onChange(of: store.mixedLevel) { _, _ in updateSmoothedLevel() }
-        .onChange(of: store.micLevel) { _, _ in updateSmoothedLevel() }
-        .onChange(of: store.systemLevel) { _, _ in updateSmoothedLevel() }
-        .onChange(of: isActivelyRecording) { _, active in
-            syncBreathAnimation(active)
-            if !active { smoothedLevel = 0 }
+        .frame(height: Self.cardHeight)
+        .background {
+            shape.fill(LinearGradient(
+                colors: [NotchPalette.surface3, NotchPalette.surface2],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            ))
+            if store.isRecording {
+                shape.fill(LinearGradient(
+                    colors: [statusDotColor.opacity(0.11), statusDotColor.opacity(0.02)],
+                    startPoint: .leading, endPoint: .trailing
+                ))
+            }
         }
-        .onAppear {
-            syncBreathAnimation(isActivelyRecording)
-            smoothedLevel = activeLevel
+        .overlay {
+            shape.strokeBorder(
+                store.isRecording ? statusDotColor.opacity(contrast == .increased ? 0.75 : 0.35)
+                    : NotchPalette.borderColor(for: contrast),
+                lineWidth: contrast == .increased ? 1 : 0.75
+            )
+            .allowsHitTesting(false)
         }
     }
 
-    // MARK: - 左侧状态区
     private var statusInfoColumn: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                if store.isRecording || store.isSavingRecording {
-                    Circle()
-                        .fill(statusDotColor)
-                        .frame(width: 6, height: 6)
-                        .opacity(isActivelyRecording && breathPhase ? 0.42 : 1.0)
-                }
-
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(statusDotColor)
+                    .frame(width: 5, height: 5)
+                    .accessibilityHidden(true)
                 Text(statusTitle)
-                    .font(NotchType.calloutSemibold)
+                    .font(store.isRecording ? NotchType.captionSemibold : NotchType.bodySemibold)
                     .foregroundStyle(statusTextColor)
                     .lineLimit(1)
-
-                if !store.isRecording && !store.isSavingRecording {
-                    Button {
-                        store.selectedTab = .settings
-                    } label: {
-                        Text(store.recordingSourceMode.displayName)
-                            .font(NotchType.caption)
-                            .foregroundStyle(NotchPalette.textTertiary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(
-                                NotchPalette.hoverOverlay,
-                                in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("在设置中切换录音音源")
-                }
             }
-
             if store.isRecording {
                 Text(NotchFormatters.clockDuration(store.recordingElapsed))
-                    .font(NotchType.calloutMono)
+                    .font(NotchType.headline)
                     .monospacedDigit()
                     .foregroundStyle(NotchPalette.textPrimary)
-            } else {
-                Text("\(store.recordings.count) 条历史录音")
-                    .font(NotchType.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(NotchPalette.textTertiary)
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if !store.isRecording && !store.isSavingRecording {
-                Task { await store.startRecording() }
+                    .lineLimit(1)
             }
         }
     }
 
-    // MARK: - 右侧等大圆形按钮组（32×32）
+    // MARK: - 录音控制
     private var pauseResumeButton: some View {
         Button {
-            Task { await store.toggleRecordingPause() }
+            guard !controlsBusy else { return }
+            changingPause = true
+            Task {
+                defer { changingPause = false }
+                await store.toggleRecordingPause()
+            }
         } label: {
             Image(systemName: store.isRecordingPaused ? "play.fill" : "pause.fill")
-                .font(.system(size: 11.5, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(store.isRecordingPaused ? NotchPalette.warning : NotchPalette.textPrimary)
                 .offset(x: store.isRecordingPaused ? 0.5 : 0)
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: store.isRecordingPaused)
         }
         .buttonStyle(
             RecorderDeckCircleButtonStyle(
-                size: Self.buttonSize,
                 variant: store.isRecordingPaused ? .warning : .neutral,
-                isEnabled: !store.isSavingRecording,
+                isEnabled: !controlsBusy,
                 reduceMotion: reduceMotion
             )
         )
-        .disabled(store.isSavingRecording)
+        .disabled(controlsBusy)
+        .notchFocusRing(radius: Self.buttonSize / 2)
         .help(store.isRecordingPaused ? "继续录音" : "暂停录音")
+        .accessibilityLabel(store.isRecordingPaused ? "继续录音" : "暂停录音")
     }
 
     private var primaryRecordButton: some View {
-        Button {
+        let startTitle = isIdle ? "开始录音" : nil
+        return Button {
+            guard !controlsBusy else { return }
             if store.isRecording {
                 Task { await store.stopRecording() }
             } else {
@@ -169,72 +131,46 @@ struct RecorderControlDeckView: View {
             }
         } label: {
             Group {
-                if store.isRecording {
-                    RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                if store.isStartingRecording || store.isSavingRecording {
+                    NotchSymbol(
+                        name: store.isSavingRecording ? "tray.and.arrow.down.fill" : "hourglass",
+                        color: NotchPalette.textPrimary
+                    )
+                    .font(NotchType.bodySemibold)
+                } else if store.isRecording {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(Color.white)
-                        .frame(width: 10, height: 10)
+                        .frame(width: 8, height: 8)
                 } else {
                     Circle()
                         .fill(Color.white)
-                        .frame(width: 9.5, height: 9.5)
+                        .frame(width: 8, height: 8)
                 }
             }
-            .animation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion), value: store.isRecording)
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: store.isRecording)
         }
         .buttonStyle(
             RecorderDeckCircleButtonStyle(
-                size: Self.buttonSize,
-                variant: .record,
-                isEnabled: !store.isSavingRecording,
-                reduceMotion: reduceMotion
+                variant: store.isStartingRecording || store.isSavingRecording ? .neutral : .record,
+                isEnabled: !controlsBusy,
+                reduceMotion: reduceMotion,
+                title: startTitle
             )
         )
-        .disabled(store.isSavingRecording)
-        .help(store.isRecording ? "停止并保存录音" : "开始录音")
+        .disabled(controlsBusy)
+        .notchFocusRing(radius: isIdle ? NotchTheme.cardCornerRadius : Self.buttonSize / 2)
+        .help(startTitle ?? primaryButtonTitle)
+        .accessibilityLabel(startTitle ?? primaryButtonTitle)
     }
 
-    // MARK: - 背景与边框（干净纯色层次，无模糊雾团）
-    private var deckBackground: some View {
-        ZStack {
-            NotchPalette.surface1
-            if store.isRecording {
-                (store.isRecordingPaused ? NotchPalette.warning : NotchPalette.recording)
-                    .opacity(0.05)
-            }
-        }
-    }
-
-    private var deckBorderColor: Color {
-        if isActivelyRecording {
-            return NotchPalette.recording.opacity(breathPhase ? 0.24 : 0.50)
-        }
-        if store.isRecording && store.isRecordingPaused {
-            return NotchPalette.warning.opacity(0.38)
-        }
-        return NotchPalette.borderColor(for: contrast)
-    }
-
-    private func syncBreathAnimation(_ active: Bool) {
-        if active && !reduceMotion {
-            breathPhase = false
-            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                breathPhase = true
-            }
-        } else {
-            withAnimation(NotchMotion.fast) {
-                breathPhase = false
-            }
-        }
-    }
-
-    private func updateSmoothedLevel() {
-        let target = activeLevel
-        let factor = target > smoothedLevel ? 0.36 : 0.14
-        smoothedLevel += (target - smoothedLevel) * factor
+    // MARK: - 录音状态
+    private var primaryButtonTitle: String {
+        if store.isStartingRecording || store.isSavingRecording { return statusTitle }
+        return "停止并保存录音"
     }
 
     private var statusDotColor: Color {
-        if store.isSavingRecording { return NotchPalette.accent }
+        if store.isStartingRecording || store.isSavingRecording { return NotchPalette.accent }
         if store.isRecording {
             return store.isRecordingPaused ? NotchPalette.warning : NotchPalette.recording
         }
@@ -242,7 +178,7 @@ struct RecorderControlDeckView: View {
     }
 
     private var statusTextColor: Color {
-        if store.isSavingRecording { return NotchPalette.accent }
+        if store.isStartingRecording || store.isSavingRecording { return NotchPalette.accent }
         if store.isRecording {
             return store.isRecordingPaused ? NotchPalette.warning : NotchPalette.textPrimary
         }
@@ -250,7 +186,8 @@ struct RecorderControlDeckView: View {
     }
 
     private var statusTitle: String {
-        if store.isSavingRecording { return "保存中" }
+        if store.isStartingRecording { return "正在启动" }
+        if store.isSavingRecording { return "正在保存" }
         if store.isRecording {
             return store.isRecordingPaused ? "已暂停" : "录音中"
         }
@@ -258,7 +195,6 @@ struct RecorderControlDeckView: View {
     }
 }
 
-/// 录音卡片等大圆形按钮样式（主录音红圆 / 中性暂停圆 / 暂停恢复琥珀圆），统一 32×32 圆形几何。
 private struct RecorderDeckCircleButtonStyle: ButtonStyle {
     enum Variant {
         case record
@@ -266,30 +202,60 @@ private struct RecorderDeckCircleButtonStyle: ButtonStyle {
         case warning
     }
 
-    let size: CGFloat
     let variant: Variant
     let isEnabled: Bool
     let reduceMotion: Bool
+    var title: String? = nil
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var isHovered = false
 
-    func makeBody(configuration: Configuration) -> some View {
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
         let active = isEnabled
         let pressed = configuration.isPressed && active
         let scale: CGFloat = (reduceMotion || !active) ? 1.0 : (pressed ? 0.94 : (isHovered ? 1.03 : 1.0))
 
-        configuration.label
-            .frame(width: size, height: size)
-            .background(fillColor(hovered: isHovered && active, pressed: pressed), in: Circle())
-            .overlay(
-                Circle().strokeBorder(borderColor(hovered: isHovered && active), lineWidth: 0.75)
-            )
-            .contentShape(Circle())
+        let disc = RecorderControlDeckView.discSize
+        let target = RecorderControlDeckView.buttonSize
+        let control = configuration.label
+            .frame(width: disc, height: disc)
+            .background {
+                let hovered = isHovered && active
+                let fill = fillColor(hovered: hovered, pressed: pressed)
+                Circle().fill(NotchPalette.inset.opacity(0.60))
+                Circle()
+                    .fill(fill)
+                    .overlay {
+                        Circle().fill(LinearGradient(
+                            colors: [Color.white.opacity(hovered ? 0.20 : 0.12), .clear, Color.black.opacity(0.10)],
+                            startPoint: .top, endPoint: .bottom
+                        ))
+                    }
+                    .padding(variant == .record ? 3 : 0)
+                Circle().strokeBorder(
+                    borderColor(hovered: hovered), lineWidth: contrast == .increased ? 1.5 : 1
+                )
+            }
             .scaleEffect(scale)
-            .opacity(active ? 1.0 : 0.40)
+            .frame(width: target, height: target)
+            .contentShape(Circle())
+            .opacity(active ? 1.0 : 0.62)
             .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: pressed)
             .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
+        if let title {
+            HStack {
+                Text(title)
+                    .font(NotchType.bodySemibold)
+                    .foregroundStyle(isHovered ? NotchPalette.actionText : NotchPalette.textPrimary)
+                Spacer(minLength: NotchSpace.xs)
+                control
+            }
+            .padding(.horizontal, NotchSpace.sm)
+            .frame(height: RecorderControlDeckView.cardHeight)
+            .contentShape(RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous))
             .onHover { isHovered = $0 }
+        } else {
+            control.onHover { isHovered = $0 }
+        }
     }
 
     private func fillColor(hovered: Bool, pressed: Bool) -> Color {
@@ -309,7 +275,7 @@ private struct RecorderDeckCircleButtonStyle: ButtonStyle {
     private func borderColor(hovered: Bool) -> Color {
         switch variant {
         case .record:
-            return Color.white.opacity(hovered ? 0.24 : 0.14)
+            return NotchPalette.recording.opacity(hovered || contrast == .increased ? 1 : 0.70)
         case .neutral:
             return NotchPalette.borderColor(for: contrast, strong: hovered)
         case .warning:
@@ -318,35 +284,27 @@ private struct RecorderDeckCircleButtonStyle: ButtonStyle {
     }
 }
 
-/// 精雕实时电平细柱（7 根 2pt 胶囊条），零模糊脏雾，仅在录音中驱动。
+/// 仅在电平视图读取高频数据，避免刷新整个录音控制台。
 private struct RecordingMeterBars: View {
-    let level: Double
-    let isPaused: Bool
+    let store: AppStore
     let reduceMotion: Bool
 
-    private static let weights: [Double] = [0.42, 0.72, 1.0, 0.84, 0.96, 0.64, 0.38]
+    private let weights: [Double] = [0.32, 0.72, 1, 0.60, 0.88, 0.50, 0.35]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isPaused || reduceMotion)) { timeline in
-            let t = reduceMotion ? 0.0 : timeline.date.timeIntervalSinceReferenceDate * 5.2
-            HStack(alignment: .center, spacing: 2.5) {
-                ForEach(0..<Self.weights.count, id: \.self) { idx in
-                    let wave = isPaused
-                        ? 0.0
-                        : (0.65 + 0.35 * sin(t + Double(idx) * 0.95))
-                    let baseFloor = 0.20 * Self.weights[idx]
-                    let normalized = isPaused ? 0.0 : min(1.0, max(baseFloor, level * Self.weights[idx] * wave))
-                    let barHeight: CGFloat = isPaused ? 3.5 : (4 + CGFloat(normalized) * 18)
-                    Capsule(style: .continuous)
-                        .fill(
-                            isPaused
-                                ? NotchPalette.warning.opacity(0.45)
-                                : NotchPalette.recording.opacity(0.45 + normalized * 0.45)
-                        )
-                        .frame(width: 2, height: barHeight)
-                }
+        let isPaused = store.isRecordingPaused
+        let raw = isPaused ? 0 : Double(max(store.mixedLevel, max(store.micLevel, store.systemLevel)))
+        let level = raw.isFinite ? min(1, max(0, raw * 1.5)) : 0
+        HStack(alignment: .center, spacing: 2.5) {
+            ForEach(weights.indices, id: \.self) { index in
+                let amplitude = weights[index] * level
+                Capsule(style: .circular)
+                    .fill(isPaused ? NotchPalette.warning : NotchPalette.recording)
+                    .opacity(0.55 + amplitude * 0.45)
+                    .frame(width: 2, height: 3 + CGFloat(amplitude) * 13)
             }
-            .frame(height: 22)
         }
+        .frame(height: 16)
+        .animation(reduceMotion ? nil : .linear(duration: 0.06), value: level)
     }
 }

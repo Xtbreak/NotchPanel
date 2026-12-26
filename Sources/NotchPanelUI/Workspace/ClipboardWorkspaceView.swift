@@ -2,18 +2,17 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// 自适应紧凑网格剪贴板：
-/// - 统一分段筛选、底部渐隐防硬裁、去除图片尺寸噪声，支持方向键移动焦点与回车快捷粘贴
+/// 键盘导航和显示网格使用同一组顺序、列数与筛选条件。
 public struct ClipboardWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var searchQuery = ""
     @ViewState private var filterKind: ClipboardFilter = .all
     @ViewState private var isSearchHovered = false
     @ViewState private var previewingItem: ClipboardItem?
     @ViewState private var focusedItemID: UUID?
+    @ViewState private var atGridTop = true
     @ViewState private var gridColumnCount: Int = 5
     @ViewState private var keyMonitor: Any?
     @FocusState private var isSearchFocused: Bool
@@ -30,9 +29,16 @@ public struct ClipboardWorkspaceView: View {
         var id: String { rawValue }
     }
 
+    private struct GridStart: Equatable {
+        let query: String
+        let filter: ClipboardFilter
+        let firstVisible: UUID?
+        let firstStored: UUID?
+    }
+
     private var filteredItems: [ClipboardItem] {
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return store.clipboardItems.filter { item in
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = store.clipboardItems.filter { item in
             switch filterKind {
             case .all: break
             case .text: if item.kind != .text { return false }
@@ -40,16 +46,20 @@ public struct ClipboardWorkspaceView: View {
             case .pinned: if !item.isPinned { return false }
             }
             guard !q.isEmpty else { return true }
-            return item.previewTitle.lowercased().contains(q)
-                || (item.sourceAppName?.lowercased().contains(q) ?? false)
+            return (item.textContent ?? item.previewTitle).localizedCaseInsensitiveContains(q)
+                || (item.sourceAppName?.localizedCaseInsensitiveContains(q) ?? false)
         }
+        return matches.filter(\.isPinned) + matches.filter { !$0.isPinned }
     }
 
     public var body: some View {
+        let items = filteredItems
+        let start = GridStart(query: searchQuery, filter: filterKind,
+                              firstVisible: items.first?.id, firstStored: store.clipboardItems.first?.id)
         VStack(spacing: NotchSpace.sm) {
-            toolbar
+            toolbar(resultCount: items.count)
 
-            if filteredItems.isEmpty {
+            if items.isEmpty {
                 NotchEmptyStateView(
                     symbolName: filterKind == .pinned ? "pin" : "doc.on.clipboard",
                     message: emptyStateMessage,
@@ -61,52 +71,38 @@ public struct ClipboardWorkspaceView: View {
                 )
             } else {
                 GeometryReader { geo in
-                    let cols = max(2, Int(floor((geo.size.width + NotchSpace.xs) / 158)))
+                    let cols = max(2, Int((geo.size.width + NotchSpace.xs) / 158))
                     ScrollViewReader { proxy in
-                        ZStack(alignment: .bottom) {
-                            ScrollView(.vertical, showsIndicators: false) {
-                                let columns = Array(
-                                    repeating: GridItem(.flexible(minimum: 136), spacing: NotchSpace.xs),
-                                    count: cols
-                                )
-                                LazyVGrid(columns: columns, spacing: NotchSpace.xs) {
-                                    ForEach(filteredItems) { item in
-                                        ClipboardGridTile(
-                                            item: item,
-                                            imageURL: item.imageRelativePath.map {
-                                                store.services.clipboardStore.imageFileURL(for: $0)
-                                            },
-                                            isKeyboardFocused: focusedItemID == item.id,
-                                            onSelect: {
-                                                focusedItemID = item.id
-                                                store.handleClipboardTileSelection(item)
-                                            },
-                                            onPreview: { previewingItem = item },
-                                            onTogglePin: { store.togglePinClipboardItem(id: item.id) },
-                                            onDelete: { store.deleteClipboardItem(id: item.id) }
-                                        )
-                                        .id(item.id)
-                                    }
-                                }
-                                .padding(.horizontal, 2)
-                                .padding(.top, 2)
-                                .padding(.bottom, NotchSpace.lg)
-                            }
-
-                            // 底部 24pt 墨岩渐隐，消除末行卡片硬裁切感
-                            LinearGradient(
-                                colors: [NotchPalette.canvas.opacity(0.0), NotchPalette.canvas.opacity(0.94)],
-                                startPoint: .top,
-                                endPoint: .bottom
+                        ScrollView(.vertical) {
+                            let columns = Array(
+                                repeating: GridItem(.flexible(minimum: 132), spacing: NotchSpace.xs),
+                                count: cols
                             )
-                            .frame(height: NotchSpace.xl)
-                            .allowsHitTesting(false)
-                        }
-                        .onChange(of: focusedItemID) { _, nextID in
-                            guard let nextID else { return }
-                            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                                proxy.scrollTo(nextID, anchor: .center)
+                            // 把行距均分到卡片上下，避免直接跳到底部时网格重估高度多算一段行距。
+                            LazyVGrid(columns: columns, spacing: 0) {
+                                ForEach(items) { item in
+                                    tile(for: item)
+                                        .padding(.vertical, NotchSpace.xs / 2)
+                                        .id(item.id)
+                                }
                             }
+                            .padding(.horizontal, 2)
+                            .onGeometryChange(for: Bool.self) { geometry in
+                                geometry.frame(in: .scrollView(axis: .vertical)).minY >= -2
+                            } action: { atGridTop = $0 }
+                        }
+                        .notchScroll(trailingGutter: NotchSpace.xs)
+                        .onChange(of: focusedItemID) { _, nextID in
+                            // 按住方向键时只保证当前项可见，避免上一段滚动追赶下一次按键。
+                            if let nextID { proxy.scrollTo(nextID) }
+                        }
+                        .onChange(of: start) { old, next in
+                            guard let first = next.firstVisible else { return }
+                            let reset = old.query != next.query || old.filter != next.filter
+                            // 置顶只改变展示顺序。浏览旧记录、预览或键盘导航时不抢回滚动位置。
+                            let follow = old.firstStored != next.firstStored && first == next.firstStored
+                                && atGridTop && focusedItemID == nil && previewingItem == nil
+                            if reset || follow { proxy.scrollTo(first, anchor: .top) }
                         }
                     }
                     .onAppear { gridColumnCount = cols }
@@ -118,11 +114,14 @@ public struct ClipboardWorkspaceView: View {
         .padding(.top, NotchSpace.xs)
         .padding(.bottom, NotchTheme.outerPadding)
         .onAppear { installKeyboardNavigation() }
+        .onChange(of: searchQuery) { _, _ in focusedItemID = nil }
+        .onChange(of: filterKind) { _, _ in focusedItemID = nil }
+        .onChange(of: isSearchFocused) { _, focused in
+            if focused { focusedItemID = nil }
+        }
         .onDisappear { removeKeyboardNavigation() }
-        .onChange(of: filteredItems.map(\.id)) { _, ids in
-            if let current = focusedItemID, !ids.contains(current) {
-                focusedItemID = nil
-            }
+        .onChange(of: focusedItemID.map { id in items.contains { $0.id == id } }) { _, stillVisible in
+            if stillVisible == false { focusedItemID = nil }
         }
         .sheet(item: $previewingItem) { item in
             ClipboardFullPreviewSheet(
@@ -137,37 +136,65 @@ public struct ClipboardWorkspaceView: View {
         }
     }
 
+    private func tile(for item: ClipboardItem) -> some View {
+        ClipboardGridTile(
+            item: item,
+            imageURL: item.imageRelativePath.map { store.services.clipboardStore.imageFileURL(for: $0) },
+            isKeyboardFocused: focusedItemID == item.id,
+            autoPaste: store.settings.clipboard.autoPasteOnSelect,
+            onSelect: {
+                isSearchFocused = false
+                focusedItemID = item.id
+                store.handleClipboardTileSelection(item)
+            },
+            onPreview: { previewingItem = item },
+            onTogglePin: { store.togglePinClipboardItem(id: item.id) },
+            onDelete: { store.deleteClipboardItem(id: item.id) }
+        )
+    }
+
     private var emptyStateMessage: String {
         if !searchQuery.isEmpty { return "没有匹配的剪贴板记录" }
         return filterKind == .pinned ? "暂无已置顶记录" : "暂无剪贴板记录"
     }
 
-    private var toolbar: some View {
+    private func toolbar(resultCount: Int) -> some View {
         let searchChrome = isSearchFocused || isSearchHovered || !searchQuery.isEmpty
-        let searchShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let searchShape = Capsule(style: .circular)
         return HStack(spacing: NotchSpace.xs) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11.5))
+                    .font(NotchType.caption)
                     .foregroundStyle(searchChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
-                TextField("搜索剪贴板...", text: $searchQuery)
+                TextField("搜索内容或来源应用", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(NotchType.calloutRegular)
                     .foregroundStyle(NotchPalette.textPrimary)
                     .focused($isSearchFocused)
+                    .accessibilityLabel("搜索剪贴板")
+                    .help("搜索内容或来源应用（⌘F）")
+                    .onSubmit {
+                        guard let first = filteredItems.first else { return }
+                        isSearchFocused = false
+                        focusedItemID = first.id
+                    }
                 if !searchQuery.isEmpty {
                     Button {
                         searchQuery = ""
+                        isSearchFocused = true
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11.5))
+                            .font(NotchType.caption)
                             .foregroundStyle(NotchPalette.textTertiary)
                     }
                     .buttonStyle(.plain)
+                    .notchFocusRing(radius: 10)
+                    .help("清除搜索")
+                    .accessibilityLabel("清除搜索")
                 }
             }
             .padding(.horizontal, 10)
-            .frame(width: 216, height: NotchTheme.controlHeight)
+            .frame(minWidth: 180, maxWidth: 276, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
                 isSearchFocused ? NotchPalette.surface2 : NotchPalette.surface1,
                 in: searchShape
@@ -180,7 +207,7 @@ public struct ClipboardWorkspaceView: View {
                     lineWidth: isSearchFocused ? 1.0 : 0.75
                 )
             )
-            .notchFocusRing(isSearchFocused, cornerRadius: NotchRadius.s)
+            .notchFocusRing(isSearchFocused, cornerRadius: NotchRadius.pill)
             .onHover { isSearchHovered = $0 }
             .iBeamCursor()
 
@@ -188,15 +215,40 @@ public struct ClipboardWorkspaceView: View {
                 options: ClipboardFilter.allCases.map {
                     NotchSegmentedOption(value: $0, title: $0.rawValue)
                 },
-                selection: $filterKind
+                selection: $filterKind,
+                equalWidth: true
             )
+            .frame(width: 240)
 
             Spacer()
 
-            Text("\(store.clipboardItems.count)/\(store.settings.clipboard.maxItems)")
-                .font(NotchType.captionMono)
-                .monospacedDigit()
-                .foregroundStyle(NotchPalette.textTertiary)
+            let total = store.clipboardItems.count
+            let limit = store.settings.clipboard.maxItems
+            let filtering = filterKind != .all || !searchQuery.isEmpty
+            let fraction = min(1, CGFloat(total) / CGFloat(max(1, limit)))
+            HStack(spacing: 7) {
+                if !filtering {
+                    ZStack {
+                        Circle().stroke(NotchPalette.borderContrast, lineWidth: 2)
+                        Circle().trim(from: 0, to: fraction)
+                            .stroke(NotchPalette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                    }
+                    .frame(width: 12, height: 12)
+                    .accessibilityHidden(true)
+                }
+                Text(filtering ? "\(resultCount) 条匹配" : "\(total) / \(limit)")
+                    .font(NotchType.callout)
+                    .monospacedDigit()
+            }
+            .foregroundStyle(NotchPalette.textSecondary)
+            .padding(.horizontal, NotchSpace.sm)
+            .frame(height: NotchTheme.controlHeight)
+            .background(NotchPalette.surface1, in: Capsule(style: .circular))
+            .fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(filtering ? "\(resultCount) 条匹配" : "共 \(total) 条，上限 \(limit) 条")
+            .help("共 \(total) 条记录，上限 \(limit) 条，超出后保留置顶记录")
         }
     }
 
@@ -207,14 +259,26 @@ public struct ClipboardWorkspaceView: View {
             guard store.isWorkspaceExpanded,
                   store.selectedTab == .clipboard,
                   previewingItem == nil,
+                  event.window === NSApp.keyWindow,
+                  event.window?.attachedSheet == nil,
+                  !store.isPreviewDrawerOpen,
                   !store.isAPIConfigSheetPresented,
                   store.summarizingRecordingID == nil,
                   NotchDropdownRegistry.activePanelCount == 0 else {
                 return event
             }
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if modifiers == .command, event.charactersIgnoringModifiers == "f" {
+                isSearchFocused = true
+                return nil
+            }
+            guard modifiers.isEmpty else { return event }
+            if let editor = event.window?.firstResponder as? NSTextView,
+               editor.hasMarkedText() || !isSearchFocused { return event }
             if isSearchFocused && event.keyCode != 125 {
                 return event
             }
+            guard [123, 124, 125, 126, 36, 76, 49].contains(event.keyCode) else { return event }
             let items = filteredItems
             guard !items.isEmpty else { return event }
 
@@ -230,9 +294,13 @@ public struct ClipboardWorkspaceView: View {
                 moveFocus(by: gridColumnCount, in: items)
                 return nil
             case 126: // Up
-                moveFocus(by: -gridColumnCount, in: items)
+                if let id = focusedItemID, items.prefix(gridColumnCount).contains(where: { $0.id == id }) {
+                    isSearchFocused = true
+                } else {
+                    moveFocus(by: -gridColumnCount, in: items)
+                }
                 return nil
-            case 36: // Enter
+            case 36, 76: // Enter
                 if let id = focusedItemID, let item = items.first(where: { $0.id == id }) {
                     store.handleClipboardTileSelection(item)
                     return nil

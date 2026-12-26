@@ -8,6 +8,7 @@ public struct NotchHoverPopoverView: View {
     public let barSlots: [AgentQuotaBarSlot]
     public let isAIMonitorEnabled: Bool
     public let isRecording: Bool
+    public let isRecordingPaused: Bool
     public let recordingSourceMode: AudioSourceMode
     public let recordingElapsed: TimeInterval
     public let refreshingSources: Set<AgentSource>
@@ -22,6 +23,7 @@ public struct NotchHoverPopoverView: View {
         barSlots: [AgentQuotaBarSlot],
         isAIMonitorEnabled: Bool,
         isRecording: Bool,
+        isRecordingPaused: Bool = false,
         recordingSourceMode: AudioSourceMode,
         recordingElapsed: TimeInterval,
         refreshingSources: Set<AgentSource> = [],
@@ -32,6 +34,7 @@ public struct NotchHoverPopoverView: View {
         self.barSlots = barSlots
         self.isAIMonitorEnabled = isAIMonitorEnabled
         self.isRecording = isRecording
+        self.isRecordingPaused = isRecordingPaused
         self.recordingSourceMode = recordingSourceMode
         self.recordingElapsed = recordingElapsed
         self.refreshingSources = refreshingSources
@@ -40,10 +43,36 @@ public struct NotchHoverPopoverView: View {
     }
 
     public var body: some View {
+        ViewThatFits(in: .vertical) {
+            details.fixedSize(horizontal: false, vertical: true)
+            ScrollView { details }
+                .notchScroll()
+        }
+        .frame(maxHeight: 460)
+        .frame(width: 324)
+        .background {
+            ZStack {
+                if !reduceTransparency {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                }
+                NotchPalette.cardFill.opacity(reduceTransparency ? 1.0 : 0.98)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
+                .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "打开工作台", onOpenWorkspace)
+        .preferredColorScheme(.dark)
+    }
+
+    private var details: some View {
         let statuses = displayedStatuses
         let isSingleFlat = statuses.count == 1 && !isRecording
 
-        VStack(alignment: .leading, spacing: NotchSpace.xs) {
+        return VStack(alignment: .leading, spacing: NotchSpace.xs) {
             if isRecording {
                 recordingBanner
             }
@@ -67,46 +96,30 @@ public struct NotchHoverPopoverView: View {
             }
         }
         .padding(NotchSpace.sm)
-        .frame(width: 324)
-        .background {
-            ZStack {
-                if !reduceTransparency {
-                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                }
-                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
-                .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
-        }
-        .onTapGesture {
-            onOpenWorkspace()
-        }
-        .preferredColorScheme(.dark)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onOpenWorkspace)
     }
 
     private var recordingBanner: some View {
-        HStack(spacing: NotchSpace.xs) {
-            Circle()
-                .fill(NotchPalette.recording)
-                .frame(width: 6, height: 6)
-            Text("录音中 · \(recordingSourceMode.shortBadge)")
+        let tint = isRecordingPaused ? NotchPalette.warning : NotchPalette.danger
+        return HStack(spacing: NotchSpace.xs) {
+            Image(systemName: isRecordingPaused ? "pause.fill" : "record.circle")
+                .foregroundStyle(tint)
+            Text("\(isRecordingPaused ? "已暂停" : "录音中") · \(recordingSourceMode.shortBadge)")
                 .font(NotchType.calloutSemibold)
                 .foregroundStyle(NotchPalette.textPrimary)
             Spacer()
             Text(NotchFormatters.clockDuration(recordingElapsed))
                 .font(NotchType.captionMono)
                 .monospacedDigit()
-                .foregroundStyle(NotchPalette.recording)
+                .foregroundStyle(tint)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(NotchPalette.recording.opacity(0.14), in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
+        .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                .strokeBorder(NotchPalette.recording.opacity(0.28), lineWidth: 0.75)
+                .strokeBorder(tint.opacity(0.28), lineWidth: 0.75)
         )
     }
 
@@ -313,11 +326,14 @@ public struct NotchHoverPopoverView: View {
         return VStack(alignment: .leading, spacing: NotchSpace.xxs) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(row.title)
+                    .lineLimit(1)
+                    .help(row.title)
                     .font(NotchType.captionMedium)
                     .foregroundStyle(NotchPalette.textSecondary)
 
                 if let resetText = row.resetText {
                     Text(resetText)
+                        .help(resetText)
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textTertiary)
                         .lineLimit(1)
@@ -333,16 +349,16 @@ public struct NotchHoverPopoverView: View {
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    Capsule(style: .continuous)
+                    Capsule(style: .circular)
                         .fill(NotchPalette.borderHairline)
                     if ratio > 0 {
-                        Capsule(style: .continuous)
+                        Capsule(style: .circular)
                             .fill(color)
-                            .frame(width: max(4, geo.size.width * CGFloat(ratio)))
+                            .frame(width: geo.size.width * CGFloat(ratio))
                     }
                 }
             }
-            .frame(height: 4)
+            .frame(height: 5)
         }
     }
 
@@ -378,8 +394,9 @@ public struct NotchHoverPopoverView: View {
         }
     }
 
-    private static func formatResetTime(_ date: Date, now: Date = Date()) -> String {
+    static func formatResetTime(_ date: Date, now: Date = Date()) -> String {
         let delta = date.timeIntervalSince(now)
+        if delta <= 0 { return "已到重置时间，待更新" }
         if delta <= 60 { return "即将重置" }
         if delta < 86_400 {
             let hours = Int(delta) / 3600

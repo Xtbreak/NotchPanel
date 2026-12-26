@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Carbon
 import NotchPanelCore
 
@@ -11,7 +12,19 @@ final class LiveMarkdownNSTextView: NSTextView {
     weak var coordinator: MarkdownEditorCoordinator?
     var onToggleSourceMode: (() -> Void)?
 
-    private let placeholderText = "开始记录，支持 Markdown 即时排版（⌘/ 切换源码）..."
+    private let placeholderText = "开始记录…"
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        coordinator?.setEditorFocus(true)
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        coordinator?.setEditorFocus(false)
+        return true
+    }
 
     private var isSourceMode: Bool {
         liveLayoutManager?.isSourceMode ?? false
@@ -28,8 +41,8 @@ final class LiveMarkdownNSTextView: NSTextView {
         super.draw(dirtyRect)
         if string.isEmpty {
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.28),
+                .font: NotchType.readingFont,
+                .foregroundColor: NSColor(NotchPalette.textTertiary),
             ]
             let pt = NSPoint(x: textContainerOrigin.x + 5, y: textContainerOrigin.y)
             (placeholderText as NSString).draw(at: pt, withAttributes: attrs)
@@ -76,9 +89,9 @@ final class LiveMarkdownNSTextView: NSTextView {
             let savedSelection = selectedRange()
             let savedOrigin = enclosingScrollView?.contentView.bounds.origin
             applyEdit(edit, preserveSelection: savedSelection)
-            if let origin = savedOrigin {
-                enclosingScrollView?.contentView.scroll(to: origin)
-                enclosingScrollView?.reflectScrolledClipView(enclosingScrollView!.contentView)
+            if let origin = savedOrigin, let scrollView = enclosingScrollView {
+                scrollView.contentView.scroll(to: origin)
+                scrollView.reflectScrolledClipView(scrollView.contentView)
             }
             return
         }

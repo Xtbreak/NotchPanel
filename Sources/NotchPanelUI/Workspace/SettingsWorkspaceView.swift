@@ -10,6 +10,7 @@ public struct SettingsWorkspaceView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var selectedSection: SettingsSection = .general
     @ViewState private var hoveredSection: SettingsSection?
+    @FocusState private var focusedSection: SettingsSection?
 
     public init(store: AppStore, onOpenAPIConfig: @escaping () -> Void) {
         self.store = store
@@ -46,12 +47,12 @@ public struct SettingsWorkspaceView: View {
         var id: String { rawValue }
         var symbol: String {
             switch self {
-            case .general: return "slider.horizontal.3"
-            case .audio: return "mic"
-            case .clipboard: return "doc.on.clipboard"
+            case .general: return "gearshape.fill"
+            case .audio: return "mic.fill"
+            case .clipboard: return "doc.on.clipboard.fill"
             case .agentMonitor: return "sparkles"
-            case .permissions: return "lock.shield"
-            case .files: return "folder"
+            case .permissions: return "lock.shield.fill"
+            case .files: return "folder.fill"
             }
         }
     }
@@ -59,14 +60,19 @@ public struct SettingsWorkspaceView: View {
     public var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .padding(NotchSpace.sm)
-                .frame(width: 176)
+                .padding(.horizontal, NotchSpace.xs)
+                .padding(.vertical, NotchSpace.md)
+                .frame(width: 156)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .notchSidebarSurface()
+                .overlay(alignment: .trailing) {
+                    Rectangle()
+                        .fill(NotchPalette.separatorColor(for: contrast))
+                        .frame(width: contrast == .increased ? 1 : 0.5)
+                        .accessibilityHidden(true)
+                }
 
-            Rectangle()
-                .fill(NotchPalette.separatorColor(for: contrast))
-                .frame(width: 0.5)
-
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: NotchSpace.md) {
                     switch selectedSection {
                     case .general:
@@ -84,9 +90,16 @@ public struct SettingsWorkspaceView: View {
                     }
                 }
                 .padding(NotchSpace.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .notchScroll()
+            .notchPageChange(id: selectedSection)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onChange(of: store.isWorkspaceExpanded) { _, expanded in
+            if !expanded { HotkeyRecorderControl.cancelCapture() }
+        }
+        .onChange(of: selectedSection) { HotkeyRecorderControl.cancelCapture() }
     }
 
     private var sidebar: some View {
@@ -94,9 +107,9 @@ public struct SettingsWorkspaceView: View {
             ForEach(SettingsGroup.allCases, id: \.title) { group in
                 VStack(alignment: .leading, spacing: NotchSpace.xxs) {
                     Text(group.title)
-                        .font(NotchType.captionMedium)
-                        .tracking(0.4)
-                        .foregroundStyle(NotchPalette.textTertiary)
+                        .font(NotchType.captionSemibold)
+                        .foregroundStyle(contrast == .increased ? NotchPalette.textSecondary : NotchPalette.textTertiary)
+                        .accessibilityAddTraits(.isHeader)
                         .padding(.horizontal, NotchSpace.xs)
                         .padding(.bottom, 2)
 
@@ -105,7 +118,6 @@ public struct SettingsWorkspaceView: View {
                     }
                 }
             }
-            Spacer()
         }
     }
 
@@ -113,45 +125,54 @@ public struct SettingsWorkspaceView: View {
     private func sidebarRow(_ section: SettingsSection) -> some View {
         let selected = selectedSection == section
         let hovered = hoveredSection == section
-        let rowShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let rowShape = Capsule(style: .circular)
+        let emphasized = selected || hovered || contrast == .increased
 
         Button {
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                selectedSection = section
-            }
+            if !selected { selectedSection = section }
         } label: {
-            HStack(spacing: NotchSpace.xs) {
-                Capsule(style: .continuous)
-                    .fill(selected ? NotchPalette.accent : Color.clear)
-                    .frame(width: 2, height: 16)
-
-                Image(systemName: section.symbol)
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? NotchPalette.accent : (hovered ? NotchPalette.textPrimary : NotchPalette.textSecondary))
-                    .frame(width: 16)
-
+            HStack(spacing: 10) {
+                NotchMedallion(symbol: section.symbol, isSelected: selected, tint: NotchPalette.textPrimary)
                 Text(section.rawValue)
-                    .font(selected ? NotchType.bodySemibold : NotchType.body)
-                    .foregroundStyle(selected ? NotchPalette.textPrimary : (hovered ? NotchPalette.textPrimary : NotchPalette.textSecondary))
-
-                Spacer(minLength: 0)
+                    .font(selected ? NotchType.bodySemibold : NotchType.bodyMedium)
+                    .foregroundStyle(emphasized ? NotchPalette.textPrimary : NotchPalette.textSecondary)
             }
-            .padding(.leading, NotchSpace.xxs)
-            .padding(.trailing, NotchSpace.xs)
-            .frame(height: 32)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                selected
-                    ? NotchPalette.surface2
-                    : (hovered ? NotchPalette.hoverOverlay : Color.clear),
-                in: rowShape
-            )
+            .padding(.horizontal, NotchSpace.xs)
+            .frame(maxWidth: .infinity, minHeight: 36, idealHeight: 38, maxHeight: 40, alignment: .leading)
+            .background(hovered ? NotchPalette.hoverOverlay : Color.clear, in: rowShape)
             .contentShape(rowShape)
         }
         .buttonStyle(.plain)
+        .focused($focusedSection, equals: section)
+        .focusEffectDisabled()
+        .notchFocusRing(focusedSection == section, cornerRadius: NotchRadius.l)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onMoveCommand { direction in
+            let pages = SettingsGroup.allCases.flatMap(\.sections)
+            guard let index = pages.firstIndex(of: section) else { return }
+            switch direction {
+            case .up where index > 0: selectedSection = pages[index - 1]
+            case .down where index + 1 < pages.count: selectedSection = pages[index + 1]
+            default: return
+            }
+            focusedSection = selectedSection
+        }
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: hovered)
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: selected)
         .onHover { inside in
             hoveredSection = inside ? section : (hoveredSection == section ? nil : hoveredSection)
         }
+    }
+
+    private func openAccessibilitySettings() {
+        SystemPermissionHelper.openAccessibilitySettings()
+        store.collapseWorkspace()
+    }
+
+    private var duplicateShortcuts: Bool {
+        guard case let .combo(panelKey, panelFlags, _) = store.settings.summonShortcut,
+              case let .combo(recordingKey, recordingFlags, _) = store.settings.recordingShortcut else { return false }
+        return panelKey == recordingKey && (panelFlags ^ recordingFlags) & 0x1e0000 == 0
     }
 
     private var generalSection: some View {
@@ -160,40 +181,46 @@ public struct SettingsWorkspaceView: View {
 
             SettingsGroupCard("快捷键") {
                 HotkeyRecorderControl(
-                    title: "面板唤出快捷键",
+                    title: "唤出面板",
                     binding: store.settings.summonShortcut,
                     allowFnModes: false,
+                    status: store.settings.summonShortcut == nil ? .disabled : store.hotkeyStatus,
                     embedded: true,
                     onUpdate: { newBinding in
                         var next = store.settings
                         next.summonShortcut = newBinding
                         store.saveSettings(next)
-                    }
+                    },
+                    onRequestPermission: openAccessibilitySettings
                 )
 
                 SettingsRowDivider()
 
                 HotkeyRecorderControl(
-                    title: "后台录音快捷键",
+                    title: "开始或停止录音",
                     binding: store.settings.recordingShortcut,
                     allowFnModes: true,
-                    status: store.hotkeyStatus,
+                    status: store.settings.recordingShortcut == nil ? .disabled : store.hotkeyStatus,
                     embedded: true,
                     onUpdate: { newBinding in
                         var next = store.settings
                         next.recordingShortcut = newBinding
                         store.saveSettings(next)
                     },
-                    onRequestPermission: {
-                        Task { _ = await store.services.hotkeyService.requestAccessibilityPermission() }
-                        SystemPermissionHelper.openAccessibilitySettings()
-                        store.collapseWorkspace()
-                    }
+                    onRequestPermission: openAccessibilitySettings
                 )
+
+                if duplicateShortcuts {
+                    Label("两个动作使用相同的快捷键，请重新录制其中一个。", systemImage: "exclamationmark.triangle.fill")
+                        .font(NotchType.calloutRegular)
+                        .foregroundStyle(NotchPalette.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, NotchSpace.xs)
+                }
             }
 
             SettingsGroupCard("面板与启动") {
-                SettingsFormRow(title: "默认展开页") {
+                SettingsFormRow("默认展开页") {
                     NotchDropdownPicker(
                         options: WorkspaceTab.defaultLandingCandidates.map {
                             NotchDropdownOption(value: $0, title: $0.title)
@@ -208,16 +235,17 @@ public struct SettingsWorkspaceView: View {
                         ),
                         width: NotchTheme.settingsDropdownWidth
                     )
+                    .accessibilityLabel("默认展开页")
+                    .accessibilityValue(store.settings.defaultTab.title)
                 }
 
                 SettingsRowDivider()
 
-                SettingsFormRow(title: "开机自动启动") {
-                    Toggle("", isOn: Binding(
+                SettingsFormRow("开机自动启动") {
+                    SettingsSwitch(title: "开机自动启动", isOn: Binding(
                         get: { store.isLaunchAtLoginEnabled },
                         set: { store.setLaunchAtLogin($0) }
                     ))
-                    .notchSwitchStyle()
                 }
             }
         }
@@ -228,7 +256,7 @@ public struct SettingsWorkspaceView: View {
             SettingsPageHeader(title: "录音")
 
             SettingsGroupCard("音频采集") {
-                SettingsFormRow(title: "录音音源模式") {
+                SettingsFormRow("默认音源") {
                     NotchSegmentedControl(
                         options: [
                             NotchSegmentedOption(value: AudioSourceMode.microphone, title: "仅麦克风"),
@@ -242,16 +270,17 @@ public struct SettingsWorkspaceView: View {
                                 next.audio.defaultSourceMode = mode
                                 store.saveSettings(next)
                             }
-                        )
+                        ),
+                        equalWidth: true
                     )
+                    .frame(width: 216)
                 }
 
                 SettingsRowDivider()
 
-                SettingsFormRow(title: "麦克风输入设备") {
+                SettingsFormRow("麦克风输入设备", subtitle: missingDevice ? "所选设备未连接" : nil) {
                     NotchDropdownPicker(
-                        options: [NotchDropdownOption<String>(value: "", title: "跟随系统默认")]
-                            + store.inputDevices.map { NotchDropdownOption(value: $0.uid, title: $0.name) },
+                        options: deviceOptions,
                         selection: Binding<String>(
                             get: { store.settings.audio.preferredInputDeviceUID ?? "" },
                             set: { uid in
@@ -260,14 +289,17 @@ public struct SettingsWorkspaceView: View {
                                 store.saveSettings(next)
                             }
                         ),
-                        width: NotchTheme.settingsDropdownWidth
+                        width: 216
                     )
+                    .accessibilityLabel("麦克风输入设备")
+                    .accessibilityValue(deviceLabel)
+                    .help(deviceLabel)
                 }
             }
 
             SettingsGroupCard("云端服务") {
-                SettingsFormRow(title: "语音转写与命名 API", subtitle: apiConfigSummaryText) {
-                    Button("配置 API Key") {
+                SettingsFormRow("语音转写与命名 API", subtitle: apiConfigSummaryText) {
+                    Button("配置 API…") {
                         onOpenAPIConfig()
                     }
                     .buttonStyle(NotchButtonStyle(role: .secondary))
@@ -276,13 +308,35 @@ public struct SettingsWorkspaceView: View {
         }
     }
 
+    private var missingDevice: Bool {
+        guard let uid = store.settings.audio.preferredInputDeviceUID, !uid.isEmpty else { return false }
+        return !store.inputDevices.contains { $0.uid == uid }
+    }
+
+    private var deviceOptions: [NotchDropdownOption<String>] {
+        var devices = [NotchDropdownOption(value: "", title: "跟随系统默认")]
+        var seen: Set<String> = [""]
+        for device in store.inputDevices where seen.insert(device.uid).inserted {
+            devices.append(NotchDropdownOption(value: device.uid, title: device.name))
+        }
+        if missingDevice, let uid = store.settings.audio.preferredInputDeviceUID {
+            devices.append(NotchDropdownOption(value: uid, title: "设备不可用"))
+        }
+        return devices
+    }
+
+    private var deviceLabel: String {
+        let uid = store.settings.audio.preferredInputDeviceUID ?? ""
+        return deviceOptions.first { $0.value == uid }?.title ?? "设备不可用"
+    }
+
     private var apiConfigSummaryText: String {
         let asrPart = store.settings.asr.enabled
-            ? (store.hasASRKey ? "转写 已开启" : "转写 未填密钥")
-            : "转写 已关闭"
+            ? (store.hasASRKey ? "转写已开启" : "转写未填密钥")
+            : "转写已关闭"
         let namingPart = store.settings.naming.enabled
-            ? (store.hasNamingKey ? "命名 已开启" : "命名 未填密钥")
-            : "命名 已关闭"
+            ? (store.hasNamingKey ? "命名已开启" : "命名未填密钥")
+            : "命名已关闭"
         return "\(asrPart) · \(namingPart)"
     }
 }

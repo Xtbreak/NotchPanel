@@ -91,8 +91,10 @@ public final class WorkspacePanelController {
     }
 
     public func stop() {
+        HotkeyRecorderControl.cancelCapture()
         observationTask?.cancel()
         removeDismissMonitors()
+        NotificationCenter.default.post(name: .notchClosePopovers, object: nil)
         panel?.orderOut(nil)
         morph.cancel(shell: animationContainer, content: hostingView)
     }
@@ -100,6 +102,7 @@ public final class WorkspacePanelController {
     /// 当用户在已展开状态下点击另一块屏幕的刘海条时，将工作台迁移到目标屏幕
     public func repositionToActiveScreen() {
         guard store.isWorkspaceExpanded else { return }
+        NotificationCenter.default.post(name: .notchClosePopovers, object: nil)
         showPanel(useMouseScreen: false)
     }
 
@@ -127,6 +130,7 @@ public final class WorkspacePanelController {
             backing: .buffered,
             defer: false
         )
+        window.animationBehavior = .none
         window.allowsKeyWindow = true
         window.acceptsMouseMovedEvents = true
         window.isOpaque = false
@@ -151,6 +155,7 @@ public final class WorkspacePanelController {
             shadowBottomPadding: Self.shadowBottomPadding
         )
         let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
         host.wantsLayer = true
         host.frame = animContainer.bounds
         host.autoresizingMask = [.width, .height]
@@ -158,6 +163,10 @@ public final class WorkspacePanelController {
         animContainer.addSubview(host)
         rootWrapper.addSubview(animContainer)
         window.contentView = rootWrapper
+        window.acceptsClick = { [weak self, weak animContainer, weak host] point in
+            guard let self, let animContainer, let host else { return false }
+            return self.morph.acceptsClick(at: point, shell: animContainer, content: host)
+        }
 
         self.panel = window
         self.animationContainer = animContainer
@@ -207,19 +216,25 @@ public final class WorkspacePanelController {
         visiblePanelFrame = contentFrame
         let windowFrame = paddedWindowFrame(for: contentFrame)
 
-        hostingView.rootView = WorkspaceRootView(
-            store: store,
-            geometry: geometry,
-            panelFrame: contentFrame,
-            shadowHorizontalPadding: Self.shadowHorizontalPadding,
-            shadowBottomPadding: Self.shadowBottomPadding
-        )
-
-        panel.setFrame(windowFrame, display: true)
+        // SwiftUI 观察 store；再次打开同一块屏幕时不替换根视图，不触发整页额外布局。
+        let changed = hostingView.rootView.geometry != geometry || hostingView.rootView.panelFrame != contentFrame
+        if changed {
+            hostingView.rootView = WorkspaceRootView(
+                store: store, geometry: geometry, panelFrame: contentFrame,
+                shadowHorizontalPadding: Self.shadowHorizontalPadding,
+                shadowBottomPadding: Self.shadowBottomPadding
+            )
+        }
+        if panel.frame != windowFrame { panel.setFrame(windowFrame, display: false) }
         animContainer.layoutSubtreeIfNeeded()
         panel.allowsKeyWindow = true
-        morph.run(opening: true, surface: .workspace(bar: geometry.collapsedBarFrame, panel: contentFrame),
-                  shell: animContainer, content: hostingView)
+        panel.ignoresMouseEvents = false
+        if panel.isVisible && (!useMouseScreen || changed) {
+            morph.cancel(shell: animContainer, content: hostingView, visibleFrame: contentFrame)
+        } else {
+            morph.run(opening: true, surface: .workspace(bar: geometry.collapsedBarFrame, panel: contentFrame),
+                      shell: animContainer, content: hostingView)
+        }
         panel.makeKeyAndOrderFront(nil)
         installDismissMonitors()
     }
@@ -229,6 +244,9 @@ public final class WorkspacePanelController {
         guard let panel, let animContainer = animationContainer, let hostingView else { return }
 
         // 收起瞬间立刻释放键盘焦点与文本光标，确保快捷键/直接粘贴不会误落回悬浮面板
+        HotkeyRecorderControl.cancelCapture()
+        panel.ignoresMouseEvents = true
+        NotificationCenter.default.post(name: .notchClosePopovers, object: nil)
         InputCursorCoordinator.shared.reset()
         panel.makeFirstResponder(nil)
         panel.allowsKeyWindow = false
@@ -268,6 +286,17 @@ public final class WorkspacePanelController {
             }
         }
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard !HotkeyRecorderControl.isCapturing else { return event }
+            if let self, let panel = self.panel, NSApp.keyWindow === panel,
+               panel.attachedSheet == nil, NotchDropdownRegistry.activePanelCount == 0,
+               (panel.childWindows?.isEmpty ?? true), !self.store.isAPIConfigSheetPresented,
+               self.store.summarizingRecordingID == nil,
+               (panel.firstResponder as? NSTextView)?.hasMarkedText() != true,
+               event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+               let tab = Self.tabForShortcut(event.charactersIgnoringModifiers, editingMarkdown: panel.firstResponder is LiveMarkdownNSTextView) {
+                self.store.selectedTab = tab
+                return nil
+            }
             if event.keyCode == 53 {
                 guard let self, let panel = self.panel else { return event }
                 if NotchDropdownRegistry.activePanelCount > 0
@@ -276,17 +305,20 @@ public final class WorkspacePanelController {
                     || NSApp.keyWindow !== panel {
                     return event
                 }
-                if panel.firstResponder is NSTextView {
+                if let editor = panel.firstResponder as? NSTextView {
+                    if editor.hasMarkedText() || editor.isFieldEditor { return event }
                     panel.makeFirstResponder(nil)
                     return nil
                 }
                 if self.store.isAPIConfigSheetPresented {
+                    guard !self.store.isSavingAPIConfiguration else { return nil }
                     Task { @MainActor [weak self] in
                         self?.store.isAPIConfigSheetPresented = false
                     }
                     return nil
                 }
                 if self.store.summarizingRecordingID != nil {
+                    guard !self.store.isGeneratingSummary else { return nil }
                     Task { @MainActor [weak self] in
                         self?.store.closeRecordingSummarySheet()
                     }
@@ -299,6 +331,14 @@ public final class WorkspacePanelController {
             }
             return event
         }
+    }
+
+    static func tabForShortcut(_ characters: String?, editingMarkdown: Bool = false) -> WorkspaceTab? {
+        if characters == "," { return .settings }
+        guard let characters, let number = Int(characters),
+              (1...WorkspaceTab.defaultLandingCandidates.count).contains(number) else { return nil }
+        if editingMarkdown && number <= 3 { return nil }
+        return WorkspaceTab.defaultLandingCandidates[number - 1]
     }
 
     private func removeDismissMonitors() {

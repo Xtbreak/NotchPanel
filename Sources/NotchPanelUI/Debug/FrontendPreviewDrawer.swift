@@ -16,19 +16,38 @@ public struct FrontendPreviewDrawer: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Phase 1 前端交互验收面板")
+                Text("工作台交互预览")
                     .font(NotchType.headline)
                 Spacer()
                 Button("完成") { dismiss() }
                     .buttonStyle(NotchButtonStyle(role: .primary))
+                    .keyboardShortcut(.cancelAction)
             }
 
+            ViewThatFits(in: .vertical) {
+                controls.fixedSize(horizontal: false, vertical: true)
+                ScrollView { controls }
+                    .notchScroll(trailingGutter: NotchSpace.sm)
+            }
+        }
+        .padding(NotchSpace.md)
+        .frame(width: 446)
+        .background(NotchPalette.canvas)
+        .preferredColorScheme(.dark)
+        .onAppear {
+            quotaSlider = store.agentSnapshot.displayedQuotaPercent ?? 42
+            contextSlider = store.agentSnapshot.displayedContextPercent ?? 64
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("1. 刘海同心额度环与环心录音灯")
                     .font(NotchType.calloutSemibold)
                     .foregroundStyle(NotchPalette.textSecondary)
 
-                Button(store.isRecording ? "停止模拟录音（观察黄灯快闪两下）" : "开始模拟录音（观察黄灯闪一下）") {
+                Button(store.isRecording ? "停止模拟录音" : "开始模拟录音") {
                     Task { await store.toggleRecording() }
                 }
                 .buttonStyle(NotchButtonStyle(role: store.isRecording ? .primary : .secondary))
@@ -41,6 +60,7 @@ public struct FrontendPreviewDrawer: View {
                         Spacer()
                         Slider(value: $quotaSlider, in: 0...100, step: 1)
                             .frame(width: 220)
+                            .accessibilityLabel("Codex 额度")
                             .onChange(of: quotaSlider) { _, _ in syncMetrics() }
                     }
                     HStack {
@@ -49,16 +69,18 @@ public struct FrontendPreviewDrawer: View {
                             .monospacedDigit()
                         Spacer()
                         Slider(value: $contextSlider, in: 0...100, step: 1)
+                            .accessibilityLabel("Claude 额度")
                             .frame(width: 220)
                             .onChange(of: contextSlider) { _, _ in syncMetrics() }
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(NotchSpace.sm)
             .obsidianCard(cornerRadius: NotchRadius.m)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("2. 触发对应竖条 2 秒闪烁")
+                Text("2. 预览额度环完成提示")
                     .font(NotchType.calloutSemibold)
                     .foregroundStyle(NotchPalette.textSecondary)
 
@@ -71,6 +93,7 @@ public struct FrontendPreviewDrawer: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(NotchSpace.sm)
             .obsidianCard(cornerRadius: NotchRadius.m)
 
@@ -81,6 +104,7 @@ public struct FrontendPreviewDrawer: View {
 
                 HStack(spacing: NotchSpace.xs) {
                     Button("弹出待办到期浮窗") {
+                        dismiss()
                         store.collapseWorkspace()
                         store.triggerPreviewReminder()
                     }
@@ -96,16 +120,9 @@ public struct FrontendPreviewDrawer: View {
                     .buttonStyle(NotchButtonStyle(role: .secondary))
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(NotchSpace.sm)
             .obsidianCard(cornerRadius: NotchRadius.m)
-        }
-        .padding(NotchSpace.md)
-        .frame(width: 446)
-        .background(NotchPalette.canvas)
-        .preferredColorScheme(.dark)
-        .onAppear {
-            quotaSlider = store.agentSnapshot.displayedQuotaPercent ?? 42
-            contextSlider = store.agentSnapshot.displayedContextPercent ?? 64
         }
     }
 

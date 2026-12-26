@@ -11,6 +11,9 @@ enum SettingsSecondaryPage {
 struct SettingsMonitorAndDataSections: View {
     @Bindable var store: AppStore
     let page: SettingsSecondaryPage
+    @ViewState private var isChangingDirectory = false
+    @ViewState private var requestingMicrophone = false
+    @ViewState private var microphoneState: PermissionGrantState = .notDetermined
 
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -30,7 +33,7 @@ struct SettingsMonitorAndDataSections: View {
             SettingsPageHeader(title: "剪贴板")
 
             SettingsGroupCard("历史与交互") {
-                SettingsFormRow(title: "历史保留上限") {
+                SettingsFormRow("历史记录上限", subtitle: "超过上限时，优先保留置顶记录。") {
                     NotchDropdownPicker(
                         options: [50, 100, 200, 500].map {
                             NotchDropdownOption(value: $0, title: "\($0) 条")
@@ -45,15 +48,16 @@ struct SettingsMonitorAndDataSections: View {
                         ),
                         width: NotchTheme.settingsDropdownWidth
                     )
+                    .accessibilityLabel("历史记录上限")
+                    .accessibilityValue("\(store.settings.clipboard.maxItems) 条")
                 }
 
                 SettingsRowDivider()
 
-                SettingsFormRow(
-                    title: "快捷粘贴",
-                    hint: "开启后点击卡片直接粘贴到原应用；关闭则仅复制到剪贴板"
+                SettingsFormRow("快捷粘贴",
+                    subtitle: "点击卡片时粘贴到原应用。关闭后只复制。"
                 ) {
-                    Toggle("", isOn: Binding(
+                    SettingsSwitch(title: "快捷粘贴", isOn: Binding(
                         get: { store.settings.clipboard.autoPasteOnSelect },
                         set: { val in
                             var next = store.settings
@@ -61,16 +65,14 @@ struct SettingsMonitorAndDataSections: View {
                             store.saveSettings(next)
                         }
                     ))
-                    .notchSwitchStyle()
                 }
 
                 SettingsRowDivider()
 
-                SettingsFormRow(
-                    title: "忽略密码管理器内容",
-                    hint: "自动跳过 1Password 等密码管理器复制的敏感内容，不记入历史"
+                SettingsFormRow("忽略密码管理器内容",
+                    subtitle: passwordFilterDescription
                 ) {
-                    Toggle("", isOn: Binding(
+                    SettingsSwitch(title: "忽略密码管理器内容", isOn: Binding(
                         get: { store.settings.clipboard.ignoreConcealedPasswords },
                         set: { val in
                             var next = store.settings
@@ -78,70 +80,105 @@ struct SettingsMonitorAndDataSections: View {
                             store.saveSettings(next)
                         }
                     ))
-                    .notchSwitchStyle()
                 }
             }
         }
     }
 
+    private var passwordFilterDescription: String {
+        if let initial = store.initialIgnoreConcealedPasswords,
+           initial != store.settings.clipboard.ignoreConcealedPasswords {
+            return initial ? "重启后停止过滤。当前仍会跳过密码管理器标记的内容。"
+                           : "重启后开始过滤。当前仍会记录密码管理器标记的内容。"
+        }
+        return "跳过 1Password 等密码管理器标记为敏感的内容。"
+    }
+
+    private func permissionBadge(_ label: String) -> some View {
+        NotchStatusBadge(label: label, color: NotchPalette.success, textColor: NotchPalette.textSecondary)
+    }
+
     private var permissionsSection: some View {
-        let axGranted = store.hotkeyStatus == .listening || SystemPermissionHelper.isAccessibilityGranted
-        let micState = SystemPermissionHelper.microphoneState
+        let axGranted = SystemPermissionHelper.isAccessibilityGranted
+        let micState = microphoneState
 
         return VStack(alignment: .leading, spacing: NotchSpace.sm) {
             SettingsPageHeader(title: "权限")
 
             SettingsGroupCard("系统授权") {
-                SettingsFormRow(
-                    title: "辅助功能",
-                    hint: "全局快捷键与剪贴板快捷粘贴需要此权限"
+                SettingsFormRow("辅助功能",
+                    subtitle: "允许将剪贴板内容粘贴到原应用。"
                 ) {
                     if axGranted {
-                        NotchStatusBadge(label: "已开启", color: NotchPalette.success)
+                        permissionBadge("已开启")
                     } else {
                         Button("打开系统设置") {
-                            Task { _ = await store.services.hotkeyService.requestAccessibilityPermission() }
                             SystemPermissionHelper.openAccessibilitySettings()
                             store.collapseWorkspace()
                         }
                         .buttonStyle(NotchButtonStyle(role: .secondary))
+                        .accessibilityLabel("打开辅助功能设置")
                     }
                 }
 
                 SettingsRowDivider()
 
-                SettingsFormRow(
-                    title: "麦克风",
-                    hint: "本地麦克风与双音源录音需要此权限"
+                SettingsFormRow("输入监控", subtitle: "全局快捷键可通过输入监控或辅助功能监听。") {
+                    if axGranted {
+                        permissionBadge("可通过辅助功能监听")
+                    } else if SystemPermissionHelper.isInputMonitoringGranted {
+                        permissionBadge("已开启")
+                    } else {
+                        Button("打开系统设置") {
+                            SystemPermissionHelper.openInputMonitoringSettings()
+                            store.collapseWorkspace()
+                        }
+                        .buttonStyle(NotchButtonStyle(role: .secondary))
+                        .accessibilityLabel("打开输入监控设置")
+                    }
+                }
+
+                SettingsRowDivider()
+
+                SettingsFormRow("麦克风",
+                    subtitle: "用于麦克风录音和双音源录音。"
                 ) {
                     if micState == .granted {
-                        NotchStatusBadge(label: "已开启", color: NotchPalette.success)
+                        permissionBadge("已开启")
                     } else {
                         Button(micState == .notDetermined ? "请求授权" : "打开系统设置") {
+                            requestingMicrophone = true
                             Task {
+                                defer { requestingMicrophone = false }
                                 let granted = await SystemPermissionHelper.requestOrOpenMicrophonePermission()
+                                microphoneState = SystemPermissionHelper.microphoneState
                                 if !granted {
                                     store.collapseWorkspace()
                                 }
                             }
                         }
                         .buttonStyle(NotchButtonStyle(role: .secondary))
+                        .disabled(requestingMicrophone)
+                        .accessibilityLabel(micState == .notDetermined ? "请求麦克风授权" : "打开麦克风设置")
                     }
                 }
 
                 SettingsRowDivider()
 
-                SettingsFormRow(
-                    title: "系统音频录制",
-                    hint: "采集电脑播放声音且不压低外放音量需要此权限"
+                SettingsFormRow("系统音频录制",
+                    subtitle: "用于录制此 Mac 播放的声音。"
                 ) {
                     Button("打开系统设置") {
                         SystemPermissionHelper.openSystemAudioSettings()
                         store.collapseWorkspace()
                     }
                     .buttonStyle(NotchButtonStyle(role: .secondary))
+                    .accessibilityLabel("打开系统音频录制设置")
                 }
             }
+        }
+        .onChange(of: store.isWorkspaceExpanded, initial: true) { _, expanded in
+            if expanded { microphoneState = SystemPermissionHelper.microphoneState }
         }
     }
 
@@ -155,63 +192,45 @@ struct SettingsMonitorAndDataSections: View {
             SettingsPageHeader(title: "文件与数据")
 
             SettingsGroupCard("存储位置") {
-                HStack(spacing: NotchSpace.xs) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text("本地数据目录")
-                                .font(NotchType.bodyMedium)
-                                .foregroundStyle(NotchPalette.textPrimary)
-                            if isCustomDir {
-                                Text("自定义")
-                                    .font(NotchType.captionMedium)
-                                    .foregroundStyle(NotchPalette.accent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(NotchPalette.selectedTint, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                            }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: NotchSpace.xs) {
+                        Text("本地数据目录")
+                            .font(NotchType.bodyMedium)
+                            .foregroundStyle(NotchPalette.textPrimary)
+                        if isChangingDirectory {
+                            NotchStatusBadge(label: "迁移中", color: NotchPalette.warning)
+                        } else if isCustomDir {
+                            NotchStatusBadge(label: "自定义", color: NotchPalette.accent)
                         }
-                        Text(store.settings.dataDirectoryPath)
-                            .font(NotchType.captionMono)
-                            .foregroundStyle(NotchPalette.textTertiary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-
-                    Spacer(minLength: NotchSpace.xs)
-
-                    HStack(spacing: 6) {
+                        Spacer(minLength: 0)
                         Button("打开文件夹") {
-                            let url = URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
-                            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                            NSWorkspace.shared.open(url)
+                            openFolder(URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true))
                         }
-                        .buttonStyle(NotchButtonStyle(role: .secondary))
-
-                        Button("更换…") {
-                            chooseCustomDataDirectory()
-                        }
-                        .buttonStyle(NotchButtonStyle(role: .secondary))
-
                         if isCustomDir {
-                            Button("恢复默认") {
-                                resetCustomDataDirectory()
-                            }
-                            .buttonStyle(NotchButtonStyle(role: .secondary))
+                            Button("恢复默认", action: resetCustomDataDirectory)
                         }
+                        Button("更换…", action: chooseCustomDataDirectory)
+                            .disabled(store.services.dataDirectoryService == nil)
                     }
+                    .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
+                    .disabled(isChangingDirectory)
+                    Text(store.settings.dataDirectoryPath)
+                        .font(NotchType.captionMono)
+                        .foregroundStyle(NotchPalette.textSecondary)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(store.settings.dataDirectoryPath)
                 }
                 .padding(.vertical, NotchSpace.xs)
 
                 SettingsRowDivider()
 
-                SettingsFormRow(
-                    title: "待办收件箱",
-                    hint: "将 JSON 待办放入 todo-inbox 目录，应用每 2 秒自动导入并去重"
+                SettingsFormRow("待办收件箱",
+                    subtitle: "每 2 秒从 todo-inbox 自动导入 JSON 文件并去重。"
                 ) {
                     Button("打开收件箱") {
-                        let url = URL(fileURLWithPath: inboxPath, isDirectory: true)
-                        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                        NSWorkspace.shared.open(url)
+                        openFolder(URL(fileURLWithPath: inboxPath, isDirectory: true))
                     }
                     .buttonStyle(NotchButtonStyle(role: .secondary))
                 }
@@ -232,6 +251,15 @@ struct SettingsMonitorAndDataSections: View {
         }
     }
 
+    private func openFolder(_ url: URL) {
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            if !NSWorkspace.shared.open(url) { store.showNotice("无法打开文件夹") }
+        } catch {
+            store.showNotice("无法访问文件夹，请检查目录权限")
+        }
+    }
+
     private func chooseCustomDataDirectory() {
         guard let dirService = store.services.dataDirectoryService else { return }
         let panel = NSOpenPanel()
@@ -244,7 +272,9 @@ struct SettingsMonitorAndDataSections: View {
         panel.directoryURL = URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
         guard panel.runModal() == .OK, let picked = panel.url else { return }
 
+        isChangingDirectory = true
         Task { @MainActor in
+            defer { isChangingDirectory = false }
             do {
                 let target = try await dirService.switchDirectory(to: picked, migrateExisting: true)
                 var next = store.settings
@@ -259,7 +289,9 @@ struct SettingsMonitorAndDataSections: View {
 
     private func resetCustomDataDirectory() {
         guard let dirService = store.services.dataDirectoryService else { return }
+        isChangingDirectory = true
         Task { @MainActor in
+            defer { isChangingDirectory = false }
             do {
                 let target = try await dirService.resetToDefault(migrateExisting: true)
                 var next = store.settings
@@ -275,8 +307,8 @@ struct SettingsMonitorAndDataSections: View {
     private func promptRelaunchAfterDirectoryChange(newPath: String) {
         let alert = NSAlert()
         alert.alertStyle = .informational
-        alert.messageText = "数据目录已切换"
-        alert.informativeText = "已将数据迁移至：\n\(newPath)\n\n重启 NotchPanel 后立即生效。"
+        alert.messageText = "重启后使用新目录"
+        alert.informativeText = "\(newPath)\n\n重启前的新增内容仍会保存在原目录。"
         alert.addButton(withTitle: "立即重启")
         alert.addButton(withTitle: "稍后")
         if alert.runModal() == .alertFirstButtonReturn {
@@ -284,8 +316,12 @@ struct SettingsMonitorAndDataSections: View {
             if bundleURL.pathExtension == "app" {
                 let config = NSWorkspace.OpenConfiguration()
                 config.createsNewApplicationInstance = true
-                NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, _ in
-                    Task { @MainActor in NSApp.terminate(nil) }
+                NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { app, error in
+                    let opened = app != nil && error == nil
+                    Task { @MainActor in
+                        if opened { NSApp.terminate(nil) }
+                        else { store.showNotice("未能重启，请手动重新打开应用") }
+                    }
                 }
             } else {
                 store.showNotice("目录已更新，请重新启动应用")
@@ -298,19 +334,25 @@ struct SettingsMonitorAndDataSections: View {
     private var statDivider: some View {
         Rectangle()
             .fill(NotchPalette.separatorColor(for: contrast))
-            .frame(width: 0.5, height: 26)
+            .frame(width: contrast == .increased ? 1 : 0.5, height: 30)
+            .accessibilityHidden(true)
     }
 
     private func dataStatCell(title: String, value: String) -> some View {
         VStack(spacing: 3) {
             Text(value)
-                .font(NotchType.title)
+                .font(NotchType.display)
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .foregroundStyle(NotchPalette.textPrimary)
             Text(title)
-                .font(NotchType.caption)
-                .foregroundStyle(NotchPalette.textTertiary)
+                .font(NotchType.callout)
+                .foregroundStyle(NotchPalette.textSecondary)
         }
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
     }
 }

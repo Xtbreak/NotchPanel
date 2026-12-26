@@ -10,29 +10,37 @@ struct TodoDateTrigger<Label: View>: View {
 
     @ViewState private var isOpen = false
     @ViewState private var anchorView: NSView?
-    @ViewState private var panelController: TodoDateFloatingPanelController?
+    @ViewState private var panelController: AnchoredEditorPanelController?
 
     var body: some View {
         Button {
             if isOpen { close() } else { open() }
         } label: {
             label(isOpen)
-                .background(TodoDateAnchorFinder { anchorView = $0 })
+                .background(EditorPanelAnchor { anchorView = $0 })
         }
         .buttonStyle(.plain)
+        .notchFocusRing(radius: 12)
+        .accessibilityHint("选择或清除截止时间")
         .onDisappear { close() }
+        .onReceive(NotificationCenter.default.publisher(for: .notchClosePopovers)) { _ in
+            if panelController != nil { close() }
+        }
     }
 
     private func open() {
         guard let anchor = anchorView, let window = anchor.window else { return }
         let screenRect = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        let controller = TodoDateFloatingPanelController(
-            initialDate: deadline,
+        let calendarView = TodoObsidianCalendarView(initialDate: deadline) { chosen in
+            onSelect(chosen)
+            close()
+        }
+        let controller = AnchoredEditorPanelController(
             anchorScreenRect: screenRect,
-            onCommit: { chosen in
-                onSelect(chosen)
-                close()
-            },
+            panelWidth: TodoObsidianCalendarView.width,
+            maxHeight: 352,
+            owner: window,
+            rootView: AnyView(calendarView),
             onDismiss: { close() }
         )
         panelController = controller
@@ -47,293 +55,154 @@ struct TodoDateTrigger<Label: View>: View {
     }
 }
 
-private struct TodoDateAnchorFinder: NSViewRepresentable {
-    let onResolve: (NSView) -> Void
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { onResolve(view) }
-        return view
-    }
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { onResolve(nsView) }
-    }
-}
-
-@MainActor
-private final class TodoDateFloatingPanelController {
-    private let initialDate: Date?
-    private let anchorScreenRect: CGRect
-    private let onCommit: (Date?) -> Void
-    private let onDismiss: () -> Void
-    private var panel: NonActivatingPanel?
-    private var localKeyMonitor: Any?
-    private var localClickMonitor: Any?
-    private var globalClickMonitor: Any?
-
-    private static let panelSize = CGSize(width: 248, height: 334)
-
-    init(
-        initialDate: Date?,
-        anchorScreenRect: CGRect,
-        onCommit: @escaping (Date?) -> Void,
-        onDismiss: @escaping () -> Void
-    ) {
-        self.initialDate = initialDate
-        self.anchorScreenRect = anchorScreenRect
-        self.onCommit = onCommit
-        self.onDismiss = onDismiss
-    }
-
-    func show() {
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(anchorScreenRect.origin) })
-            ?? NSScreen.main ?? NSScreen.screens.first
-        let visibleFrame = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let width = Self.panelSize.width
-        let height = Self.panelSize.height
-        let gap: CGFloat = 6
-
-        let aboveY = anchorScreenRect.maxY + gap
-        let belowY = anchorScreenRect.minY - gap - height
-        let originY: CGFloat = (aboveY + height <= visibleFrame.maxY - 8)
-            ? aboveY
-            : (belowY >= visibleFrame.minY + 8 ? belowY : max(visibleFrame.minY + 8, min(aboveY, visibleFrame.maxY - height - 8)))
-        let originX = max(visibleFrame.minX + 10, min(anchorScreenRect.maxX - width, visibleFrame.maxX - width - 10))
-        let frame = CGRect(x: round(originX), y: round(originY), width: width, height: height)
-
-        let floating = NonActivatingPanel(
-            contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
-        )
-        floating.isOpaque = false
-        floating.backgroundColor = .clear
-        floating.hasShadow = true
-        floating.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 3)
-        floating.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        floating.hidesOnDeactivate = false
-
-        let hosting = NSHostingView(rootView: TodoObsidianCalendarView(initialDate: initialDate, onCommit: onCommit))
-        hosting.frame = CGRect(origin: .zero, size: frame.size)
-        floating.contentView = hosting
-        floating.alphaValue = 0
-        floating.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.14
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            floating.animator().alphaValue = 1
-        }
-        panel = floating
-        NotchDropdownRegistry.activePanelCount += 1
-        installMonitors()
-    }
-
-    func close() {
-        removeMonitors()
-        if let popup = panel {
-            popup.orderOut(nil)
-            panel = nil
-            NotchDropdownRegistry.activePanelCount = max(0, NotchDropdownRegistry.activePanelCount - 1)
-        }
-    }
-
-    private func installMonitors() {
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { self?.onDismiss(); return nil }
-            return event
-        }
-        localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self, let panel = self.panel else { return event }
-            let pt = NSEvent.mouseLocation
-            if !panel.frame.contains(pt) && !self.anchorScreenRect.contains(pt) { self.onDismiss() }
-            return event
-        }
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, let panel = self.panel else { return }
-                if !panel.frame.contains(NSEvent.mouseLocation) { self.onDismiss() }
-            }
-        }
-    }
-
-    private func removeMonitors() {
-        if let m = localKeyMonitor { NSEvent.removeMonitor(m); localKeyMonitor = nil }
-        if let m = localClickMonitor { NSEvent.removeMonitor(m); localClickMonitor = nil }
-        if let m = globalClickMonitor { NSEvent.removeMonitor(m); globalClickMonitor = nil }
-    }
-}
-
-/// 自绘黑曜石月历与时分选择器：支持跨月切换、快捷预设、今日高亮与 5 分钟步进
-private struct TodoObsidianCalendarView: View {
+/// 月历与时分共用同一选中时间，跨整点或跨月时保持预览和最终提交一致。
+struct TodoObsidianCalendarView: View {
+    static let width: CGFloat = 288
     let onCommit: (Date?) -> Void
-
     @ViewState private var selectedDate: Date
     @ViewState private var displayedMonth: Date
-    @ViewState private var selectedHour: Int
-    @ViewState private var selectedMinute: Int
-    @ViewState private var hoveredDayKey: String?
+    @ViewState private var hoveredDate: Date?
+    @ViewState private var hoveredPreset: String?
+    @FocusState private var gridFocused: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    private let calendar: Calendar = {
-        var cal = Calendar.current
-        cal.firstWeekday = 2
-        return cal
-    }()
-
-    private static let weekdaySymbols = ["一", "二", "三", "四", "五", "六", "日"]
+    private let calendar = Calendar.current
+    private static let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
 
     init(initialDate: Date?, onCommit: @escaping (Date?) -> Void) {
         self.onCommit = onCommit
         let seed = initialDate ?? TodoItem.defaultDeadline()
-        let cal = Calendar.current
-        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: seed)
-        let monthStart = cal.date(from: DateComponents(year: comps.year, month: comps.month, day: 1)) ?? seed
         _selectedDate = ViewState(initialValue: seed)
-        _displayedMonth = ViewState(initialValue: monthStart)
-        _selectedHour = ViewState(initialValue: comps.hour ?? 23)
-        _selectedMinute = ViewState(initialValue: comps.minute ?? 30)
+        _displayedMonth = ViewState(initialValue: seed)
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 5) {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
                 presetChip("今天 23:30") { applyPreset(TodoItem.defaultDeadline()) }
                 presetChip("明天 23:30") {
-                    if let t = calendar.date(byAdding: .day, value: 1, to: Date()) {
-                        applyPreset(TodoItem.defaultDeadline(from: t))
+                    if let next = calendar.date(byAdding: .day, value: 1, to: Date()) {
+                        applyPreset(TodoItem.defaultDeadline(from: next))
                     }
                 }
                 presetChip("+1 小时") { applyPreset(Date().addingTimeInterval(3600)) }
             }
-
             HStack {
-                navArrowButton("chevron.left") { stepMonth(-1) }
+                NotchIconButton(systemName: "chevron.left", size: 24, helpText: "上个月") { stepMonth(-1) }
                 Spacer()
-                Text(monthTitle)
+                Text("\(calendar.component(.year, from: displayedMonth)) 年 \(calendar.component(.month, from: displayedMonth)) 月" as String)
                     .font(NotchType.calloutSemibold)
                     .monospacedDigit()
                     .foregroundStyle(NotchPalette.textPrimary)
                 Spacer()
-                navArrowButton("chevron.right") { stepMonth(1) }
+                NotchIconButton(systemName: "chevron.right", size: 24, helpText: "下个月") { stepMonth(1) }
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                ForEach(Self.weekdaySymbols, id: \.self) { sym in
-                    Text(sym)
-                        .font(NotchType.captionMedium)
-                        .foregroundStyle(NotchPalette.textTertiary)
-                        .frame(height: 15)
-                }
-            }
+            monthGrid
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                ForEach(monthGridCells) { cell in
-                    if let date = cell.date {
-                        dayButton(cell: cell, date: date)
-                    } else {
-                        Color.clear.frame(height: 22)
-                    }
-                }
-            }
-
-            Rectangle().fill(NotchPalette.separator).frame(height: 0.5)
-
-            HStack(spacing: 6) {
-                Text("时间")
+            Rectangle().fill(NotchPalette.separatorColor(for: contrast)).frame(height: 1)
+            HStack(spacing: 4) {
+                Text(selectedDate, format: .dateTime.year().month(.twoDigits).day(.twoDigits))
                     .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.textTertiary)
-                Spacer()
-                timeStepper(value: selectedHour, range: 0...23, step: 1) { selectedHour = $0 }
-                Text(":")
-                    .font(NotchType.calloutMono)
-                    .foregroundStyle(NotchPalette.textTertiary)
-                timeStepper(value: selectedMinute, range: 0...59, step: 5) { selectedMinute = $0 }
+                    .monospacedDigit()
+                    .foregroundStyle(NotchPalette.textSecondary)
+                    .lineLimit(1)
+                    .accessibilityLabel("已选日期")
+                    .accessibilityValue(selectedDate.formatted(date: .complete, time: .omitted))
+                Spacer(minLength: 2)
+                timeStepper(.hour, unit: "小时", step: 1)
+                Text(":").font(NotchType.calloutMono).foregroundStyle(NotchPalette.textSecondary)
+                timeStepper(.minute, unit: "分钟", step: 5)
             }
 
             HStack(spacing: NotchSpace.xs) {
                 Button("不设截止") { onCommit(nil) }
                     .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
-
+                    .notchFocusRing(radius: 14)
                 Spacer()
-
-                Button("确定") { onCommit(composedDate()) }
-                    .buttonStyle(NotchButtonStyle(role: .primary, compact: true))
+                Button("确定") { onCommit(roundedToMinute) }
+                    .buttonStyle(NotchButtonStyle(role: .primary))
+                    .keyboardShortcut(.defaultAction)
+                    .notchFocusRing(radius: 14)
+                    .accessibilityValue(roundedToMinute.formatted(date: .complete, time: .shortened))
             }
         }
-        .padding(NotchSpace.sm)
-        .frame(width: 248, height: 334)
-        .background {
-            ZStack {
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                NotchPalette.surface3.opacity(0.96)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
-                .strokeBorder(NotchPalette.borderStrong, lineWidth: 0.75)
-        )
-        .preferredColorScheme(.dark)
+        .modifier(EditorPopoverChrome(width: Self.width, padding: 10))
+        .onAppear { gridFocused = true }
     }
 
-    private func dayButton(cell: DayCell, date: Date) -> some View {
-        let isSelected = calendar.isDate(date, inSameDayAs: selectedDate)
-        let isToday = calendar.isDateInToday(date)
-        let isHovered = hoveredDayKey == cell.id
+    private var monthGrid: some View {
+        let first = calendar.dateInterval(of: .month, for: displayedMonth)?.start ?? displayedMonth
+        let offset = (calendar.component(.weekday, from: first) + 5) % 7
+        let count = calendar.range(of: .day, in: .month, for: first)?.count ?? 0
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+            ForEach(Self.weekdays, id: \.self) { symbol in
+                Text(symbol)
+                    .font(NotchType.captionMedium)
+                    .foregroundStyle(NotchPalette.textTertiary)
+                    .frame(height: 16)
+                    .accessibilityHidden(true)
+            }
+            ForEach(0..<42, id: \.self) { index in
+                if index >= offset && index < offset + count,
+                   let date = calendar.date(byAdding: .day, value: index - offset, to: first) {
+                    dayButton(date)
+                } else {
+                    Color.clear.frame(height: 24).accessibilityHidden(true)
+                }
+            }
+        }
+        .focusable()
+        .focused($gridFocused)
+        .focusEffectDisabled()
+        .help("用方向键选择日期，按回车确定")
+        .accessibilityHint("用方向键选择日期，按回车确定")
+        .onMoveCommand { direction in
+            switch direction {
+            case .left: shiftSelection(.day, by: -1)
+            case .right: shiftSelection(.day, by: 1)
+            case .up: shiftSelection(.day, by: -7)
+            case .down: shiftSelection(.day, by: 7)
+            default: break
+            }
+        }
+    }
+
+    private func dayButton(_ date: Date) -> some View {
+        let selected = calendar.isDate(date, inSameDayAs: selectedDate)
+        let today = calendar.isDateInToday(date)
+        let shape = Circle()
         return Button {
-            selectedDate = date
+            let hour = calendar.component(.hour, from: selectedDate)
+            let minute = calendar.component(.minute, from: selectedDate)
+            if let newDate = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: date) {
+                applyPreset(newDate)
+            }
+            gridFocused = true
         } label: {
-            Text("\(cell.dayNumber)")
-                .font(NotchType.captionMono)
-                .foregroundStyle(
-                    isSelected
-                        ? NotchPalette.canvas
-                        : (isToday ? NotchPalette.accent : NotchPalette.textPrimary)
-                )
+            Text("\(calendar.component(.day, from: date))")
+                .font(NotchType.calloutMono)
+                .foregroundStyle(selected ? NotchPalette.ink : today ? NotchPalette.accent : NotchPalette.textPrimary)
                 .frame(maxWidth: .infinity)
-                .frame(height: 22)
-                .background(
-                    isSelected
-                        ? NotchPalette.accent
-                        : (isHovered ? NotchPalette.hoverOverlay : Color.clear),
-                    in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                )
+                .frame(height: 24)
+                .background(selected ? NotchPalette.buttonBlue : hoveredDate == date ? NotchPalette.hoverOverlay : Color.clear, in: shape)
                 .overlay {
-                    if isToday && !isSelected {
-                        RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                            .strokeBorder(NotchPalette.accent.opacity(0.55), lineWidth: 0.8)
+                    if today && !selected {
+                        shape.strokeBorder(NotchPalette.accent.opacity(0.75), lineWidth: 1)
+                    } else if selected && gridFocused {
+                        shape.strokeBorder(NotchPalette.textPrimary, lineWidth: 1)
                     }
                 }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hoveredDayKey = $0 ? cell.id : (hoveredDayKey == cell.id ? nil : hoveredDayKey) }
+        .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .onHover { hoveredDate = $0 ? date : (hoveredDate == date ? nil : hoveredDate) }
     }
 
-    private var monthTitle: String {
-        let comps = calendar.dateComponents([.year, .month], from: displayedMonth)
-        return "\(comps.year ?? 2026) 年 \(comps.month ?? 1) 月"
-    }
-
-    private struct DayCell: Identifiable {
-        let id: String
-        let date: Date?
-        let dayNumber: Int
-    }
-
-    private var monthGridCells: [DayCell] {
-        guard let range = calendar.range(of: .day, in: .month, for: displayedMonth),
-              let first = calendar.date(from: calendar.dateComponents([.year, .month], from: displayedMonth)) else {
-            return []
-        }
-        let leadingBlanks = (calendar.component(.weekday, from: first) + 5) % 7
-        var cells: [DayCell] = (0..<leadingBlanks).map { DayCell(id: "pre-\($0)", date: nil, dayNumber: 0) }
-        for day in range {
-            cells.append(DayCell(
-                id: "d-\(monthTitle)-\(day)",
-                date: calendar.date(byAdding: .day, value: day - 1, to: first),
-                dayNumber: day
-            ))
-        }
-        while cells.count < 42 {
-            cells.append(DayCell(id: "post-\(cells.count)", date: nil, dayNumber: 0))
-        }
-        return cells
+    private var roundedToMinute: Date {
+        calendar.dateInterval(of: .minute, for: selectedDate)?.start ?? selectedDate
     }
 
     private func stepMonth(_ delta: Int) {
@@ -343,71 +212,46 @@ private struct TodoObsidianCalendarView: View {
     }
 
     private func applyPreset(_ date: Date) {
-        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         selectedDate = date
-        selectedHour = comps.hour ?? 23
-        selectedMinute = comps.minute ?? 30
-        if let m = calendar.date(from: DateComponents(year: comps.year, month: comps.month, day: 1)) {
-            displayedMonth = m
-        }
+        displayedMonth = date
     }
 
-    private func composedDate() -> Date {
-        var comps = calendar.dateComponents([.year, .month, .day], from: selectedDate)
-        comps.hour = selectedHour
-        comps.minute = selectedMinute
-        comps.second = 0
-        return calendar.date(from: comps) ?? selectedDate
+    private func shiftSelection(_ component: Calendar.Component, by delta: Int) {
+        if let next = calendar.date(byAdding: component, value: delta, to: selectedDate) {
+            applyPreset(next)
+        }
     }
 
     private func presetChip(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .font(NotchType.captionMedium)
-            .foregroundStyle(NotchPalette.textSecondary)
-            .frame(maxWidth: .infinity)
-            .frame(height: 24)
-            .background(NotchPalette.surface1, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous).strokeBorder(NotchPalette.borderHairline, lineWidth: 0.6))
-            .buttonStyle(.plain)
+        Button(action: action) {
+            Text(title)
+                .font(NotchType.captionMedium)
+                .foregroundStyle(NotchPalette.textPrimary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(hoveredPreset == title ? NotchPalette.selectedTintHover : NotchPalette.surface1,
+                            in: Capsule(style: .circular))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveredPreset = $0 ? title : (hoveredPreset == title ? nil : hoveredPreset) }
+        .notchFocusRing(radius: 12)
     }
 
-    private func navArrowButton(_ symbol: String, action: @escaping () -> Void) -> some View {
-        NotchIconButton(systemName: symbol, size: 24, action: action)
-    }
-
-    private func timeStepper(value: Int, range: ClosedRange<Int>, step: Int, onChange: @escaping (Int) -> Void) -> some View {
+    private func timeStepper(_ component: Calendar.Component, unit: String, step: Int) -> some View {
         HStack(spacing: 2) {
-            Button {
-                let next = value - step
-                onChange(next < range.lowerBound ? range.upperBound - (range.upperBound % step) : next)
-            } label: {
-                Image(systemName: "minus")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(NotchPalette.textTertiary)
-                    .frame(width: 16, height: 22)
+            NotchIconButton(systemName: "minus", size: 24, helpText: "减少 \(step) \(unit)") {
+                shiftSelection(component, by: -step)
             }
-            .buttonStyle(.plain)
-
-            Text(String(format: "%02d", value))
-                .font(NotchType.captionMono)
-                .monospacedDigit()
+            Text(String(format: "%02d", calendar.component(component, from: selectedDate)))
+                .font(NotchType.calloutMono)
                 .foregroundStyle(NotchPalette.textPrimary)
                 .frame(width: 20)
-
-            Button {
-                let next = value + step
-                onChange(next > range.upperBound ? range.lowerBound : next)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(NotchPalette.textTertiary)
-                    .frame(width: 16, height: 22)
+                .accessibilityLabel("\(calendar.component(component, from: selectedDate)) \(unit)")
+            NotchIconButton(systemName: "plus", size: 24, helpText: "增加 \(step) \(unit)") {
+                shiftSelection(component, by: step)
             }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 2)
-        .frame(height: 24)
-        .background(NotchPalette.surface1, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous).strokeBorder(NotchPalette.borderHairline, lineWidth: 0.6))
+        .background(NotchPalette.surface1, in: Capsule(style: .circular))
     }
 }

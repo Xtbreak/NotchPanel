@@ -11,13 +11,16 @@ public enum NotchTheme {
     // MARK: - 尺寸与严格同心圆角体系
     public static let panelWidth: CGFloat = 840
     public static let panelHeight: CGFloat = 468
-    public static let outerCornerRadius: CGFloat = NotchRadius.panel // 20pt
-    public static let outerPadding: CGFloat = NotchSpace.xs          // 8pt（满足同心圆角 20 - 8 = 12pt）
-    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 12pt
+    public static let outerCornerRadius: CGFloat = NotchRadius.panel // 22pt
+    public static let outerPadding: CGFloat = NotchSpace.xs          // 8pt（满足同心圆角 22 - 8 = 14pt）
+    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 14pt
     public static let cardPadding: CGFloat = NotchSpace.sm           // 12pt
     public static let controlCornerRadius: CGFloat = NotchRadius.s   // 8pt
     /// 统一交互控件标准高度（按钮、下拉框、分段控件、输入框完全对齐）
     public static let controlHeight: CGFloat = 28
+    /// 笔记和录音历史列表共用双行节奏。
+    static let sidebarRowHeight: CGFloat = 48
+    static let sidebarLineSpacing: CGFloat = 3
     public static let settingsDropdownWidth: CGFloat = 180
     public static let settingsCompactDropdownWidth: CGFloat = 128
     /// 全应用唯一交互信号色（Signal Blue）
@@ -149,11 +152,11 @@ public enum NotchTheme {
         contrast: ColorSchemeContrast = .standard
     ) -> LinearGradient {
         let topAlpha: Double = contrast == .increased
-            ? (highlighted ? 0.30 : 0.20)
-            : (highlighted ? 0.14 : 0.08)
+            ? (highlighted ? 0.50 : 0.35)
+            : (highlighted ? 0.28 : 0.16)
         let midAlpha: Double = contrast == .increased
-            ? (highlighted ? 0.22 : 0.14)
-            : (highlighted ? 0.09 : 0.055)
+            ? (highlighted ? 0.36 : 0.28)
+            : (highlighted ? 0.16 : 0.065)
         return LinearGradient(
             stops: [
                 .init(color: Color.white.opacity(topAlpha), location: 0.0),
@@ -170,8 +173,8 @@ public enum NotchTheme {
         totalHeight: CGFloat,
         reduceTransparency: Bool = false
     ) -> LinearGradient {
-        let notchStop = min(0.18, max(0.06, notchHeight / max(totalHeight, 1)))
-        let blendStop = min(0.28, notchStop + 0.07)
+        let notchStop = min(0.13, max(0.02, (notchHeight - 8) / max(totalHeight, 1)))
+        let blendStop = min(0.20, notchStop + 0.043)
         let bodyAlpha: Double = reduceTransparency ? 1.0 : 0.96
         return LinearGradient(
             stops: [
@@ -249,7 +252,10 @@ public enum NotchFormatters {
     }
 
     public static func clockDuration(_ seconds: TimeInterval) -> String {
-        let total = max(0, Int(seconds))
+        let total = seconds.isFinite && seconds > 0 && seconds < Double(Int.max) ? Int(seconds) : 0
+        if total >= 3600 {
+            return String(format: "%lld:%02lld:%02lld", total / 3600, total / 60 % 60, total % 60)
+        }
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 }
@@ -269,7 +275,11 @@ public struct ObsidianCardModifier: ViewModifier {
         content
             .background {
                 ZStack {
-                    shape.fill(isSelected ? NotchPalette.surface2 : NotchPalette.surface1)
+                    if isSelected {
+                        shape.fill(NotchPalette.rowSelection)
+                    } else {
+                        shape.fill(NotchPalette.cardFill)
+                    }
 
                     if isHovered && !isSelected {
                         shape.fill(NotchPalette.hoverOverlay)
@@ -286,15 +296,18 @@ public struct ObsidianCardModifier: ViewModifier {
                         .allowsHitTesting(false)
                     }
                 }
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isSelected)
             }
             .overlay {
                 shape.strokeBorder(
-                    NotchPalette.borderColor(for: contrast, strong: isHovered || isSelected),
+                    NotchTheme.cardSpecularStroke(highlighted: isHovered || isSelected, contrast: contrast),
                     lineWidth: contrast == .increased ? 1.0 : 0.75
                 )
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isSelected)
+                .allowsHitTesting(false)
             }
-            .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
-            .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
     }
 }
 

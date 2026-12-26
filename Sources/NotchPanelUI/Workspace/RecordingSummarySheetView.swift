@@ -2,7 +2,7 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// 录音总结到笔记配置与生成浮层：左侧切换/新增样式预设，右侧自由编辑提示词，底部单行零位移状态反馈。
+/// 录音总结浮层。使用固定页脚反馈生成结果，避免调整提示词时按钮移位。
 public struct RecordingSummarySheetView: View {
     @Bindable public var store: AppStore
     public let recording: RecordingItem
@@ -11,8 +11,9 @@ public struct RecordingSummarySheetView: View {
     @ViewState private var presets: [SummaryPromptPreset]
     @ViewState private var selectedID: String
     @ViewState private var hoveredPresetID: String?
-    @ViewState private var isGenerating = false
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var statusMessage: (isError: Bool, text: String)?
+    private var isGenerating: Bool { store.isGeneratingSummary }
 
     public init(store: AppStore, recording: RecordingItem, onClose: @escaping () -> Void) {
         self.store = store
@@ -47,46 +48,47 @@ public struct RecordingSummarySheetView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 10) {
             headerBar
 
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: NotchSpace.sm) {
                 presetSidebar
-                    .frame(width: 212)
+                    .frame(width: 184)
                 presetEditorPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(height: 236)
+            .frame(maxHeight: .infinity)
 
             Rectangle()
-                .fill(NotchTheme.subtleBorder)
+                .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(height: 0.5)
 
             footerBar
         }
         .padding(.horizontal, NotchSpace.md)
-        .padding(.vertical, 14)
-        .frame(width: 752)
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, NotchSpace.sm)
+        .frame(maxWidth: 752, maxHeight: 360)
         .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
+        .padding(.horizontal, NotchSpace.sm)
+        .padding(.vertical, 6)
         .preferredColorScheme(.dark)
     }
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: NotchSpace.xs) {
+            NotchMedallion(symbol: "sparkles", size: 28)
             Text("总结录音到笔记")
-                .font(NotchType.headline)
+                .font(NotchType.title)
+                .fixedSize()
                 .foregroundStyle(NotchPalette.textPrimary)
             Text(recording.title)
-                .font(NotchType.caption)
-                .foregroundStyle(NotchPalette.textTertiary)
+                .font(NotchType.calloutRegular)
+                .foregroundStyle(NotchPalette.textSecondary)
                 .lineLimit(1)
-            Spacer()
+                .help(recording.title)
+            Spacer(minLength: 0)
             NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)") {
-                if !isGenerating {
-                    persistPresets()
-                    onClose()
-                }
+                if !isGenerating { onClose() }
             }
             .disabled(isGenerating)
         }
@@ -96,7 +98,7 @@ public struct RecordingSummarySheetView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("总结样式")
-                    .font(NotchType.calloutSemibold)
+                    .font(NotchType.bodySemibold)
                     .foregroundStyle(NotchPalette.textPrimary)
                 Spacer()
                 Button {
@@ -108,64 +110,84 @@ public struct RecordingSummarySheetView: View {
                         Text("新建")
                             .font(NotchType.captionMedium)
                     }
-                    .foregroundStyle(NotchPalette.accent)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NotchButtonStyle(role: .ghost, compact: true))
                 .disabled(isGenerating)
             }
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 4) {
-                    ForEach(presets) { preset in
-                        presetRow(preset)
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    VStack(spacing: 4) {
+                        ForEach(presets) { preset in
+                            presetRow(preset).id(preset.id)
+                        }
                     }
+                    .padding(.vertical, 2)
                 }
+                .notchScroll(trailingGutter: NotchSpace.xs)
+                .onChange(of: selectedID, initial: true) { _, id in proxy.scrollTo(id) }
             }
         }
         .padding(10)
         .frame(maxHeight: .infinity, alignment: .topLeading)
-        .obsidianCard(cornerRadius: NotchRadius.m)
+        .obsidianCard(cornerRadius: NotchRadius.l)
     }
 
     private func presetRow(_ preset: SummaryPromptPreset) -> some View {
         let selected = preset.id == selectedID
         let hovered = hoveredPresetID == preset.id
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-        return HStack(spacing: 6) {
-            Capsule(style: .continuous)
-                .fill(selected ? NotchPalette.accent : Color.clear)
-                .frame(width: 2, height: 16)
-
-            Text(preset.name.isEmpty ? "未命名样式" : preset.name)
-                .font(selected ? NotchType.calloutSemibold : NotchType.callout)
-                .foregroundStyle(selected ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-                .lineLimit(1)
-            Spacer(minLength: 2)
-            if !preset.isBuiltIn && presets.count > 1 && hovered && !isGenerating {
-                NotchIconButton(systemName: "trash", tint: NotchPalette.danger, size: 22, helpText: "删除样式") {
-                    deletePreset(id: preset.id)
+        let name = preset.name.isEmpty ? "未命名样式" : preset.name
+        return HStack(spacing: NotchSpace.xxs) {
+            Button {
+                selectedID = preset.id
+                statusMessage = nil
+            } label: {
+                HStack(spacing: NotchSpace.xs) {
+                    NotchMedallion(symbol: symbol(for: preset), isSelected: selected, size: 22)
+                    Text(name)
+                        .font(selected ? NotchType.calloutSemibold : NotchType.callout)
+                        .foregroundStyle(selected ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .notchFocusRing(radius: 12)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help(preset.summary.isEmpty ? name : name + "\n" + preset.summary)
+            .disabled(isGenerating)
+            if !preset.isBuiltIn && presets.count > 1 {
+                ZStack {
+                    if hovered || selected {
+                        NotchIconButton(systemName: "trash", tint: NotchPalette.danger, size: 24, helpText: "删除样式") {
+                            deletePreset(id: preset.id)
+                        }
+                        .disabled(isGenerating)
+                    }
+                }
+                .frame(width: 24, height: 24)
             }
         }
-        .padding(.leading, NotchSpace.xxs)
-        .padding(.trailing, NotchSpace.xs)
-        .frame(height: 30)
-        .background(
-            selected ? NotchPalette.surface2 : (hovered ? NotchPalette.hoverOverlay : Color.clear),
-            in: shape
-        )
-        .contentShape(shape)
+        .padding(.horizontal, NotchSpace.xxs)
+        .notchSelectionRow(selected: selected, hovered: hovered)
         .onHover { hoveredPresetID = $0 ? preset.id : (hoveredPresetID == preset.id ? nil : hoveredPresetID) }
-        .onTapGesture {
-            guard !isGenerating else { return }
-            selectedID = preset.id
-            statusMessage = nil
-            persistPresets()
+    }
+
+    private func symbol(for preset: SummaryPromptPreset) -> String {
+        switch preset.id {
+        case "meeting-minutes": "person.2.fill"
+        case "structured-notes": "list.bullet.indent"
+        case "action-checklist": "checklist"
+        case "executive-brief": "text.alignleft"
+        default: "doc.text"
         }
     }
 
     private var presetEditorPane: some View {
-        let idx = selectedIndex
+        let activeID = selectedPreset.id
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: NotchSpace.xxs) {
                 Text("样式名称")
@@ -173,12 +195,10 @@ public struct RecordingSummarySheetView: View {
                     .foregroundStyle(NotchPalette.textSecondary)
                 ObsidianAPITextField(
                     placeholder: "例如：周会纪要",
-                    text: Binding(
-                        get: { presets[idx].name },
-                        set: { presets[idx].name = $0 }
-                    ),
+                    text: binding(for: activeID, field: \.name),
                     disabled: isGenerating
                 )
+                .accessibilityLabel("样式名称")
             }
 
             VStack(alignment: .leading, spacing: NotchSpace.xxs) {
@@ -192,6 +212,7 @@ public struct RecordingSummarySheetView: View {
                             restoreSelectedBuiltIn()
                         }
                         .buttonStyle(.plain)
+                        .notchFocusRing()
                         .font(NotchType.captionMedium)
                         .foregroundStyle(NotchPalette.warning)
                         .disabled(isGenerating)
@@ -200,49 +221,45 @@ public struct RecordingSummarySheetView: View {
                         persistPresets()
                         statusMessage = (false, "已保存样式「\(selectedPreset.name.isEmpty ? "未命名样式" : selectedPreset.name)」")
                     }
-                    .buttonStyle(.plain)
-                    .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.textPrimary.opacity(0.86))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                            .strokeBorder(NotchPalette.borderHairline, lineWidth: 0.6)
-                    )
+                    .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
                     .disabled(isGenerating)
                 }
 
                 ObsidianPromptTextEditor(
-                    text: Binding(
-                        get: { presets[idx].systemPrompt },
-                        set: { presets[idx].systemPrompt = $0 }
-                    ),
+                    text: binding(for: activeID, field: \.systemPrompt),
                     disabled: isGenerating
                 )
+                .id(activeID)
+                .accessibilityLabel("总结提示词")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(NotchPalette.inset, in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                        .strokeBorder(NotchPalette.borderHairline, lineWidth: 0.75)
+                        .strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75)
                 )
             }
         }
         .padding(NotchSpace.sm)
-        .obsidianCard(cornerRadius: NotchRadius.m)
+        .obsidianCard(cornerRadius: NotchRadius.l)
+    }
+
+    // 样式变更后旧文本编辑器仍可能回调，仅回写到同一 ID。
+    private func binding(for id: String, field: WritableKeyPath<SummaryPromptPreset, String>) -> Binding<String> {
+        Binding(
+            get: { presets.first(where: { $0.id == id })?[keyPath: field] ?? "" },
+            set: { value in
+                guard let index = presets.firstIndex(where: { $0.id == id }) else { return }
+                presets[index][keyPath: field] = value
+                statusMessage = nil
+            }
+        )
     }
 
     private var footerBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
-                if isGenerating {
-                    ProgressView()
-                        .controlSize(.mini)
-                    Text("正在按「\(selectedPreset.name)」总结并生成笔记...")
-                        .font(NotchType.captionMedium)
-                        .foregroundStyle(NotchPalette.accent)
-                        .lineLimit(1)
-                } else if let status = statusMessage {
+                if let status = statusMessage {
                     Image(systemName: status.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(status.isError ? NotchPalette.danger : NotchPalette.success)
@@ -252,31 +269,28 @@ public struct RecordingSummarySheetView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(status.text)
-                } else {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NotchPalette.success)
-                    Text("模型：\(store.settings.naming.model)")
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .lineLimit(1)
                 }
             }
             .frame(height: 18)
 
             Spacer(minLength: 8)
 
-            Button("取消") {
-                persistPresets()
-                onClose()
-            }
-            .buttonStyle(NotchPillButtonStyle(prominent: false))
-            .disabled(isGenerating)
+            Button("取消", action: onClose)
+                .buttonStyle(NotchButtonStyle(role: .secondary))
+                .fixedSize()
+                .disabled(isGenerating)
 
-            Button(isGenerating ? "生成中..." : "生成并写入笔记") {
+            Button {
                 runSummary()
+            } label: {
+                Text(isGenerating ? "生成中…" : "生成并写入笔记")
+                    .lineLimit(1)
+                    .frame(width: 88)
             }
-            .buttonStyle(NotchPillButtonStyle(prominent: true))
+            .buttonStyle(NotchButtonStyle(role: .primary))
+            .fixedSize()
+            .help("使用 \(store.settings.naming.model) 生成笔记")
+            .keyboardShortcut(.return, modifiers: .command)
             .disabled(isGenerating)
         }
     }
@@ -297,7 +311,6 @@ public struct RecordingSummarySheetView: View {
         presets.append(custom)
         selectedID = custom.id
         statusMessage = nil
-        persistPresets()
     }
 
     private func deletePreset(id: String) {
@@ -307,13 +320,11 @@ public struct RecordingSummarySheetView: View {
             selectedID = presets[0].id
         }
         statusMessage = nil
-        persistPresets()
     }
 
     private func restoreSelectedBuiltIn() {
         guard let original = builtInOriginal else { return }
         presets[selectedIndex] = original
-        persistPresets()
         statusMessage = (false, "已恢复「\(original.name)」默认提示词")
     }
 
@@ -322,13 +333,14 @@ public struct RecordingSummarySheetView: View {
     }
 
     private func runSummary() {
+        guard !isGenerating else { return }
         persistPresets()
         let activePreset = selectedPreset
-        isGenerating = true
+        store.isGeneratingSummary = true
         statusMessage = nil
-        Task {
+        Task { @MainActor in
+            defer { store.isGeneratingSummary = false }
             let errorText = await store.summarizeRecordingToNote(recordingID: recording.id, preset: activePreset)
-            isGenerating = false
             if let errorText {
                 statusMessage = (true, errorText)
             }

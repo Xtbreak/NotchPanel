@@ -2,7 +2,7 @@ import NotchPanelCore
 import SwiftUI
 
 /// 刘海常驻微交互条：
-/// - 总宽度固定为 physicalNotchWidth + 22pt，右侧严格 0pt 贴合物理刘海
+/// - 总宽度固定为 physicalNotchWidth + 28pt，右侧严格 0pt 贴合物理刘海
 /// - 左侧 22pt 固定黑底内居中排布同心额度环（单来源粗单环，双来源外环 + 内环），录音黄灯置于环心
 /// - 额度环按「充足（绿）/ 一般（黄）/ 不足（红）」三档着色
 /// - 开始录音时环心黄灯清晰闪 1 下后常亮，结束录音时快闪 2 下后熄灭
@@ -50,6 +50,15 @@ public struct NotchBarView: View {
         isAIMonitorEnabled ? Array(barSlots.prefix(2)) : []
     }
 
+    private var statusDescription: String {
+        var labels = [isRecording ? (isRecordingPaused ? "录音已暂停" : "正在录音") : "未录音"]
+        for slot in activeSlots {
+            let remaining = slot.remainingPercent.map { "剩余 \(Int($0.rounded()))%" } ?? "额度未知"
+            labels.append(slot.source.displayName + remaining)
+        }
+        return labels.joined(separator: "，")
+    }
+
     public var body: some View {
         let bottomRadius = min(10, floor(geometry.notchHeight * 0.34))
         return ZStack(alignment: .leading) {
@@ -83,21 +92,26 @@ public struct NotchBarView: View {
             height: geometry.collapsedBarFrame.height
         )
         .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("NotchPanel 工作台")
+        .accessibilityValue(statusDescription)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onTap() }
         .onTapGesture {
             onTap()
         }
-        .onAppear {
-            if isRecording {
-                recordingDotOpacity = isRecordingPaused ? 0.45 : 0.92
-                recordingDotScale = 1.0
-                recordingDotGlow = isRecordingPaused ? 0.15 : 0.45
-            }
-        }
+        .onAppear { settleRecordingDot() }
         .onDisappear {
-            recordingFlashTask?.cancel()
-            recordingFlashTask = nil
-            blinkTasks.values.forEach { $0.cancel() }
-            blinkTasks.removeAll()
+            settleRecordingDot()
+            cancelBlinks(except: [])
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            guard reduced else { return }
+            settleRecordingDot()
+            cancelBlinks(except: [])
+        }
+        .onChange(of: activeSlots.map(\.source)) { _, sources in
+            cancelBlinks(except: sources)
         }
         .onChange(of: isRecording) { oldValue, newValue in
             guard oldValue != newValue else { return }
@@ -109,7 +123,10 @@ public struct NotchBarView: View {
         }
         .onChange(of: isRecordingPaused) { _, paused in
             guard isRecording else { return }
-            withAnimation(.easeInOut(duration: 0.18)) {
+            recordingFlashTask?.cancel()
+            recordingFlashTask = nil
+            recordingDotScale = 1
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                 recordingDotOpacity = paused ? 0.45 : 0.92
                 recordingDotGlow = paused ? 0.15 : 0.45
             }
@@ -170,7 +187,7 @@ public struct NotchBarView: View {
             return max(0.06, min(1.0, CGFloat(remaining / 100.0)))
         }()
 
-        let ringProgress: CGFloat = isNotifying ? 1.0 : normalProgress
+        let ringProgress: CGFloat = isNotifying && !reduceMotion ? 1.0 : normalProgress
         let strokeColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
         let ringOpacity: Double = isNotifying ? (0.16 + 0.84 * brightness) : 1.0
         let glowColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
@@ -182,21 +199,21 @@ public struct NotchBarView: View {
             Circle()
                 .stroke(trackColor, lineWidth: lineWidth)
 
-            if ringProgress > 0 {
-                Circle()
-                    .trim(from: 1 - ringProgress, to: 1)
-                    .stroke(
-                        strokeColor,
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .animation(.easeInOut(duration: 0.24), value: ringProgress)
-            }
+            // 保留同一条弧，耗尽时也能从原位置收回。消息拉满和回落沿用通知本身的时序。
+            Circle()
+                .trim(from: 1 - ringProgress, to: 1)
+                .stroke(
+                    strokeColor,
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .opacity(ringProgress > 0 ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: normalProgress)
         }
         .frame(width: pathDiameter, height: pathDiameter)
         .opacity(ringOpacity)
         .overlay {
-            if isNotifying && brightness > 0.55 {
+            if isNotifying {
                 Circle()
                     .stroke(glowColor.opacity(0.85 * brightness), lineWidth: lineWidth + 1.0)
                     .frame(width: pathDiameter, height: pathDiameter)
@@ -206,20 +223,29 @@ public struct NotchBarView: View {
         }
     }
 
+    private func settleRecordingDot() {
+        recordingFlashTask?.cancel()
+        recordingFlashTask = nil
+        recordingDotScale = 1
+        recordingDotOpacity = isRecording ? (isRecordingPaused ? 0.45 : 0.92) : 0
+        recordingDotGlow = isRecording ? (isRecordingPaused ? 0.15 : 0.45) : 0
+    }
+
+    private func cancelBlinks(except sources: [AgentSource]) {
+        for source in Array(blinkTasks.keys) where !sources.contains(source) {
+            blinkTasks.removeValue(forKey: source)?.cancel()
+            notifyingSources.remove(source)
+            blinkBrightness.removeValue(forKey: source)
+        }
+    }
+
     /// 开始录音：环心黄灯清晰闪 1 下，随后稳定常亮
     private func triggerRecordingStartFlash() {
+        guard !reduceMotion else { return settleRecordingDot() }
         recordingFlashTask?.cancel()
         recordingFlashTask = Task { @MainActor in
-            defer { recordingFlashTask = nil }
-
-            if reduceMotion {
-                withAnimation(.easeOut(duration: 0.16)) {
-                    recordingDotOpacity = isRecordingPaused ? 0.45 : 0.92
-                    recordingDotScale = 1.0
-                    recordingDotGlow = isRecordingPaused ? 0.15 : 0.45
-                }
-                return
-            }
+            guard !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { recordingFlashTask = nil } }
 
             withAnimation(.easeOut(duration: 0.08)) {
                 recordingDotOpacity = 1.0
@@ -247,18 +273,11 @@ public struct NotchBarView: View {
 
     /// 结束录音：环心黄灯清晰快闪 2 下，随后熄灭
     private func triggerRecordingStopDoubleFlash() {
+        guard !reduceMotion else { return settleRecordingDot() }
         recordingFlashTask?.cancel()
         recordingFlashTask = Task { @MainActor in
-            defer { recordingFlashTask = nil }
-
-            if reduceMotion {
-                withAnimation(.easeOut(duration: 0.18)) {
-                    recordingDotOpacity = 0
-                    recordingDotScale = 1.0
-                    recordingDotGlow = 0
-                }
-                return
-            }
+            guard !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { recordingFlashTask = nil } }
 
             // 先短促熄灭与常亮态拉开边界，再执行两次清晰明暗闪烁
             withAnimation(.easeIn(duration: 0.05)) {
@@ -296,24 +315,18 @@ public struct NotchBarView: View {
 
     /// 对应来源环消息通知：平滑拉满至 100% 满环 → 满环清晰闪烁约 2 秒 → 平滑收回原剩余弧度
     private func triggerCorrespondingBlink(for source: AgentSource) {
-        let targetSource: AgentSource
-        if activeSlots.contains(where: { $0.source == source }) {
-            targetSource = source
-        } else if activeSlots.count == 1, let fallback = activeSlots.first?.source {
-            targetSource = fallback
-        } else {
-            return
-        }
-
+        guard activeSlots.contains(where: { $0.source == source }) else { return }
+        let targetSource = source
         blinkTasks[targetSource]?.cancel()
         blinkTasks[targetSource] = Task { @MainActor in
+            guard !Task.isCancelled else { return }
             defer {
-                blinkTasks.removeValue(forKey: targetSource)
+                if !Task.isCancelled { blinkTasks.removeValue(forKey: targetSource) }
             }
 
             // 1. 拉满至 100% 满环
             blinkBrightness[targetSource] = 1.0
-            withAnimation(.easeOut(duration: 0.22)) {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                 _ = notifyingSources.insert(targetSource)
             }
             try? await Task.sleep(for: .milliseconds(220))
@@ -340,9 +353,9 @@ public struct NotchBarView: View {
 
             guard !Task.isCancelled else { return }
             // 3. 平滑收回至原本剩余额度弧度与颜色
-            withAnimation(.easeInOut(duration: 0.28)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
                 notifyingSources.remove(targetSource)
-                blinkBrightness[targetSource] = 1.0
+                blinkBrightness.removeValue(forKey: targetSource)
             }
         }
     }

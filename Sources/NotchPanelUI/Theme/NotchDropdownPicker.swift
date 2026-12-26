@@ -24,6 +24,8 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    private var unavailable: Bool { isDisabled || !isEnabled || options.isEmpty }
     @ViewState private var isOpen = false
     @ViewState private var isTriggerHovered = false
     @ViewState private var triggerAnchorView: NSView?
@@ -47,13 +49,13 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
 
     public var body: some View {
         Button {
-            guard !isDisabled else { return }
+            guard !unavailable else { return }
             toggleMenu()
         } label: {
             HStack(spacing: NotchSpace.xs) {
                 Text(selectedTitle)
                     .font(NotchType.callout)
-                    .foregroundStyle(isDisabled ? NotchPalette.textDisabled : NotchPalette.textPrimary)
+                    .foregroundStyle(unavailable ? NotchPalette.textDisabled : NotchPalette.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
 
@@ -62,21 +64,24 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(isOpen ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: isOpen)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(minWidth: width ?? 120, maxWidth: width ?? .infinity, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
                 ZStack {
-                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                    Capsule(style: .circular)
                         .fill(isOpen ? NotchPalette.surface2 : NotchPalette.surface1)
-                    if isTriggerHovered && !isOpen && !isDisabled {
-                        RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                    if isTriggerHovered && !isOpen && !unavailable {
+                        Capsule(style: .circular)
                             .fill(NotchPalette.hoverOverlay)
                     }
                 }
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isOpen)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isTriggerHovered)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                Capsule(style: .circular)
                     .strokeBorder(
                         isOpen
                             ? NotchPalette.accent.opacity(0.45)
@@ -84,16 +89,23 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                         lineWidth: contrast == .increased ? 1.0 : 0.75
                     )
             }
-            .contentShape(RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
+            .contentShape(Capsule(style: .circular))
             .background(AnchorViewFinder { view in
                 triggerAnchorView = view
             })
         }
-        .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.40 : 1.0)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isTriggerHovered)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isOpen)
+        .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
+        .disabled(unavailable)
+        .notchFocusRing(radius: NotchRadius.pill)
+        .help(selectedTitle)
+        .accessibilityLabel(selectedTitle)
+        .accessibilityValue(isOpen ? "已展开" : "已折叠")
+        .onReceive(NotificationCenter.default.publisher(for: .notchClosePopovers)) { _ in
+            if isOpen { closeMenu() }
+        }
+        .onChange(of: unavailable) { _, disabled in
+            if disabled && isOpen { closeMenu() }
+        }
         .onHover { isTriggerHovered = $0 }
         .onDisappear { closeMenu() }
     }
@@ -153,10 +165,27 @@ private struct AnchorViewFinder: NSViewRepresentable {
 @MainActor
 final class DropdownMenuState<Value: Hashable>: ObservableObject {
     @Published var focusedIndex: Int
-    @Published var hoveredIndex: Int?
+    @Published var scrollRequest = 0
+    private var pointerAtKeyPress: NSPoint?
 
     init(focusedIndex: Int) {
         self.focusedIndex = focusedIndex
+    }
+
+    func step(_ delta: Int, count: Int) {
+        guard count > 0 else { return }
+        pointerAtKeyPress = NSEvent.mouseLocation
+        focusedIndex = (focusedIndex + count + delta) % count
+        scrollRequest &+= 1
+    }
+
+    func highlightUnderPointer(_ index: Int) {
+        // 方向键滚动会把另一行送到静止指针下，不能让它抢走键盘焦点。
+        if let point = pointerAtKeyPress {
+            guard point != NSEvent.mouseLocation else { return }
+            pointerAtKeyPress = nil
+        }
+        if focusedIndex != index { focusedIndex = index }
     }
 }
 
@@ -194,8 +223,8 @@ final class DropdownFloatingPanelController<Value: Hashable> {
     }
 
     private func measuredContentWidth() -> CGFloat {
-        let titleFont = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
-        let subFont = NSFont.systemFont(ofSize: 10, weight: .regular)
+        let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let subFont = NSFont.systemFont(ofSize: 11, weight: .regular)
         var maxTextWidth: CGFloat = 0
         for option in options {
             let titleWidth = (option.title as NSString).size(withAttributes: [.font: titleFont]).width
@@ -209,37 +238,28 @@ final class DropdownFloatingPanelController<Value: Hashable> {
     }
 
     func show() {
-        let targetWidth = min(max(preferredWidth, measuredContentWidth()), 320)
+        let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorScreenRect) }) ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 940)
+        let contentWidth = measuredContentWidth()
+        let height = options.reduce(CGFloat(6)) { $0 + $1.rowHeight + 2 }
+        func placedFrame(track: CGFloat) -> CGRect {
+            let requested = CGSize(width: min(max(preferredWidth, contentWidth + track), 320), height: height)
+            return DropdownPlacement.frame(for: requested, at: anchorScreenRect, visible: visible)
+        }
+        var frame = placedFrame(track: 0)
+        if frame.height < height {
+            frame = placedFrame(track: NotchScrollMetrics.trackThickness(for: NSScroller.preferredScrollerStyle))
+        }
         let menuView = DropdownMenuListView(
             options: options,
             selectedValue: selectedValue,
             state: state,
-            menuWidth: targetWidth,
+            menuWidth: frame.width,
+            menuHeight: frame.height,
             onSelect: onSelect
         )
         let host = NSHostingView(rootView: menuView)
-        let fitting = host.fittingSize
-        let menuSize = CGSize(
-            width: targetWidth,
-            height: min(max(fitting.height, 36), 260)
-        )
-
-        let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorScreenRect) }) ?? NSScreen.main
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 940)
-
-        // 当展开菜单比触发框更宽时，右缘与触发框对齐并向左平滑延展，避免探出面板右侧
-        var originX = menuSize.width > anchorScreenRect.width + 1
-            ? (anchorScreenRect.maxX - menuSize.width)
-            : anchorScreenRect.minX
-        if originX + menuSize.width > visible.maxX - 8 {
-            originX = anchorScreenRect.maxX - menuSize.width
-        }
-        originX = max(visible.minX + 8, originX)
-
-        let belowY = anchorScreenRect.minY - 4 - menuSize.height
-        let originY = belowY >= visible.minY + 8 ? belowY : (anchorScreenRect.maxY + 4)
-
-        let frame = CGRect(x: round(originX), y: round(originY), width: ceil(menuSize.width), height: ceil(menuSize.height))
+        host.sizingOptions = []
         let popup = NonActivatingPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -266,7 +286,7 @@ final class DropdownFloatingPanelController<Value: Hashable> {
             popup.alphaValue = 0
             popup.orderFrontRegardless()
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.13
+                ctx.duration = NotchMotion.fastDuration
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 popup.animator().alphaValue = 1
             }
@@ -290,16 +310,16 @@ final class DropdownFloatingPanelController<Value: Hashable> {
         localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !self.options.isEmpty else { return event }
             switch event.keyCode {
+            case 48: // Preserve normal Tab traversal after closing the menu.
+                self.onDismiss()
+                return event
             case 53: // Esc
                 self.onDismiss()
                 return nil
-            case 125: // Down
-                self.state.focusedIndex = (self.state.focusedIndex + 1) % self.options.count
+            case 125, 126: // Down / Up
+                self.state.step(event.keyCode == 125 ? 1 : -1, count: self.options.count)
                 return nil
-            case 126: // Up
-                self.state.focusedIndex = (self.state.focusedIndex - 1 + self.options.count) % self.options.count
-                return nil
-            case 36, 49: // Enter / Space
+            case 36, 76, 49: // Enter / Space
                 let idx = self.state.focusedIndex
                 if self.options.indices.contains(idx) {
                     self.onSelect(self.options[idx].value)
@@ -338,81 +358,4 @@ final class DropdownFloatingPanelController<Value: Hashable> {
 @MainActor
 enum NotchDropdownRegistry {
     static var activePanelCount: Int = 0
-}
-
-private struct DropdownMenuListView<Value: Hashable>: View {
-    let options: [NotchDropdownOption<Value>]
-    let selectedValue: Value
-    @ObservedObject var state: DropdownMenuState<Value>
-    let menuWidth: CGFloat
-    let onSelect: (Value) -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                let isSelected = option.value == selectedValue
-                let isHighlighted = state.hoveredIndex == index || state.focusedIndex == index
-
-                Button {
-                    onSelect(option.value)
-                } label: {
-                    HStack(spacing: NotchSpace.xs) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option.title)
-                                .font(isSelected ? NotchType.calloutSemibold : NotchType.calloutRegular)
-                                .foregroundStyle(isSelected ? NotchPalette.textPrimary : NotchPalette.textPrimary.opacity(0.88))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-
-                            if let subtitle = option.subtitle, !subtitle.isEmpty {
-                                Text(subtitle)
-                                    .font(NotchType.caption)
-                                    .foregroundStyle(NotchPalette.textTertiary)
-                                    .lineLimit(1)
-                            }
-                        }
-
-                        Spacer(minLength: NotchSpace.xs)
-
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(NotchPalette.accent)
-                            .opacity(isSelected ? 1 : 0)
-                            .frame(width: 12)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(
-                        isHighlighted ? NotchPalette.hoverOverlay : Color.clear,
-                        in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { hovering in
-                    state.hoveredIndex = hovering ? index : (state.hoveredIndex == index ? nil : state.hoveredIndex)
-                    if hovering { state.focusedIndex = index }
-                }
-            }
-        }
-        .padding(NotchSpace.xxs)
-        .frame(width: menuWidth)
-        .background {
-            ZStack {
-                if !reduceTransparency {
-                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                }
-                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
-                .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
-        }
-        .preferredColorScheme(.dark)
-    }
 }

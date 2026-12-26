@@ -5,12 +5,12 @@ public struct NotesWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var searchQuery = ""
     @ViewState private var selectedCategory: CategoryFilterSelection = .all
     @ViewState private var isSourceMode = false
     @ViewState private var isSearchHovered = false
-    @ViewState private var isHeaderHovered = false
+    @ViewState private var isNewNoteHovered = false
+    @FocusState private var isTitleFocused: Bool
     @FocusState private var isSearchFocused: Bool
 
     public init(store: AppStore) {
@@ -18,13 +18,13 @@ public struct NotesWorkspaceView: View {
     }
 
     private var filteredNotes: [NoteItem] {
-        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.notes.filter { note in
             guard selectedCategory.matches(groupName: note.groupName) else { return false }
             guard !q.isEmpty else { return true }
-            return note.title.lowercased().contains(q)
-                || note.groupName.lowercased().contains(q)
-                || note.content.lowercased().contains(q)
+            return note.title.localizedCaseInsensitiveContains(q)
+                || note.groupName.localizedCaseInsensitiveContains(q)
+                || note.content.localizedCaseInsensitiveContains(q)
         }
     }
 
@@ -48,24 +48,53 @@ public struct NotesWorkspaceView: View {
     }
 
     public var body: some View {
+        let visibleNotes = filteredNotes
+        let categories = store.noteCategories
         HStack(spacing: 0) {
-            sidebar
-                .frame(width: 244)
+            sidebar(notes: visibleNotes, categories: categories)
+                .frame(width: 260)
+                .notchSidebarSurface()
             Rectangle()
                 .fill(NotchPalette.separatorColor(for: contrast))
-                .frame(width: 0.5)
+                .frame(width: 1)
             editorArea
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onChange(of: searchQuery) { _, _ in alignSelection(with: visibleNotes) }
+        .onChange(of: selectedCategory) { _, _ in alignSelection(with: visibleNotes) }
+        .onChange(of: store.selectedNoteID, initial: true) { _, _ in
+            alignSelection(with: visibleNotes)
+        }
+        .onChange(of: selectedNote?.groupName) { _, _ in
+            if selectedCategory != .all { alignSelection(with: visibleNotes) }
         }
     }
 
-    private var sidebar: some View {
+    private func alignSelection(with notes: [NoteItem]) {
+        guard store.selectedTab == .notes else { return }
+        if notes.contains(where: { $0.id == store.selectedNoteID }) { return }
+        if let first = notes.first {
+            store.selectNote(id: first.id)
+        } else if store.selectedNoteID != nil {
+            store.flushPendingNoteSaves()
+            store.selectedNoteID = nil
+        }
+    }
+
+    private func createNote() {
+        searchQuery = ""
+        store.createNote(inCategory: selectedCategory.activeNamedCategory)
+        isSourceMode = false
+        isTitleFocused = true
+    }
+
+    private func sidebar(notes: [NoteItem], categories: [String]) -> some View {
         let searchChrome = isSearchFocused || isSearchHovered || !searchQuery.isEmpty
-        let searchShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let searchShape = Capsule(style: .circular)
         return VStack(spacing: 0) {
             VStack(spacing: NotchSpace.xs) {
-                HStack(spacing: 6) {
-                    HStack(spacing: 6) {
+                HStack(spacing: NotchSpace.xs) {
+                    HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 11))
                             .foregroundStyle(searchChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
@@ -74,27 +103,37 @@ public struct NotesWorkspaceView: View {
                             .font(NotchType.calloutRegular)
                             .foregroundStyle(NotchPalette.textPrimary)
                             .focused($isSearchFocused)
+                            .onExitCommand {
+                                if searchQuery.isEmpty { isSearchFocused = false } else { searchQuery = "" }
+                            }
+                            .onSubmit {
+                                if let first = notes.first { store.selectNote(id: first.id) }
+                            }
                         if !searchQuery.isEmpty {
                             Button {
                                 searchQuery = ""
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.system(size: 11))
-                                    .foregroundStyle(NotchPalette.textTertiary)
+                                    .foregroundStyle(NotchPalette.textSecondary)
+                                    .frame(width: 22, height: 22)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("清除搜索")
+                            .notchFocusRing()
                         }
                     }
-                    .padding(.horizontal, NotchSpace.xs)
-                    .frame(height: NotchTheme.controlHeight)
+                    .padding(.horizontal, 10)
+                    .frame(height: 30)
                     .background(
-                        isSearchFocused ? NotchPalette.surface2 : NotchPalette.surface1,
+                        isSearchFocused ? NotchPalette.inset : NotchPalette.inset.opacity(0.65),
                         in: searchShape
                     )
                     .overlay(
                         searchShape.strokeBorder(
                             isSearchFocused
-                                ? NotchPalette.accent.opacity(0.65)
+                                ? NotchPalette.focusRing
                                 : NotchPalette.borderColor(for: contrast, strong: isSearchHovered),
                             lineWidth: isSearchFocused ? 1.0 : 0.75
                         )
@@ -102,18 +141,19 @@ public struct NotesWorkspaceView: View {
                     .onHover { isSearchHovered = $0 }
                     .iBeamCursor()
 
-                    NotchIconButton(
-                        systemName: "square.and.pencil",
-                        tint: NotchPalette.textPrimary,
-                        size: NotchTheme.controlHeight,
-                        helpText: newNoteHelpText
-                    ) {
-                        searchQuery = ""
-                        store.createNote(inCategory: selectedCategory.activeNamedCategory)
-                        isSourceMode = false
+                    Button(action: createNote) {
+                        NotchMedallion(symbol: "square.and.pencil", isSelected: true, size: 30)
+                            .overlay {
+                                if isNewNoteHovered { Circle().fill(NotchPalette.accent.opacity(0.23)) }
+                            }
+                            .contentShape(Circle())
                     }
-                    .background(NotchPalette.surface1, in: searchShape)
-                    .overlay(searchShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
+                    .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
+                    .notchFocusRing(radius: 15)
+                    .keyboardShortcut("n", modifiers: .command)
+                    .accessibilityLabel(newNoteHelpText)
+                    .help(newNoteHelpText + " (⌘N)")
+                    .onHover { isNewNoteHovered = $0 }
                 }
 
                 CategoryFilterBar(
@@ -130,25 +170,24 @@ public struct NotesWorkspaceView: View {
                 .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(height: 0.5)
 
-            // 使用 ScrollViewReader + 普通 VStack，防止新建笔记插入索引 0 时被顶出可视区
-            ZStack(alignment: .bottom) {
-                if filteredNotes.isEmpty {
-                    NotchEmptyStateView(
-                        symbolName: "doc.text",
-                        message: emptyListMessage,
-                        actionTitle: emptyListActionTitle,
-                        action: handleEmptyListAction
-                    )
+            Group {
+                if notes.isEmpty {
+                    Text(emptyListMessage)
+                        .font(NotchType.calloutRegular)
+                        .foregroundStyle(NotchPalette.textTertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(NotchSpace.md)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     ScrollViewReader { proxy in
-                        ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: NotchSpace.xxs) {
-                                ForEach(filteredNotes) { note in
+                        ScrollView(.vertical) {
+                            LazyVStack(spacing: NotchSpace.xxs) {
+                                ForEach(notes) { note in
                                     NoteListRow(
                                         note: note,
                                         isSelected: store.selectedNoteID == note.id,
                                         showCategoryBadge: selectedCategory == .all,
-                                        availableCategories: store.noteCategories,
+                                        availableCategories: categories,
                                         onSelect: { store.selectNote(id: note.id) },
                                         onAssignCategory: { cat in store.assignNoteCategory(id: note.id, category: cat) },
                                         onDelete: { store.deleteNote(id: note.id) }
@@ -156,23 +195,14 @@ public struct NotesWorkspaceView: View {
                                     .id(note.id)
                                 }
                             }
-                            .padding(.horizontal, NotchSpace.xs)
-                            .padding(.top, NotchSpace.xs)
-                            .padding(.bottom, NotchSpace.lg)
+                            .padding(NotchSpace.xs)
                         }
-                        .onChange(of: store.notes.first?.id) { _, topID in
-                            guard let topID else { return }
-                            proxy.scrollTo(topID, anchor: .top)
+                        .notchScroll()
+                        .onChange(of: store.selectedNoteID, initial: true) { _, selectedID in
+                            guard let selectedID else { return }
+                            proxy.scrollTo(selectedID, anchor: selectedID == notes.first?.id ? .top : nil)
                         }
                     }
-
-                    LinearGradient(
-                        colors: [NotchPalette.canvas.opacity(0.0), NotchPalette.canvas.opacity(0.92)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .frame(height: NotchSpace.lg)
-                    .allowsHitTesting(false)
                 }
             }
         }
@@ -204,8 +234,7 @@ public struct NotesWorkspaceView: View {
         } else if selectedCategory == .unassigned {
             selectedCategory = .all
         } else {
-            store.createNote(inCategory: selectedCategory.activeNamedCategory)
-            isSourceMode = false
+            createNote()
         }
     }
 
@@ -214,14 +243,23 @@ public struct NotesWorkspaceView: View {
         if let note = selectedNote {
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: NotchSpace.xs) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 5) {
                         TextField("笔记标题", text: titleBinding(for: note.id, fallback: note.title))
                             .textFieldStyle(.plain)
+                            .focused($isTitleFocused)
                             .font(NotchType.title)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(note.title)
+                            .overlay(alignment: .bottom) {
+                                Rectangle().fill(isTitleFocused ? NotchPalette.accent : Color.clear)
+                                    .frame(height: 1).offset(y: 2)
+                            }
                             .foregroundStyle(NotchPalette.textPrimary)
                             .iBeamCursor()
 
                         Text("更新于 \(NotchFormatters.shortRelativeDate(note.updatedAt))")
+                            .lineLimit(1)
                             .font(NotchType.caption)
                             .monospacedDigit()
                             .foregroundStyle(NotchPalette.textTertiary)
@@ -240,13 +278,13 @@ public struct NotesWorkspaceView: View {
 
                         NotchIconButton(
                             systemName: "sparkles",
+                            isLoading: store.noteNamingTasks[note.id] != nil,
                             tint: NotchPalette.warning,
                             size: NotchTheme.controlHeight,
                             helpText: "AI 智能命名与归类"
                         ) {
                             store.smartNameNote(id: note.id)
                         }
-                        .opacity(isHeaderHovered ? 1.0 : 0.78)
 
                         NotchIconButton(
                             systemName: "chevron.left.forwardslash.chevron.right",
@@ -256,16 +294,11 @@ public struct NotesWorkspaceView: View {
                         ) {
                             isSourceMode.toggle()
                         }
-                        .opacity(isHeaderHovered || isSourceMode ? 1.0 : 0.78)
                     }
                 }
-                .padding(.horizontal, NotchSpace.md)
-                .padding(.vertical, 10)
-                .onHover { hovering in
-                    withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                        isHeaderHovered = hovering
-                    }
-                }
+                .padding(.leading, NotchSpace.lg)
+                .padding(.trailing, NotchSpace.sm)
+                .padding(.vertical, 11)
 
                 Rectangle()
                     .fill(NotchPalette.separatorColor(for: contrast))
@@ -279,10 +312,10 @@ public struct NotesWorkspaceView: View {
             }
         } else {
             NotchEmptyStateView(
-                symbolName: "doc.text",
-                message: "选择或新建一条笔记",
-                actionTitle: "新建笔记",
-                action: { store.createNote(inCategory: selectedCategory.activeNamedCategory) }
+                symbolName: "square.and.pencil",
+                message: searchQuery.isEmpty ? "选择或新建一条笔记" : "换个关键词试试",
+                actionTitle: emptyListActionTitle,
+                action: handleEmptyListAction
             )
         }
     }
@@ -301,62 +334,61 @@ private struct NoteListRow: View {
     @ViewState private var isHovering = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         let activeCategory = ContentCategoryScope.normalizedCategoryName(note.groupName)
 
-        HStack(spacing: NotchSpace.xs) {
-            Capsule(style: .continuous)
-                .fill(isSelected ? NotchPalette.accent : Color.clear)
-                .frame(width: 2, height: 22)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(note.title.isEmpty ? "未命名笔记" : note.title)
-                    .font(isSelected ? NotchType.bodySemibold : NotchType.body)
-                    .foregroundStyle(isSelected ? NotchPalette.textPrimary : NotchPalette.textPrimary.opacity(0.86))
-                    .lineLimit(1)
-
-                HStack(spacing: 5) {
-                    if showCategoryBadge, let cat = activeCategory {
-                        Text(cat)
-                            .font(NotchType.captionMedium)
-                            .foregroundStyle(NotchPalette.textSecondary)
-                        Text("·")
-                            .font(NotchType.caption)
-                            .foregroundStyle(NotchPalette.textTertiary)
+        HStack(spacing: 2) {
+            Button(action: onSelect) {
+                HStack(spacing: NotchSpace.xs) {
+                    NotchMedallion(symbol: "doc.text", isSelected: isSelected)
+                    VStack(alignment: .leading, spacing: NotchTheme.sidebarLineSpacing) {
+                        Text(note.title.isEmpty ? "未命名笔记" : note.title)
+                            .font(isSelected ? NotchType.bodySemibold : NotchType.body)
+                            .foregroundStyle(NotchPalette.textPrimary)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            if showCategoryBadge, let cat = activeCategory {
+                                Text(cat)
+                                    .font(NotchType.captionMedium)
+                                    .foregroundStyle(NotchPalette.textSecondary)
+                                    .lineLimit(1)
+                                Text("·").foregroundStyle(NotchPalette.textSecondary)
+                            }
+                            Text(NotchFormatters.shortRelativeDate(note.updatedAt))
+                                .font(NotchType.caption)
+                                .monospacedDigit()
+                                .foregroundStyle(NotchPalette.textSecondary)
+                                .fixedSize()
+                        }
                     }
-                    Text(NotchFormatters.shortRelativeDate(note.updatedAt))
-                        .font(NotchType.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(NotchPalette.textTertiary)
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, minHeight: NotchTheme.sidebarRowHeight, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .notchFocusRing(radius: 12)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityAction(named: "删除笔记") { onDelete() }
+            .help(note.title)
+
+            ZStack {
+                if isHovering || isSelected {
+                    NotchIconButton(
+                        systemName: "trash",
+                        tint: isHovering ? NotchPalette.danger : NotchPalette.textTertiary,
+                        size: 24,
+                        helpText: "删除笔记",
+                        action: onDelete
+                    )
+                    .transition(.opacity)
                 }
             }
-
-            Spacer(minLength: NotchSpace.xxs)
-
-            if isHovering {
-                NotchIconButton(
-                    systemName: "trash",
-                    tint: NotchPalette.danger,
-                    size: 24,
-                    helpText: "删除笔记",
-                    action: onDelete
-                )
-                .transition(.opacity)
-            }
+            .frame(width: 24, height: 24)
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering || isSelected)
+            .allowsHitTesting(isHovering || isSelected)
         }
-        .padding(.leading, NotchSpace.xxs)
-        .padding(.trailing, NotchSpace.xs)
-        .padding(.vertical, NotchSpace.xs)
-        .background(
-            isSelected
-                ? NotchPalette.surface2
-                : (isHovering ? NotchPalette.hoverOverlay : Color.clear),
-            in: shape
-        )
-        .contentShape(shape)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
-        .onTapGesture { onSelect() }
+        .padding(.horizontal, 10)
+        .notchSelectionRow(selected: isSelected, hovered: isHovering)
         .onHover { isHovering = $0 }
         .contextMenu {
             Menu("移动到类别") {

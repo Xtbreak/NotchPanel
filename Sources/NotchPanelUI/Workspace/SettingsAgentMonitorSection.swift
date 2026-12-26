@@ -1,165 +1,148 @@
-import AppKit
 import NotchPanelCore
 import SwiftUI
 
 struct SettingsAgentMonitorSection: View {
     @Bindable var store: AppStore
+    @ViewState private var page: MonitorPage = .sources
+
+    private enum MonitorPage: Hashable {
+        case sources, display
+    }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: NotchSpace.sm) {
+            HStack(spacing: NotchSpace.xs) {
+                SettingsPageHeader(title: "AI 监控")
+                Spacer()
+                SettingsSwitch(title: "启用 AI 监控", isOn: setting(\.enabled), showsStatus: true)
+            }
+            HStack(spacing: NotchSpace.xs) {
+                NotchSegmentedControl(
+                    options: [
+                        NotchSegmentedOption(value: MonitorPage.sources, title: "监控来源"),
+                        NotchSegmentedOption(value: MonitorPage.display, title: "刘海显示")
+                    ],
+                    selection: $page,
+                    equalWidth: true
+                )
+                .frame(width: 176)
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .left: page = .sources
+                    case .right: page = .display
+                    default: break
+                    }
+                }
+                Spacer()
+                if page == .sources { refreshButton }
+            }
+            Group {
+                switch page {
+                case .sources: sources
+                case .display: display
+                }
+            }
+            .notchPageChange(id: page)
+        }
+    }
+
+    private func setting(_ path: WritableKeyPath<AgentMonitorSettings, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { store.settings.agentMonitor[keyPath: path] },
+            set: { value in
+                var next = store.settings
+                next.agentMonitor[keyPath: path] = value
+                store.saveSettings(next)
+            }
+        )
+    }
+
+    private var refreshButton: some View {
+        Button {
+            Task { await store.refreshAgentConnectionStatus() }
+        } label: {
+            HStack(spacing: NotchSpace.xxs) {
+                if !store.isRefreshingAgentStatus {
+                    Image(systemName: "arrow.clockwise").frame(width: 14, height: 14)
+                }
+                ZStack {
+                    Text("重新检测").hidden()
+                    Text(store.isRefreshingAgentStatus ? "检测中" : "重新检测")
+                }
+            }
+        }
+        .buttonStyle(NotchButtonStyle(role: .secondary, isLoading: store.isRefreshingAgentStatus))
+        .disabled(!store.settings.agentMonitor.enabled || store.isRefreshingAgentStatus)
+        .accessibilityLabel(store.isRefreshingAgentStatus ? "正在检测监控来源" : "重新检测所有监控来源")
+    }
+
+    private var sources: some View {
+        SettingsGroupCard("本地连接与刷新间隔", isDisabled: !store.settings.agentMonitor.enabled) {
+            SettingsAgentSourceRow(store: store, source: .codex, isOn: setting(\.codexEnabled))
+            SettingsRowDivider()
+            SettingsAgentSourceRow(store: store, source: .claude, isOn: setting(\.claudeEnabled))
+            SettingsRowDivider()
+            SettingsAgentSourceRow(store: store, source: .antigravity, isOn: setting(\.antigravityEnabled))
+            SettingsRowDivider()
+            SettingsFormRow(
+                "随机延后刷新",
+                subtitle: "每 3 分钟刷新时，随机延后 0 至 60 秒。对话期间刷新间隔缩短至 2 分钟。"
+            ) {
+                SettingsSwitch(title: "随机延后刷新", isOn: Binding(
+                    get: { store.settings.agentMonitor.isPaceSpreadEnabled },
+                    set: { enabled in
+                        var next = store.settings
+                        next.agentMonitor.setAllPaceSpread(enabled)
+                        store.saveSettings(next)
+                    }
+                ))
+            }
+        }
+    }
+
+    private var display: some View {
         let monitor = store.settings.agentMonitor
         let enabledQuota = monitor.enabledQuotaSources
         let slots = store.quotaBarSlots
 
-        VStack(alignment: .leading, spacing: NotchSpace.sm) {
-            SettingsPageHeader(title: "AI 监控")
-
-            SettingsGroupCard("基础") {
-                SettingsFormRow(title: "启用 AI 监控") {
-                    Toggle("", isOn: Binding(
-                        get: { monitor.enabled },
-                        set: { enabled in
-                            var next = store.settings
-                            next.agentMonitor.enabled = enabled
-                            store.saveSettings(next)
-                        }
-                    ))
-                    .notchSwitchStyle()
+        return SettingsGroupCard("刘海额度环") {
+            SettingsFormRow("悬停在额度环上显示详情") {
+                SettingsSwitch(title: "悬停在额度环上显示详情", isOn: setting(\.hoverPopoverEnabled))
+            }
+            SettingsRowDivider()
+            if enabledQuota.count >= 2 {
+                SettingsFormRow("双环同时显示") {
+                    SettingsSwitch(title: "双环同时显示", isOn: setting(\.showDualBars))
                 }
-
                 SettingsRowDivider()
-
-                SettingsFormRow(title: "触碰额度环显示详情") {
-                    Toggle("", isOn: Binding(
-                        get: { monitor.hoverPopoverEnabled },
-                        set: { enabled in
-                            var next = store.settings
-                            next.agentMonitor.hoverPopoverEnabled = enabled
-                            store.saveSettings(next)
-                        }
-                    ))
-                    .notchSwitchStyle()
+                if monitor.showDualBars {
+                    SettingsDualRingAssignmentRow(
+                        store: store,
+                        monitor: monitor,
+                        enabledSources: enabledQuota
+                    )
+                } else {
+                    SettingsSingleRingPickerRow(
+                        store: store,
+                        monitor: monitor,
+                        enabledSources: enabledQuota
+                    )
+                }
+                SettingsRowDivider()
+            }
+            SettingsFormRow("预览闪烁") {
+                if !slots.isEmpty {
+                    SettingsRingVisualLegend(store: store, slots: slots)
+                } else {
+                    Text(monitor.enabled ? "未启用监控来源" : "监控已关闭")
+                        .font(NotchType.calloutRegular)
+                        .foregroundStyle(NotchPalette.textSecondary)
                 }
             }
-
-            SettingsGroupCard("监控来源", isDisabled: !monitor.enabled) {
-                SettingsFormRow(title: "本地连接状态") {
-                    Button {
-                        Task { await store.refreshAgentConnectionStatus() }
-                    } label: {
-                        HStack(spacing: NotchSpace.xxs) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10.5, weight: .semibold))
-                            Text(store.isRefreshingAgentStatus ? "检测中" : "重新检测")
-                        }
-                    }
-                    .buttonStyle(NotchButtonStyle(role: .secondary, isLoading: store.isRefreshingAgentStatus))
-                    .disabled(!monitor.enabled || store.isRefreshingAgentStatus)
-                }
-
-                SettingsRowDivider()
-
-                SettingsAgentSourceRow(
-                    store: store,
-                    source: .codex,
-                    isOn: Binding(
-                        get: { monitor.codexEnabled },
-                        set: { val in
-                            var next = store.settings
-                            next.agentMonitor.codexEnabled = val
-                            store.saveSettings(next)
-                        }
-                    )
-                )
-
-                SettingsRowDivider()
-
-                SettingsAgentSourceRow(
-                    store: store,
-                    source: .claude,
-                    isOn: Binding(
-                        get: { monitor.claudeEnabled },
-                        set: { val in
-                            var next = store.settings
-                            next.agentMonitor.claudeEnabled = val
-                            store.saveSettings(next)
-                        }
-                    )
-                )
-
-                SettingsRowDivider()
-
-                SettingsAgentSourceRow(
-                    store: store,
-                    source: .antigravity,
-                    isOn: Binding(
-                        get: { monitor.antigravityEnabled },
-                        set: { val in
-                            var next = store.settings
-                            next.agentMonitor.antigravityEnabled = val
-                            store.saveSettings(next)
-                        }
-                    )
-                )
-
-                SettingsRowDivider()
-
-                SettingsFormRow(
-                    title: "随机延后抖动",
-                    hint: "只向后随机推迟（3 分钟档延后 0–60 秒），对话运行中自动缩至 2/3 间隔"
-                ) {
-                    Toggle("", isOn: Binding(
-                        get: { monitor.isPaceSpreadEnabled },
-                        set: { enabled in
-                            var next = store.settings
-                            next.agentMonitor.setAllPaceSpread(enabled)
-                            store.saveSettings(next)
-                        }
-                    ))
-                    .notchSwitchStyle()
-                }
-            }
-
-            SettingsGroupCard("刘海显示", isDisabled: !monitor.enabled) {
-                SettingsFormRow(title: "刘海额度环") {
-                    if !slots.isEmpty {
-                        SettingsRingVisualLegend(store: store, slots: slots)
-                    }
-                }
-
+            .disabled(!monitor.enabled)
+            SettingsRowDivider()
+            SettingsFormRow("剩余额度") {
                 SettingsQuotaTierLegendRow()
-                    .padding(.bottom, NotchSpace.sm)
-
-                if enabledQuota.count >= 2 {
-                    SettingsRowDivider()
-
-                    SettingsFormRow(title: "双环同时显示") {
-                        Toggle("", isOn: Binding(
-                            get: { monitor.showDualBars },
-                            set: { dual in
-                                var next = store.settings
-                                next.agentMonitor.showDualBars = dual
-                                store.saveSettings(next)
-                            }
-                        ))
-                        .notchSwitchStyle()
-                    }
-
-                    SettingsRowDivider()
-
-                    if monitor.showDualBars {
-                        SettingsDualRingAssignmentRow(
-                            store: store,
-                            monitor: monitor,
-                            enabledSources: enabledQuota
-                        )
-                    } else {
-                        SettingsSingleRingPickerRow(
-                            store: store,
-                            monitor: monitor,
-                            enabledSources: enabledQuota
-                        )
-                    }
-                }
             }
         }
     }

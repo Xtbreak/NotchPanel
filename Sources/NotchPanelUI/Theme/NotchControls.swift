@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 按钮语义层级：
-/// - primary：Signal Blue 14% 填充 + 蓝字 + 蓝描边，唯一主动作
+/// - primary：蓝色实底与深色文字，突出主动作
 /// - secondary：surface1 底 + hairline 边，常规动作
 /// - ghost：透明底，悬停浮现 hoverOverlay
 /// - danger：危险红 14% 填充 + 红字
@@ -12,7 +12,7 @@ public enum NotchButtonRole {
     case danger
 }
 
-/// 墨岩设计体系统一按钮样式：固定 28pt 高度、8pt 圆角，完整覆盖默认/悬停/按下/禁用/加载态。
+/// 墨岩设计体系统一按钮样式：固定 28pt 高度、胶囊轮廓，完整覆盖默认/悬停/按下/禁用/加载态。
 public struct NotchButtonStyle: ButtonStyle {
     public let role: NotchButtonRole
     public let isLoading: Bool
@@ -33,53 +33,57 @@ public struct NotchButtonStyle: ButtonStyle {
         let active = isEnabled && !isLoading
         let pressed = configuration.isPressed && active
         let hovered = isHovered && active
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let shape = Capsule(style: .circular)
 
         HStack(spacing: NotchSpace.xxs) {
             if isLoading {
                 ProgressView()
                     .controlSize(.mini)
                     .scaleEffect(0.68)
+                    .frame(width: 14, height: 14)
             }
             configuration.label
         }
-        .font(NotchType.callout)
+        .font(role == .primary ? NotchType.calloutSemibold : NotchType.callout)
         .foregroundStyle(foregroundColor(active: active))
         .padding(.horizontal, compact ? NotchSpace.xs : NotchSpace.sm)
         .frame(height: NotchTheme.controlHeight)
-        .background(backgroundColor(hovered: hovered, pressed: pressed), in: shape)
+        .background {
+            shape.fill(active ? backgroundColor(hovered: hovered, pressed: pressed) : NotchPalette.surface1)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
+        }
         .overlay {
-            if let stroke = borderColor(hovered: hovered, pressed: pressed) {
+            if let stroke = active ? borderColor(hovered: hovered, pressed: pressed) : NotchPalette.borderHairline {
                 shape.strokeBorder(stroke, lineWidth: contrast == .increased ? 1.0 : 0.75)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
             }
         }
         .contentShape(shape)
-        .scaleEffect(pressed && !reduceMotion ? NotchMotion.buttonPressScale : 1.0)
-        .opacity(isEnabled ? 1.0 : 0.40)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: hovered)
-        .animation(NotchMotion.resolve(NotchMotion.press, reduceMotion: reduceMotion), value: pressed)
+        .animation(reduceMotion ? nil : NotchMotion.press) { label in
+            label.scaleEffect(pressed && !reduceMotion ? NotchMotion.buttonPressScale : 1.0)
+        }
         .onHover { isHovered = $0 }
     }
 
     private func foregroundColor(active: Bool) -> Color {
         guard active else { return NotchPalette.textDisabled }
         switch role {
-        case .primary: return NotchPalette.accent
+        case .primary: return NotchPalette.ink
         case .secondary, .ghost: return NotchPalette.textPrimary
-        case .danger: return NotchPalette.danger
+        case .danger: return NotchPalette.destructiveText
         }
     }
 
     private func backgroundColor(hovered: Bool, pressed: Bool) -> Color {
         switch role {
         case .primary:
-            if pressed { return NotchPalette.selectedTintPressed }
-            if hovered { return NotchPalette.selectedTintHover }
-            return NotchPalette.selectedTint
+            if pressed { return NotchPalette.buttonPressed }
+            if hovered { return NotchPalette.buttonHover }
+            return NotchPalette.buttonBlue
         case .secondary:
             if pressed { return NotchPalette.surface2 }
-            if hovered { return NotchPalette.surface1.opacity(0.95) }
-            return NotchPalette.surface1
+            if hovered { return NotchPalette.raised }
+            return NotchPalette.surface3
         case .ghost:
             if pressed { return NotchPalette.pressedOverlay }
             if hovered { return NotchPalette.hoverOverlay }
@@ -94,7 +98,7 @@ public struct NotchButtonStyle: ButtonStyle {
     private func borderColor(hovered: Bool, pressed: Bool) -> Color? {
         switch role {
         case .primary:
-            return NotchPalette.accent.opacity(pressed || hovered ? 0.48 : 0.30)
+            return Color.white.opacity(pressed || hovered ? 0.45 : 0.28)
         case .secondary:
             return NotchPalette.borderColor(for: contrast, strong: hovered || pressed)
         case .ghost:
@@ -139,7 +143,7 @@ public struct NotchIconButton: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let shape = Circle()
         let active = isEnabled && !isLoading
         let fg: Color = {
             if !active { return NotchPalette.textDisabled }
@@ -156,7 +160,7 @@ public struct NotchIconButton: View {
                         .scaleEffect(0.65)
                 } else {
                     Image(systemName: systemName)
-                        .font(.system(size: size >= 28 ? 13 : 11.5, weight: .medium))
+                        .font(.system(size: size >= 28 ? 12 : 11, weight: .medium))
                         .foregroundStyle(fg)
                 }
             }
@@ -178,7 +182,9 @@ public struct NotchIconButton: View {
         }
         .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
         .disabled(!active)
-        .opacity(isEnabled ? 1.0 : 0.40)
+        .notchFocusRing(radius: size / 2)
+        .accessibilityLabel(helpText ?? systemName)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
         .onHover { isHovered = $0 }
@@ -186,7 +192,7 @@ public struct NotchIconButton: View {
     }
 }
 
-/// 统一分段控件：`surface1` 槽 + `surface2` 滑块，支持可选图标与等宽模式，平滑跟随 Base 动效。
+/// 分段控件支持可选图标与等宽模式，选中项的底色和文字同步切换。
 public struct NotchSegmentedOption<Value: Hashable>: Identifiable {
     public var id: Value { value }
     public let value: Value
@@ -206,7 +212,6 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
     public let equalWidth: Bool
     public let height: CGFloat
 
-    @Namespace private var thumbNamespace
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var hoveredValue: Value?
@@ -224,9 +229,8 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
     }
 
     public var body: some View {
-        let outerShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-        let innerRadius = max(NotchRadius.xs, NotchRadius.s - 2)
-        let innerShape = RoundedRectangle(cornerRadius: innerRadius, style: .continuous)
+        let outerShape = Capsule(style: .circular)
+        let innerShape = Capsule(style: .circular)
 
         HStack(spacing: 2) {
             ForEach(options) { option in
@@ -234,13 +238,11 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
                 let isHovered = hoveredValue == option.value
 
                 Button {
-                    withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
-                        selection = option.value
-                    }
+                    if !isSelected { selection = option.value }
                 } label: {
                     HStack(spacing: NotchSpace.xxs) {
                         if let symbol = option.symbolName {
-                            Image(systemName: symbol)
+                            NotchSymbol(name: symbol, color: isSelected ? NotchPalette.ink : NotchPalette.textSecondary)
                                 .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
                         }
                         Text(option.title)
@@ -249,29 +251,33 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
                     }
                     .foregroundStyle(
                         isSelected
-                            ? NotchPalette.textPrimary
-                            : (isHovered ? NotchPalette.textPrimary.opacity(0.88) : NotchPalette.textSecondary)
+                            ? NotchPalette.ink
+                            : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
                     )
                     .padding(.horizontal, equalWidth ? NotchSpace.xxs : 10)
                     .frame(maxWidth: equalWidth ? .infinity : nil, maxHeight: .infinity)
                     .background {
                         if isSelected {
                             innerShape
-                                .fill(NotchPalette.surface2)
+                                .fill(NotchPalette.selectionFill)
                                 .overlay(
                                     innerShape.strokeBorder(
                                         NotchPalette.borderColor(for: contrast, strong: false),
                                         lineWidth: 0.75
                                     )
                                 )
-                                .matchedGeometryEffect(id: "notchSegmentThumb", in: thumbNamespace)
                         } else if isHovered {
                             innerShape.fill(NotchPalette.hoverOverlay)
                         }
                     }
                     .contentShape(innerShape)
+                    .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
+                    .notchPageChange(id: isSelected)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(NotchPressStyle(scale: 1))
+                .notchFocusRing(radius: height / 2)
+                .accessibilityLabel(option.title)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .onHover { inside in
                     hoveredValue = inside ? option.value : (hoveredValue == option.value ? nil : hoveredValue)
                 }
@@ -333,9 +339,7 @@ public struct NotchEmptyStateView: View {
 
     public var body: some View {
         VStack(spacing: NotchSpace.sm) {
-            Image(systemName: symbolName)
-                .font(.system(size: 20, weight: .light))
-                .foregroundStyle(NotchPalette.textTertiary)
+            NotchMedallion(symbol: symbolName, tint: NotchPalette.textSecondary, size: 36)
 
             Text(message)
                 .font(NotchType.body)
@@ -381,27 +385,29 @@ public struct NotchMoreMenuButton: View {
 
     public var body: some View {
         NotchIconButton(systemName: "ellipsis", isSelected: isOpen, helpText: "更多操作") {
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                isOpen.toggle()
-            }
+            isOpen.toggle()
         }
         .overlay(alignment: .topTrailing) {
-            if isOpen {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(items) { item in
-                        NotchActionMenuRow(item: item) {
-                            isOpen = false
-                            item.action()
+            ZStack {
+                if isOpen {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(items) { item in
+                            NotchActionMenuRow(item: item) {
+                                isOpen = false
+                                item.action()
+                            }
                         }
                     }
+                    .padding(NotchSpace.xxs)
+                    .frame(width: menuWidth)
+                    .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
+                    .offset(y: NotchTheme.controlHeight + NotchSpace.xxs)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
+                    .zIndex(20)
                 }
-                .padding(NotchSpace.xxs)
-                .frame(width: menuWidth)
-                .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
-                .offset(y: NotchTheme.controlHeight + NotchSpace.xxs)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
-                .zIndex(20)
             }
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: isOpen)
+            .allowsHitTesting(isOpen)
         }
     }
 }

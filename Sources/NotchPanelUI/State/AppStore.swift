@@ -53,6 +53,9 @@ public final class AppStore {
 
     // 实时录音与转写状态
     public var isRecording: Bool = false
+    public var isGeneratingSummary = false
+    public internal(set) var isSavingAPIConfiguration = false
+    public private(set) var initialIgnoreConcealedPasswords: Bool?
     public var isStartingRecording: Bool = false
     public var isRecordingPaused: Bool = false
     public var isSavingRecording: Bool = false
@@ -108,6 +111,7 @@ public final class AppStore {
 
     public func bootstrap() async {
         settings = await services.settingsStore.load()
+        initialIgnoreConcealedPasswords = settings.clipboard.ignoreConcealedPasswords
         selectedTab = settings.defaultTab
         recordingSourceMode = settings.audio.defaultSourceMode
         isLaunchAtLoginEnabled = services.settingsStore.isLaunchAtLoginEnabled()
@@ -319,6 +323,7 @@ public final class AppStore {
         streamTasks.append(Task { [weak self] in
             guard let self else { return }
             for await action in self.services.hotkeyService.triggerStream {
+                guard !HotkeyRecorderControl.isCapturing else { continue }
                 switch action {
                 case .summonPanel:
                     self.toggleWorkspace()

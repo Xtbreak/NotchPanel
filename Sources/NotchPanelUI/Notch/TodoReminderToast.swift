@@ -23,20 +23,21 @@ public struct TodoReminderToastView: View {
     }
 
     public var body: some View {
-        HStack(spacing: NotchSpace.sm) {
-            Capsule(style: .continuous)
-                .fill(NotchTheme.priorityColor(event.item.priority.rawValue))
-                .frame(width: 2.5, height: 32)
+        HStack(spacing: NotchSpace.xs) {
+            NotchMedallion(symbol: "bell.fill", tint: NotchTheme.priorityColor(event.item.priority.rawValue), size: 26)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: NotchSpace.xxs) {
                     Text("待办到期")
                         .font(NotchType.captionSemibold)
                         .foregroundStyle(NotchPalette.warning)
+                        .fixedSize()
                     Text("·")
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textTertiary)
                     Text(event.categoryName)
+                        .lineLimit(1)
+                        .help(event.categoryName)
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textSecondary)
                 }
@@ -45,23 +46,28 @@ public struct TodoReminderToastView: View {
                     .font(NotchType.bodyMedium)
                     .foregroundStyle(NotchPalette.textPrimary)
                     .lineLimit(2)
+                    .help(event.item.text)
             }
 
-            Spacer(minLength: NotchSpace.xs)
+            Spacer(minLength: 0)
 
             HStack(spacing: NotchSpace.xxs) {
                 Button("完成") { onComplete() }
                     .buttonStyle(NotchButtonStyle(role: .primary, compact: true))
 
-                Button("+10分") { onSnooze() }
+                Button("+10 分") { onSnooze() }
                     .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
+                    .accessibilityLabel("10 分钟后再提醒")
+                    .help("10 分钟后再提醒")
 
                 NotchIconButton(systemName: "xmark", size: 24, helpText: "关闭", action: onDismiss)
             }
+            .fixedSize()
         }
         .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, 10)
         .frame(width: 376)
+        .frame(minHeight: 68)
         .background {
             ZStack {
                 if !reduceTransparency {

@@ -14,9 +14,12 @@ public struct APIConfigSheetView: View {
 
     @ViewState private var asrTestResult: APIConnectionTestResult?
     @ViewState private var namingTestResult: APIConnectionTestResult?
-    @ViewState private var latestFeedback: (prefix: String, result: APIConnectionTestResult)?
-    @ViewState private var isTestingASR = false
-    @ViewState private var isTestingNaming = false
+    @ViewState private var asrTestTask: Task<Void, Never>?
+    @ViewState private var namingTestTask: Task<Void, Never>?
+    @ViewState private var latestTest: SecretAccount?
+    @ViewState private var isSaving = false
+    @ViewState private var saveError: String?
+    @ViewState private var isPresented = false
 
     public init(store: AppStore, onClose: @escaping () -> Void) {
         self.store = store
@@ -26,47 +29,63 @@ public struct APIConfigSheetView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.sm) {
+        VStack(alignment: .leading, spacing: 10) {
             headerBar
-
-            HStack(alignment: .top, spacing: NotchSpace.sm) {
-                asrSection
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                namingSection
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            ViewThatFits(in: .vertical) {
+                columns
+                ScrollView(.vertical) { columns }
+                    .notchScroll(trailingGutter: NotchSpace.xs)
             }
-            .fixedSize(horizontal: false, vertical: true)
-
             SettingsRowDivider()
-
             footerBar
         }
         .padding(.horizontal, NotchSpace.md)
-        .padding(.vertical, 14)
-        .frame(width: 748)
-        .fixedSize(horizontal: false, vertical: true)
-        .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
+        .padding(.vertical, NotchSpace.sm)
+        .frame(maxWidth: 748)
+        .notchFloatingSurface(cornerRadius: NotchRadius.panel, useMaterial: false)
+        .padding(.horizontal, NotchSpace.md)
         .preferredColorScheme(.dark)
+        .accessibilityElement(children: .contain)
+        .disabled(isSaving)
+        .onAppear { isPresented = true }
+        .onDisappear {
+            isPresented = false
+            cancelTest(.asrAPIKey)
+            cancelTest(.namingAPIKey)
+        }
+        .onChange(of: asrConfig) { cancelTest(.asrAPIKey) }
+        .onChange(of: asrKeyInput) { cancelTest(.asrAPIKey) }
+        .onChange(of: namingConfig) { cancelTest(.namingAPIKey) }
+        .onChange(of: namingKeyInput) { cancelTest(.namingAPIKey) }
+    }
+
+    private var columns: some View {
+        HStack(alignment: .top, spacing: NotchSpace.sm) {
+            asrSection
+            namingSection
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: NotchSpace.xs) {
             Text("语音转写与智能命名 API")
-                .font(NotchType.headline)
+                .font(NotchType.title)
+                .accessibilityAddTraits(.isHeader)
                 .foregroundStyle(NotchPalette.textPrimary)
             Spacer()
             NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)", action: onClose)
+                .accessibilityLabel("关闭 API 配置")
         }
     }
 
     private var asrSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "通义百炼实时转写", isOn: $asrConfig.enabled)
+            sectionHeader(title: "通义百炼实时转写", symbol: "waveform", isOn: $asrConfig.enabled)
 
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: NotchSpace.xs) {
                 labeledField(
                     label: "服务区域",
-                    hint: nil,
                     badge: nil,
                     isOptional: false
                 ) {
@@ -75,17 +94,26 @@ public struct APIConfigSheetView: View {
                             NotchDropdownOption(value: $0, title: $0.displayName)
                         },
                         selection: $asrConfig.region,
-                        width: nil,
-                        isDisabled: !asrConfig.enabled
+                        width: nil
                     )
+                    .accessibilityLabel("服务区域")
+                    .accessibilityValue(asrConfig.region.displayName)
+                }
+
+                labeledField(label: "工作空间 ID", badge: nil, isOptional: true) {
+                    ObsidianAPITextField(
+                        placeholder: "选填",
+                        text: $asrConfig.workspaceID,
+                        disabled: !asrConfig.enabled
+                    )
+                    .accessibilityLabel("工作空间 ID")
                 }
 
                 labeledField(
                     label: "DashScope API Key",
-                    hint: nil,
-                    badge: store.hasASRKey ? "已保存" : nil,
+                    badge: store.hasASRKey && asrKeyInput.isEmpty ? "已保存" : nil,
                     isOptional: false,
-                    linkTitle: "管理百炼 API Key ↗",
+                    linkTitle: "管理百炼密钥 ↗",
                     onOpenLink: { openURL(asrConsoleURL) }
                 ) {
                     HStack(spacing: 7) {
@@ -95,56 +123,50 @@ public struct APIConfigSheetView: View {
                             hasSavedSecret: store.hasASRKey,
                             disabled: !asrConfig.enabled
                         )
+                        .accessibilityLabel("百炼 API 密钥")
                         testButton(
-                            isTesting: isTestingASR,
+                            isTesting: asrTestTask != nil,
                             result: asrTestResult,
-                            disabled: !asrConfig.enabled || isTestingASR
+                            disabled: !asrConfig.enabled || asrTestTask != nil
                         ) {
                             testASR()
                         }
                     }
                 }
-
-                labeledField(label: "工作空间 ID", hint: nil, badge: nil, isOptional: true) {
-                    ObsidianAPITextField(
-                        placeholder: "选填",
-                        text: $asrConfig.workspaceID,
-                        disabled: !asrConfig.enabled
-                    )
-                }
             }
-            .opacity(asrConfig.enabled ? 1.0 : 0.48)
+            .disabled(!asrConfig.enabled)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(NotchSpace.sm)
-        .obsidianCard(cornerRadius: NotchRadius.m)
+        .obsidianCard(cornerRadius: NotchRadius.l)
     }
 
     private var namingSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "智能命名与总结模型", isOn: $namingConfig.enabled)
+            sectionHeader(title: "智能命名与总结模型", symbol: "sparkles", isOn: $namingConfig.enabled)
 
-            VStack(alignment: .leading, spacing: 9) {
-                labeledField(label: "接口 Base URL", hint: nil, badge: nil, isOptional: false) {
+            VStack(alignment: .leading, spacing: NotchSpace.xs) {
+                labeledField(label: "接口 Base URL", badge: nil, isOptional: false) {
                     ObsidianAPITextField(
                         placeholder: "https://api.deepseek.com/v1",
                         text: $namingConfig.baseURL,
                         disabled: !namingConfig.enabled
                     )
+                    .accessibilityLabel("接口地址")
                 }
 
-                labeledField(label: "模型名称", hint: nil, badge: nil, isOptional: false) {
+                labeledField(label: "模型名称", badge: nil, isOptional: false) {
                     ObsidianAPITextField(
                         placeholder: "deepseek-chat",
                         text: $namingConfig.model,
                         disabled: !namingConfig.enabled
                     )
+                    .accessibilityLabel("模型名称")
                 }
 
                 labeledField(
                     label: "模型 API Key",
-                    hint: nil,
-                    badge: store.hasNamingKey ? "已保存" : nil,
+                    badge: store.hasNamingKey && namingKeyInput.isEmpty ? "已保存" : nil,
                     isOptional: false,
                     linkTitle: namingConsoleLink.title,
                     onOpenLink: { openURL(namingConsoleLink.url) }
@@ -156,91 +178,98 @@ public struct APIConfigSheetView: View {
                             hasSavedSecret: store.hasNamingKey,
                             disabled: !namingConfig.enabled
                         )
+                        .accessibilityLabel("模型 API 密钥")
                         testButton(
-                            isTesting: isTestingNaming,
+                            isTesting: namingTestTask != nil,
                             result: namingTestResult,
-                            disabled: !namingConfig.enabled || isTestingNaming
+                            disabled: !namingConfig.enabled || namingTestTask != nil
                         ) {
                             testNaming()
                         }
                     }
                 }
             }
-            .opacity(namingConfig.enabled ? 1.0 : 0.48)
+            .disabled(!namingConfig.enabled)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(NotchSpace.sm)
-        .obsidianCard(cornerRadius: NotchRadius.m)
+        .obsidianCard(cornerRadius: NotchRadius.l)
     }
 
     private var footerBar: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 5) {
-                if let feedback = latestFeedback {
-                    Image(systemName: feedback.result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(feedback.result.ok ? NotchPalette.success : NotchPalette.danger)
-                    Text("\(feedback.prefix)：\(feedback.result.message)")
-                        .font(NotchType.captionMedium)
-                        .foregroundStyle(feedback.result.ok ? NotchPalette.success : NotchPalette.danger)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .help("\(feedback.prefix)：\(feedback.result.message)")
-                } else {
-                    Image(systemName: "key.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NotchPalette.success)
-                    Text("密钥存于系统 Keychain")
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(height: 18)
-
-            Spacer(minLength: 8)
-
-            Button("取消") {
-                onClose()
-            }
-            .buttonStyle(NotchPillButtonStyle(prominent: false))
-
-            Button("保存配置") {
-                Task {
-                    await store.saveAPIConfiguration(
-                        asr: asrConfig,
-                        asrKeyInput: asrKeyInput,
-                        naming: namingConfig,
-                        namingKeyInput: namingKeyInput
-                    )
-                    onClose()
-                }
-            }
-            .buttonStyle(NotchPillButtonStyle(prominent: true))
+        HStack(spacing: NotchSpace.xs) {
+            feedbackLabel
+                .font(NotchType.calloutRegular)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("取消", action: onClose)
+                .buttonStyle(NotchButtonStyle(role: .secondary))
+            Button(isSaving ? "保存中…" : "保存配置", action: save)
+                .buttonStyle(NotchButtonStyle(role: .primary))
+                .keyboardShortcut("s", modifiers: .command)
         }
     }
 
-    private func sectionHeader(title: String, isOn: Binding<Bool>) -> some View {
+    @ViewBuilder
+    private var feedbackLabel: some View {
+        if let saveError {
+            Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(NotchPalette.danger)
+                .help(saveError)
+        } else if let latestTest, let result = latestTest == .asrAPIKey ? asrTestResult : namingTestResult {
+            let name = latestTest == .asrAPIKey ? "实时转写" : "智能命名"
+            Label("\(name) · \(result.message)", systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(result.ok ? NotchPalette.success : NotchPalette.danger)
+                .help(result.message)
+        } else {
+            Label("密钥保存在系统钥匙串中", systemImage: "lock.fill")
+                .foregroundStyle(NotchPalette.textSecondary)
+        }
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        cancelTest(.asrAPIKey)
+        cancelTest(.namingAPIKey)
+        isSaving = true
+        Task {
+            let saved = await store.saveAPIConfiguration(
+                asr: asrConfig,
+                asrKeyInput: asrKeyInput,
+                naming: namingConfig,
+                namingKeyInput: namingKeyInput
+            )
+            isSaving = false
+            guard isPresented else { return }
+            if saved {
+                onClose()
+            } else {
+                saveError = store.transientNotice ?? "配置保存失败，请重试"
+            }
+        }
+    }
+
+    private func sectionHeader(title: String, symbol: String, isOn: Binding<Bool>) -> some View {
         HStack(alignment: .center, spacing: NotchSpace.xs) {
+            NotchMedallion(
+                symbol: symbol,
+                tint: isOn.wrappedValue ? NotchPalette.accent : NotchPalette.textTertiary,
+                size: 24
+            )
             Text(title)
                 .font(NotchType.bodySemibold)
                 .foregroundStyle(NotchPalette.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
-            Spacer(minLength: NotchSpace.xxs)
+            Spacer(minLength: 0)
 
-            NotchStatusBadge(
-                label: isOn.wrappedValue ? "已开启" : "未开启",
-                color: isOn.wrappedValue ? NotchPalette.success : NotchPalette.textTertiary
-            )
-
-            Toggle("", isOn: isOn)
-                .notchSwitchStyle()
+            SettingsSwitch(title: title, isOn: isOn, showsStatus: true)
         }
     }
 
     private func labeledField<Field: View>(
         label: String,
-        hint: String?,
         badge: String?,
         isOptional: Bool,
         linkTitle: String? = nil,
@@ -265,17 +294,12 @@ public struct APIConfigSheetView: View {
                 Spacer(minLength: NotchSpace.xxs)
                 if let linkTitle, let onOpenLink {
                     Button(linkTitle, action: onOpenLink)
-                        .buttonStyle(.plain)
-                        .font(NotchType.captionMedium)
-                        .foregroundStyle(NotchPalette.accent)
-                        .lineLimit(1)
-                } else if let hint {
-                    Text(hint)
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textTertiary)
+                        .buttonStyle(APIConsoleLinkStyle())
+                        .notchFocusRing(radius: 4)
                         .lineLimit(1)
                 }
             }
+            .frame(minHeight: 15)
             field()
         }
     }
@@ -292,18 +316,18 @@ public struct APIConfigSheetView: View {
     private var namingConsoleLink: (title: String, url: URL) {
         let host = URL(string: namingConfig.baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host()?.lowercased() ?? ""
         if host.contains("openai.com") {
-            return ("管理 OpenAI API Key ↗", URL(string: "https://platform.openai.com/api-keys")!)
+            return ("管理 OpenAI 密钥 ↗", URL(string: "https://platform.openai.com/api-keys")!)
         }
         if host.contains("dashscope") || host.contains("aliyun") {
-            return ("管理百炼 API Key ↗", asrConsoleURL)
+            return ("管理百炼密钥 ↗", asrConsoleURL)
         }
         if host.isEmpty || host.contains("deepseek.com") {
-            return ("管理 DeepSeek API Key ↗", URL(string: "https://platform.deepseek.com/api_keys")!)
+            return ("管理 DeepSeek 密钥 ↗", URL(string: "https://platform.deepseek.com/api_keys")!)
         }
         if let fallback = URL(string: "https://\(host)") {
             return ("打开服务商网页 ↗", fallback)
         }
-        return ("管理 DeepSeek API Key ↗", URL(string: "https://platform.deepseek.com/api_keys")!)
+        return ("管理 DeepSeek 密钥 ↗", URL(string: "https://platform.deepseek.com/api_keys")!)
     }
 
     private func openURL(_ url: URL) { NSWorkspace.shared.open(url) }
@@ -319,65 +343,57 @@ public struct APIConfigSheetView: View {
             if let result { return result.ok ? "已连通" : "重试连接" }
             return "测试连接"
         }()
-        let tint: Color = {
-            guard !disabled, !isTesting, let result else {
-                return disabled ? NotchTheme.textTertiary : NotchTheme.textPrimary
-            }
-            return result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral
-        }()
-        let borderColor: Color = {
-            guard !disabled, !isTesting, let result else {
-                return Color.white.opacity(disabled ? 0.04 : 0.09)
-            }
-            return (result.ok ? NotchTheme.contextNormal : NotchTheme.criticalCoral).opacity(0.45)
-        }()
         return Button(action: action) {
             Text(label)
-                .font(NotchType.callout)
-                .foregroundStyle(tint)
-                .frame(width: 72, height: NotchTheme.controlHeight)
-                .background(
-                    disabled ? NotchPalette.surface1.opacity(0.5) : NotchPalette.surface2,
-                    in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: 0.75)
-                )
+                .frame(width: 52)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
         .disabled(disabled)
+        .help(result?.message ?? "测试连接")
+    }
+
+    private func cancelTest(_ account: SecretAccount) {
+        saveError = nil
+        if latestTest == account { latestTest = nil }
+        switch account {
+        case .asrAPIKey:
+            asrTestTask?.cancel()
+            asrTestTask = nil
+            asrTestResult = nil
+        case .namingAPIKey:
+            namingTestTask?.cancel()
+            namingTestTask = nil
+            namingTestResult = nil
+        }
     }
 
     private func testASR() {
-        isTestingASR = true
-        asrTestResult = nil
+        cancelTest(.asrAPIKey)
         let key = asrKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let config = asrConfig
-        Task {
-            let res = await store.services.cloudAIService.testASRConnection(
-                overrideKey: key.isEmpty ? nil : key,
-                config: config
+        asrTestTask = Task {
+            let result = await store.services.cloudAIService.testASRConnection(
+                overrideKey: key.isEmpty ? nil : key, config: config
             )
-            asrTestResult = res
-            latestFeedback = ("百炼转写", res)
-            isTestingASR = false
+            guard !Task.isCancelled else { return }
+            asrTestResult = result
+            latestTest = .asrAPIKey
+            asrTestTask = nil
         }
     }
 
     private func testNaming() {
-        isTestingNaming = true
-        namingTestResult = nil
+        cancelTest(.namingAPIKey)
         let key = namingKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let config = namingConfig
-        Task {
-            let res = await store.services.cloudAIService.testNamingConnection(
-                overrideKey: key.isEmpty ? nil : key,
-                config: config
+        namingTestTask = Task {
+            let result = await store.services.cloudAIService.testNamingConnection(
+                overrideKey: key.isEmpty ? nil : key, config: config
             )
-            namingTestResult = res
-            latestFeedback = ("智能命名", res)
-            isTestingNaming = false
+            guard !Task.isCancelled else { return }
+            namingTestResult = result
+            latestTest = .namingAPIKey
+            namingTestTask = nil
         }
     }
 }

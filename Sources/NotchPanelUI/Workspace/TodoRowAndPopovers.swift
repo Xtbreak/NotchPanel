@@ -1,11 +1,11 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 低干扰待办行：
-/// - 16pt 勾选框，勾选完成先画勾并划掉文本，320ms 后平滑归档（减少动态效果时立即归档）
-/// - 逾期标签改用克制语义微徽章，避免大面积实心红抢焦点
+/// 勾选当下提交，只有列表位置随动画变化。日期单独一行，避免挤压正文。
 struct TodoRowView: View {
     let item: TodoItem
+    let compact: Bool
+    let limitTitle: Bool
     let accentColor: Color
     let categoryNames: [TodoPriority: String]
     let onToggle: () -> Void
@@ -14,168 +14,77 @@ struct TodoRowView: View {
     let onDelete: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var isHovering = false
     @ViewState private var isCheckHovered = false
     @ViewState private var isDateHovered = false
     @ViewState private var isDeleteHovered = false
-    @ViewState private var pendingComplete = false
-    @ViewState private var pendingToggleTask: Task<Void, Never>?
     @ViewState private var isEditingInline = false
     @ViewState private var draftText = ""
     @FocusState private var isTextFieldFocused: Bool
 
-    private var visualDone: Bool {
-        item.isDone || pendingComplete
-    }
-
     var body: some View {
-        HStack(alignment: .center, spacing: 7) {
-            Capsule(style: .continuous)
-                .fill(accentColor.opacity(isHovering && !visualDone ? 0.85 : 0.0))
-                .frame(width: 2, height: isHovering ? 14 : 6)
-                .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
-
-            // 1. 16pt 勾选圆框
-            Button {
-                handleCheckTap()
-            } label: {
-                ZStack {
-                    if visualDone {
-                        Circle()
-                            .fill(accentColor)
-                            .frame(width: 16, height: 16)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(Color.white)
-                            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-                    } else {
-                        Circle()
-                            .strokeBorder(
-                                isCheckHovered ? accentColor : NotchPalette.borderStrong,
-                                lineWidth: isCheckHovered ? 1.5 : 1.2
-                            )
-                            .background(
-                                Circle().fill(isCheckHovered ? accentColor.opacity(0.14) : Color.clear)
-                            )
-                            .frame(width: 16, height: 16)
-                    }
-                }
-                .frame(width: 20, height: 20)
-                .contentShape(Circle())
-                .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: visualDone)
-            }
-            .buttonStyle(.plain)
-            .onHover { isCheckHovered = $0 }
-
-            // 2. 待办文本（双击直接行内编辑）
-            if isEditingInline {
-                TextField("待办内容", text: $draftText)
-                    .textFieldStyle(.plain)
-                    .font(NotchType.body)
-                    .foregroundStyle(NotchPalette.textPrimary)
-                    .focused($isTextFieldFocused)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                            .strokeBorder(NotchPalette.accent.opacity(0.55), lineWidth: 0.75)
-                    )
-                    .iBeamCursor()
-                    .onSubmit { commitInlineEdit() }
-                    .onExitCommand { cancelInlineEdit() }
-                    .onChange(of: isTextFieldFocused) { _, focused in
-                        if !focused && isEditingInline { commitInlineEdit() }
-                    }
-            } else {
+        HStack(alignment: .top, spacing: 6) {
+            checkButton
+            VStack(alignment: .leading, spacing: 0) {
+                // 让原文继续参与布局。两行待办切到单行编辑时，下方日期和下一行保持原位。
                 Text(item.text)
                     .font(NotchType.body)
-                    .foregroundStyle(visualDone ? NotchPalette.textDisabled : NotchPalette.textPrimary)
-                    .strikethrough(visualDone, color: NotchPalette.textDisabled)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(item.isDone ? NotchPalette.textTertiary : NotchPalette.textPrimary)
+                    .strikethrough(item.isDone, color: NotchPalette.textSecondary)
+                    .lineLimit(limitTitle && item.deadline != nil ? 1 : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { beginInlineEdit() }
                     .help(item.text)
-            }
-
-            // 3. 右侧截止状态徽章与时间
-            if !isEditingInline {
-                TodoDateTrigger(deadline: item.deadline) { updatedDeadline in
-                    onUpdate(item.text, updatedDeadline)
-                } label: { isOpen in
-                    HStack(spacing: 6) {
-                        if let deadline = item.deadline {
-                            if !visualDone {
-                                TodoDeadlineStatusBadge(createdAt: item.createdAt, deadline: deadline)
-                            }
-                            Text(Self.compactDeadlineString(deadline))
-                                .font(NotchType.captionMono)
-                                .monospacedDigit()
-                                .foregroundStyle(
-                                    visualDone
-                                        ? NotchPalette.textDisabled
-                                        : ((isDateHovered || isOpen) ? NotchPalette.textPrimary : NotchPalette.textTertiary)
-                                )
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        } else if isHovering || isOpen {
-                            Image(systemName: "calendar.badge.plus")
-                                .font(.system(size: 11))
-                                .foregroundStyle(isDateHovered || isOpen ? NotchPalette.textPrimary : NotchPalette.textTertiary)
-                                .transition(.opacity)
-                        }
+                    .accessibilityAction(named: "编辑内容") { beginInlineEdit() }
+                    .opacity(isEditingInline ? 0 : 1)
+                    .allowsHitTesting(!isEditingInline)
+                    .accessibilityHidden(isEditingInline)
+                    .overlay(alignment: .topLeading) {
+                        if isEditingInline { inlineField }
                     }
-                    .padding(.horizontal, NotchSpace.xxs)
-                    .padding(.vertical, 2)
-                    .background(
-                        (isDateHovered || isOpen) ? NotchPalette.hoverOverlay : Color.clear,
-                        in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    )
+                if let deadline = item.deadline {
+                    deadlineButton(deadline)
+                        .disabled(isEditingInline)
                 }
-                .onHover { isDateHovered = $0 }
-                .help("点击修改截止时间")
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
-            // 4. 固定占位删除按钮（零位移，保持默认可辨识度）
-            Button(action: onDelete) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(
-                        isDeleteHovered
-                            ? NotchPalette.danger
-                            : NotchPalette.textSecondary.opacity(isHovering ? 0.98 : 0.68)
-                    )
-                    .frame(width: 20, height: 20)
-                    .background(
-                        isDeleteHovered ? NotchPalette.danger.opacity(0.14) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    )
+            if item.deadline == nil {
+                TodoDateTrigger(deadline: nil) { onUpdate(item.text, $0) } label: { isOpen in
+                    Image(systemName: "calendar.badge.plus")
+                        .font(NotchType.callout)
+                        .foregroundStyle(isOpen || isDateHovered ? NotchPalette.actionText : NotchPalette.textTertiary)
+                        .frame(width: 24, height: 24)
+                        .background(isOpen || isDateHovered ? NotchPalette.selectedTint : Color.clear, in: Circle())
+                        .contentShape(Rectangle())
+                }
+                .disabled(isEditingInline)
+                .onHover { isDateHovered = $0 }
+                .accessibilityLabel("设置截止时间，\(item.text)")
+                .help("设置截止时间")
             }
-            .buttonStyle(.plain)
-            .onHover { isDeleteHovered = $0 }
-            .help("删除待办")
+            NotchIconButton(
+                systemName: "trash",
+                tint: isDeleteHovered ? NotchPalette.danger : NotchPalette.textTertiary,
+                size: 24,
+                helpText: "删除待办",
+                action: onDelete
+            )
+                .onHover { isDeleteHovered = $0 }
+                .accessibilityLabel("删除待办，\(item.text)")
         }
-        .padding(.leading, 2)
-        .padding(.trailing, NotchSpace.xxs)
-        .frame(minHeight: 30)
+        .padding(.vertical, compact ? 1 : 3)
+        .padding(.horizontal, 2)
         .background {
             RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                 .fill(isHovering ? NotchPalette.hoverOverlay : Color.clear)
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
         }
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
-        .onChange(of: item.isDone) { _, _ in
-            pendingToggleTask?.cancel()
-            pendingToggleTask = nil
-            pendingComplete = false
-        }
-        .onDisappear {
-            pendingToggleTask?.cancel()
-            pendingToggleTask = nil
-        }
         .contextMenu {
             Button("编辑内容") { beginInlineEdit() }
             if item.deadline != nil {
@@ -193,26 +102,78 @@ struct TodoRowView: View {
         }
     }
 
-    private func handleCheckTap() {
-        if item.isDone || reduceMotion {
-            onToggle()
-            return
+    private var checkButton: some View {
+        Button(action: onToggle) {
+            ZStack {
+                if item.isDone {
+                    Circle().fill(accentColor)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(NotchPalette.ink)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.90).combined(with: .opacity))
+                } else {
+                    Circle()
+                        .strokeBorder(
+                            isCheckHovered ? accentColor : (contrast == .increased ? NotchPalette.textPrimary : NotchPalette.textTertiary),
+                            lineWidth: isCheckHovered ? 1.8 : 1.4
+                        )
+                        .background(Circle().fill(isCheckHovered ? accentColor.opacity(0.14) : NotchPalette.inset.opacity(0.50)))
+                }
+            }
+            .frame(width: 15, height: 15)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+            .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: item.isDone)
         }
-        if pendingComplete {
-            pendingToggleTask?.cancel()
-            pendingToggleTask = nil
-            pendingComplete = false
-            return
+        .buttonStyle(.plain)
+        .notchFocusRing(radius: 12)
+        .onHover { isCheckHovered = $0 }
+        .accessibilityLabel(item.text)
+        .accessibilityValue(item.isDone ? "已完成" : "未完成")
+        .accessibilityHint(item.isDone ? "标为未完成" : "标为已完成")
+        .accessibilityAction(named: "编辑内容") { beginInlineEdit() }
+        .help(item.isDone ? "标为未完成" : "标为已完成")
+    }
+
+    private var inlineField: some View {
+        TextField("待办内容", text: $draftText)
+            .textFieldStyle(.plain)
+            .font(NotchType.body)
+            .foregroundStyle(NotchPalette.textPrimary)
+            .focused($isTextFieldFocused)
+            .frame(height: 24)
+            .background {
+                Capsule(style: .circular)
+                    .fill(NotchPalette.inset)
+                    .strokeBorder(NotchPalette.focusRing, lineWidth: 1)
+                    .padding(.horizontal, -6)
+            }
+            .iBeamCursor()
+            .onSubmit { commitInlineEdit() }
+            .onExitCommand { cancelInlineEdit() }
+            .onChange(of: isTextFieldFocused) { _, focused in
+                if !focused && isEditingInline { commitInlineEdit() }
+            }
+    }
+
+    private func deadlineButton(_ date: Date) -> some View {
+        TodoDateTrigger(deadline: date) { onUpdate(item.text, $0) } label: { isOpen in
+            HStack(spacing: 6) {
+                Image(systemName: "clock")
+                Text(NotchFormatters.shortRelativeDate(date))
+                    .monospacedDigit()
+                if !item.isDone {
+                    TodoDeadlineStatusBadge(createdAt: item.createdAt, deadline: date)
+                }
+            }
+            .font(NotchType.captionMedium)
+            .lineLimit(1)
+            .foregroundStyle(isDateHovered || isOpen ? NotchPalette.accent : NotchPalette.textSecondary)
+            .frame(minHeight: 21)
+            .contentShape(Rectangle())
         }
-        withAnimation(NotchMotion.fast) {
-            pendingComplete = true
-        }
-        pendingToggleTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(320))
-            guard !Task.isCancelled else { return }
-            pendingComplete = false
-            onToggle()
-        }
+        .onHover { isDateHovered = $0 }
+        .help("修改截止时间")
     }
 
     private func beginInlineEdit() {
@@ -226,88 +187,46 @@ struct TodoRowView: View {
         if !trimmed.isEmpty && trimmed != item.text {
             onUpdate(trimmed, item.deadline)
         }
-        isEditingInline = false
-        isTextFieldFocused = false
+        cancelInlineEdit()
     }
 
     private func cancelInlineEdit() {
         isEditingInline = false
         isTextFieldFocused = false
     }
-
-    private static func compactDeadlineString(_ date: Date) -> String {
-        let cal = Calendar.current
-        let month = cal.component(.month, from: date)
-        let day = cal.component(.day, from: date)
-        let hour = cal.component(.hour, from: date)
-        let minute = cal.component(.minute, from: date)
-        return String(format: "%d/%d %02d:%02d", month, day, hour, minute)
-    }
 }
 
-/// 截止状态微徽章：已逾期以克制的暗红语义标签呈现，未到期展示细腻剩余进度条，不喧宾夺主。
 private struct TodoDeadlineStatusBadge: View {
     let createdAt: Date
     let deadline: Date
 
     var body: some View {
-        let now = Date()
-        if deadline < now {
-            HStack(spacing: 3) {
-                Circle()
-                    .fill(NotchPalette.danger)
-                    .frame(width: 4.5, height: 4.5)
-                Text("逾期")
-                    .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.danger)
-            }
-            .padding(.horizontal, 6)
-            .frame(height: 17)
-            .background(
-                NotchPalette.danger.opacity(0.14),
-                in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    .strokeBorder(NotchPalette.danger.opacity(0.30), lineWidth: 0.6)
-            )
-        } else {
-            let total = max(60, deadline.timeIntervalSince(createdAt))
-            let remaining = max(0, deadline.timeIntervalSince(now))
-            let ratio = min(1, max(0, remaining / total))
-            let percent = Int((ratio * 100).rounded())
-            let semanticColor: Color = {
-                if ratio >= 0.55 { return NotchPalette.success }
-                if ratio >= 0.25 { return NotchPalette.warning }
-                return NotchPalette.danger
-            }()
-
-            // 明确标注「剩 XX%」并与逾期标签保持同源柔和微徽章风格，避免误读为完成率
-            VStack(spacing: 0) {
-                Text("剩 \(percent)%")
-                    .font(.system(size: 9.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(semanticColor)
-                    .padding(.horizontal, 5)
-                    .frame(height: 15)
-
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(semanticColor.opacity(0.16))
-                        Rectangle()
-                            .fill(semanticColor.opacity(0.85))
-                            .frame(width: max(2, geo.size.width * CGFloat(ratio)))
-                    }
+        let remaining = deadline.timeIntervalSinceNow
+        if remaining <= 0 {
+            Text("已逾期")
+                .foregroundStyle(NotchPalette.destructiveText)
+                .padding(.horizontal, 5)
+                .frame(height: 17)
+                .background {
+                    let badge = Capsule(style: .circular)
+                    badge.fill(NotchPalette.surface1)
+                    badge.fill(NotchPalette.danger.opacity(0.16))
                 }
-                .frame(height: 2)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            .background(semanticColor.opacity(0.10))
-            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                    .strokeBorder(semanticColor.opacity(0.28), lineWidth: 0.6)
-            )
+        } else {
+            let ratio = min(1, remaining / max(60, deadline.timeIntervalSince(createdAt)))
+            let percent = Int((ratio * 100).rounded())
+            let color = ratio >= 0.55 ? NotchPalette.success : ratio >= 0.25 ? NotchPalette.warning : NotchPalette.danger
+            Capsule(style: .circular)
+                .fill(color.opacity(0.2))
+                .frame(width: 32, height: 3)
+                .overlay(alignment: .leading) { Capsule(style: .circular).fill(color).frame(width: max(2, 32 * ratio)) }
+                .accessibilityHidden(true)
+            Text(percent == 0 ? "剩 <1%" : "剩 \(percent)%")
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .padding(.horizontal, 5)
+                .frame(height: 17)
+                .background(NotchPalette.inset.opacity(0.64), in: Capsule(style: .circular))
         }
     }
 }

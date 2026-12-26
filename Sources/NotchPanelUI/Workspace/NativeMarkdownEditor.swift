@@ -20,12 +20,9 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
-        scrollView.hasVerticalScroller = false
-        scrollView.hasHorizontalScroller = false
-        scrollView.drawsBackground = false
-        scrollView.borderType = .noBorder
-        scrollView.scrollerStyle = .overlay
-        scrollView.appearance = NSAppearance(named: .darkAqua)
+        scrollView.configureNotchEditorScrolling()
+        // 只缩短轨道，避开工作台右下圆角，正文仍使用完整视口。
+        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: NotchSpace.sm, right: 0)
 
         let textStorage = NSTextStorage()
         let layoutManager = LiveMarkdownLayoutManager()
@@ -67,9 +64,11 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
             textView.writingToolsBehavior = .none
         }
         textView.drawsBackground = false
-        textView.insertionPointColor = NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 1.0)
+        textView.setAccessibilityLabel("笔记正文")
+        textView.setAccessibilityHelp("支持 Markdown，按 Command 加斜杠切换源码模式")
+        textView.insertionPointColor = NSColor(NotchPalette.accent)
         textView.selectedTextAttributes = [
-            .backgroundColor: NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.28),
+            .backgroundColor: NSColor(NotchPalette.accent).withAlphaComponent(0.32),
         ]
         textView.textContainerInset = NSSize(width: 16, height: 14)
         textView.typingAttributes = LiveMarkdownStyler.defaultTypingAttributes
@@ -81,6 +80,10 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
         context.coordinator.lastSourceMode = isSourceMode
         context.coordinator.restyle(force: true)
         return scrollView
+    }
+
+    public static func dismantleNSView(_ nsView: NSScrollView, coordinator: MarkdownEditorCoordinator) {
+        coordinator.finishCompositionIfNeeded()
     }
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {

@@ -10,7 +10,6 @@ public struct WorkspaceRootView: View {
     let shadowHorizontalPadding: CGFloat
     let shadowBottomPadding: CGFloat
 
-    @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -34,7 +33,7 @@ public struct WorkspaceRootView: View {
     }
 
     private var leftWingWidth: CGFloat {
-        max(220, geometry.collapsedBarFrame.minX - panelFrame.minX)
+        max(0, geometry.collapsedBarFrame.minX - panelFrame.minX)
     }
 
     private var centerNotchReserveWidth: CGFloat {
@@ -42,7 +41,27 @@ public struct WorkspaceRootView: View {
     }
 
     private var rightWingWidth: CGFloat {
-        max(220, panelFrame.maxX - geometry.collapsedBarFrame.maxX)
+        max(0, panelFrame.maxX - geometry.collapsedBarFrame.maxX)
+    }
+
+    private var hasSheet: Bool {
+        if store.isAPIConfigSheetPresented { return true }
+        guard let id = store.summarizingRecordingID else { return false }
+        return store.recordings.contains { $0.id == id }
+    }
+
+    @ViewBuilder
+    private var sizedContent: some View {
+        let availableHeight = panelFrame.height - headerHeight
+        if panelFrame.width < 680 || availableHeight < 350 {
+            ScrollView([.horizontal, .vertical]) {
+                tabContent
+                    .frame(width: max(panelFrame.width, 680), height: max(availableHeight, 350))
+            }
+            .notchScroll([.horizontal, .vertical])
+        } else {
+            tabContent
+        }
     }
 
     public var body: some View {
@@ -58,25 +77,16 @@ public struct WorkspaceRootView: View {
             unifiedNotchHeader
                 .frame(height: headerHeight)
 
-            ZStack(alignment: .bottom) {
-                ZStack {
-                    tabContent
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .id(store.selectedTab)
-                        .transition(tabTransition)
+            sizedContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .notchPageChange(id: store.selectedTab)
+                .overlay(alignment: .bottom) {
+                    // 提示与列表分开更新，撤销时不让整个编辑区跟随弹动。
+                    ZStack { bottomToastOverlay }
+                        .animation(reduceMotion ? nil : NotchMotion.fast, value: store.pendingDeletion != nil)
+                        .animation(reduceMotion ? nil : NotchMotion.fast, value: store.transientNotice != nil)
+                        .allowsHitTesting(store.pendingDeletion != nil)
                 }
-                .animation(reduceMotion ? NotchMotion.fast : NotchMotion.expoOut(duration: 0.18), value: store.selectedTab)
-
-                bottomToastOverlay
-            }
-            .animation(
-                NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion),
-                value: store.pendingDeletion != nil
-            )
-            .animation(
-                NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion),
-                value: store.transientNotice
-            )
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
@@ -92,7 +102,19 @@ public struct WorkspaceRootView: View {
                 )
             }
         }
-        .overlay { sheetOverlay }
+        .disabled(hasSheet)
+        .accessibilityHidden(hasSheet)
+        .overlay {
+            ZStack { sheetOverlay }
+                .animation(reduceMotion ? nil : NotchMotion.fast, value: hasSheet)
+                .allowsHitTesting(hasSheet)
+                .accessibilityHidden(!hasSheet)
+                .accessibilityAddTraits(.isModal)
+        }
+        .onChange(of: store.selectedTab) { _, _ in dismissPopovers() }
+        .onChange(of: hasSheet) { _, presented in
+            if presented { dismissPopovers() }
+        }
         .clipShape(clipShape)
         .overlay {
             OpenTopPanelBorderShape(bottomRadius: NotchRadius.panel)
@@ -104,6 +126,17 @@ public struct WorkspaceRootView: View {
             FrontendPreviewDrawer(store: store)
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func dismissPopovers() {
+        NotificationCenter.default.post(name: .notchClosePopovers, object: nil)
+    }
+
+    // Short, non-interactive notices fit in the right wing without covering the editing area.
+    private var headerNotice: String? {
+        guard let notice = store.transientNotice, !store.isRecording, store.pendingDeletion == nil,
+              notice.count <= 10, rightWingWidth >= 256, !hasSheet else { return nil }
+        return notice
     }
 
     // MARK: - 底部撤销条与轻提示
@@ -121,9 +154,7 @@ public struct WorkspaceRootView: View {
                     .frame(width: 0.5, height: 12)
 
                 Button {
-                    withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
-                        store.undoPendingDeletion()
-                    }
+                    store.undoPendingDeletion()
                 } label: {
                     HStack(spacing: NotchSpace.xxs) {
                         Image(systemName: "arrow.uturn.backward")
@@ -137,27 +168,29 @@ public struct WorkspaceRootView: View {
                     .background(NotchPalette.selectedTint, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .notchFocusRing()
 
                 NotchIconButton(systemName: "xmark", size: 22, helpText: "关闭") {
-                    withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                        store.commitPendingDeletion()
-                    }
+                    store.commitPendingDeletion()
                 }
             }
             .padding(.leading, NotchSpace.sm)
             .padding(.trailing, NotchSpace.xs)
             .padding(.vertical, 5)
             .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
-            .padding(.bottom, NotchSpace.sm)
-            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
-        } else if let notice = store.transientNotice {
+            .padding(.horizontal, NotchSpace.sm)
+            .padding(.bottom, store.selectedTab == .todo ? 56 : NotchSpace.sm)
+            .transition(.opacity)
+        } else if headerNotice == nil, let notice = store.transientNotice {
             Text(notice)
                 .font(NotchType.callout)
                 .foregroundStyle(NotchPalette.textPrimary)
                 .padding(.horizontal, NotchSpace.sm)
                 .padding(.vertical, 6)
                 .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
-                .padding(.bottom, NotchSpace.sm)
+                .padding(.horizontal, NotchSpace.lg)
+                .padding(.bottom, store.selectedTab == .todo ? 56 : NotchSpace.sm)
+                .allowsHitTesting(false)
                 .transition(.opacity)
         }
     }
@@ -168,7 +201,7 @@ public struct WorkspaceRootView: View {
             ZStack {
                 Color.black.opacity(0.64)
                     .contentShape(Rectangle())
-                    .onTapGesture { store.isAPIConfigSheetPresented = false }
+                    .onTapGesture { if !store.isSavingAPIConfiguration { store.isAPIConfigSheetPresented = false } }
 
                 APIConfigSheetView(store: store) {
                     store.isAPIConfigSheetPresented = false
@@ -182,7 +215,7 @@ public struct WorkspaceRootView: View {
             ZStack {
                 Color.black.opacity(0.64)
                     .contentShape(Rectangle())
-                    .onTapGesture { store.closeRecordingSummarySheet() }
+                    .onTapGesture { if !store.isGeneratingSummary { store.closeRecordingSummarySheet() } }
 
                 RecordingSummarySheetView(store: store, recording: recording) {
                     store.closeRecordingSummarySheet()
@@ -218,6 +251,13 @@ public struct WorkspaceRootView: View {
             HStack(spacing: NotchSpace.xs) {
                 Spacer(minLength: NotchSpace.xxs)
 
+                if let notice = headerNotice {
+                    Text(notice)
+                        .font(NotchType.callout)
+                        .foregroundStyle(NotchPalette.textSecondary)
+                        .lineLimit(1)
+                        .notchPageChange(id: notice)
+                }
                 if store.isRecording {
                     recordingStatusPill
                 }
@@ -234,13 +274,13 @@ public struct WorkspaceRootView: View {
     }
 
     private var leftSegmentedTabs: some View {
-        let outerShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let outerShape = Capsule(style: .circular)
         return HStack(spacing: 2) {
             ForEach(WorkspaceTab.defaultLandingCandidates) { tab in
                 HeaderSegmentButton(
                     tab: tab,
+                    layout: HeaderTabLayout(wing: leftWingWidth),
                     isSelected: store.selectedTab == tab,
-                    namespace: tabNamespace,
                     reduceMotion: reduceMotion
                 ) {
                     selectTab(tab)
@@ -258,7 +298,7 @@ public struct WorkspaceRootView: View {
     private var recordingStatusPill: some View {
         let paused = store.isRecordingPaused
         let dotColor = paused ? NotchPalette.warning : NotchPalette.recording
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        let shape = Capsule(style: .circular)
         return Button {
             selectTab(.recordings)
         } label: {
@@ -290,6 +330,9 @@ public struct WorkspaceRootView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .notchFocusRing(radius: NotchRadius.pill)
+        .accessibilityLabel(paused ? "录音已暂停" : "正在录音")
+        .accessibilityValue(NotchFormatters.clockDuration(store.recordingElapsed))
         .help("切换到录音页")
     }
 
@@ -305,6 +348,7 @@ public struct WorkspaceRootView: View {
 
     private var settingsTabButton: some View {
         SettingsHeaderButton(
+            compact: rightWingWidth < 248 || (store.isRecording && rightWingWidth < 282),
             isSelected: store.selectedTab == .settings,
             reduceMotion: reduceMotion
         ) {
@@ -313,17 +357,8 @@ public struct WorkspaceRootView: View {
     }
 
     private func selectTab(_ tab: WorkspaceTab) {
-        withAnimation(NotchMotion.resolve(NotchMotion.base, reduceMotion: reduceMotion)) {
-            store.selectedTab = tab
-        }
-    }
-
-    private var tabTransition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        return .asymmetric(
-            insertion: .opacity.combined(with: .offset(y: 4)).animation(NotchMotion.expoOut(duration: 0.18)),
-            removal: .opacity.animation(NotchMotion.fast)
-        )
+        guard tab != store.selectedTab, !hasSheet else { return }
+        store.selectedTab = tab
     }
 
     @ViewBuilder
@@ -339,104 +374,6 @@ public struct WorkspaceRootView: View {
             ClipboardWorkspaceView(store: store)
         case .settings:
             SettingsWorkspaceView(store: store, onOpenAPIConfig: { store.isAPIConfigSheetPresented = true })
-        }
-    }
-}
-
-private struct HeaderSegmentButton: View {
-    let tab: WorkspaceTab
-    let isSelected: Bool
-    let namespace: Namespace.ID
-    let reduceMotion: Bool
-    let action: () -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @ViewState private var isHovered = false
-
-    var body: some View {
-        let innerShape = RoundedRectangle(cornerRadius: NotchRadius.s - 2, style: .continuous)
-        let fgColor = isSelected
-            ? NotchPalette.textPrimary
-            : (isHovered ? NotchPalette.textPrimary.opacity(0.88) : NotchPalette.textSecondary)
-
-        Button(action: action) {
-            HStack(spacing: NotchSpace.xxs) {
-                Image(systemName: tab.symbolName)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                Text(tab.title)
-                    .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(fgColor)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if isSelected {
-                    innerShape
-                        .fill(NotchPalette.surface2)
-                        .overlay(innerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
-                        .matchedGeometryEffect(id: "activeHeaderSegment", in: namespace)
-                        .transaction { if reduceMotion { $0.animation = nil } }
-                } else if isHovered {
-                    innerShape.fill(NotchPalette.hoverOverlay)
-                }
-            }
-            .contentShape(innerShape)
-        }
-        .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
-        .onHover { hovering in
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                isHovered = hovering
-            }
-        }
-    }
-}
-
-private struct SettingsHeaderButton: View {
-    let isSelected: Bool
-    let reduceMotion: Bool
-    let action: () -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @ViewState private var isHovered = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-        let fgColor = isSelected
-            ? NotchPalette.accent
-            : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: WorkspaceTab.settings.symbolName)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                Text(WorkspaceTab.settings.title)
-                    .font(isSelected ? NotchType.calloutSemibold : NotchType.callout)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(fgColor)
-            .padding(.horizontal, 10)
-            .frame(height: NotchTheme.controlHeight)
-            .background(
-                isSelected
-                    ? NotchPalette.selectedTint
-                    : (isHovered ? NotchPalette.surface2 : NotchPalette.surface1),
-                in: shape
-            )
-            .overlay(
-                shape.strokeBorder(
-                    isSelected
-                        ? NotchPalette.accent.opacity(0.35)
-                        : NotchPalette.borderColor(for: contrast, strong: isHovered),
-                    lineWidth: 0.75
-                )
-            )
-            .contentShape(shape)
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
-                isHovered = hovering
-            }
         }
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import NotchPanelCore
 
 /// 实时 Markdown 视觉装饰绘制器：消费 MarkdownLineGeometry 统一几何结果，绘制代码块卡片、行内代码胶囊、圆点、任务复选框、引用竖条与水平线
@@ -29,7 +30,7 @@ enum MarkdownDecorationRenderer {
                 height: max(22, bottomRect.maxY - topRect.minY + 4)
             )
             let path = NSBezierPath(roundedRect: cardRect, xRadius: 8, yRadius: 8)
-            NSColor(calibratedRed: 0.086, green: 0.090, blue: 0.102, alpha: 0.96).setFill()
+            NSColor(NotchPalette.surface2).setFill()
             path.fill()
             NSColor.white.withAlphaComponent(0.07).setStroke()
             path.lineWidth = 0.75
@@ -37,10 +38,10 @@ enum MarkdownDecorationRenderer {
 
             if !group.language.isEmpty && !layoutManager.lineContainsSelection(startLine) {
                 let attrs: [NSAttributedString.Key: Any] = [
-                    .font: NSFont.monospacedSystemFont(ofSize: 9.5, weight: .medium),
-                    .foregroundColor: NSColor.white.withAlphaComponent(0.38),
+                    .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+                    .foregroundColor: NSColor(NotchPalette.textSecondary),
                 ]
-                let label = group.language as NSString
+                let label = String(group.language.prefix(max(1, Int((cardRect.width - 24) / 14)))) as NSString
                 let size = label.size(withAttributes: attrs)
                 let labelPoint = NSPoint(
                     x: cardRect.maxX - size.width - 9,
@@ -107,10 +108,10 @@ enum MarkdownDecorationRenderer {
                 ) else { continue }
                 let level = min(4, indent / 2)
                 if level == 0 {
-                    NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.92).setFill()
+                    NSColor(NotchPalette.accent).withAlphaComponent(0.92).setFill()
                     NSBezierPath(ovalIn: dotRect).fill()
                 } else {
-                    NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.72).setStroke()
+                    NSColor(NotchPalette.accent).withAlphaComponent(0.72).setStroke()
                     let ring = NSBezierPath(ovalIn: dotRect)
                     ring.lineWidth = 1.0
                     ring.stroke()
@@ -125,19 +126,19 @@ enum MarkdownDecorationRenderer {
                 ) else { continue }
                 let circle = NSBezierPath(ovalIn: boxRect)
                 if checked {
-                    NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.96).setFill()
+                    NSColor(NotchPalette.accent).setFill()
                     circle.fill()
                     let check = NSBezierPath()
                     check.move(to: NSPoint(x: boxRect.minX + 3.4, y: boxRect.midY + 0.2))
                     check.line(to: NSPoint(x: boxRect.minX + 5.7, y: boxRect.maxY - 3.6))
                     check.line(to: NSPoint(x: boxRect.maxX - 3.1, y: boxRect.minY + 3.8))
-                    NSColor.white.setStroke()
+                    NSColor(NotchPalette.canvas).setStroke()
                     check.lineWidth = 1.5
                     check.lineCapStyle = .round
                     check.lineJoinStyle = .round
                     check.stroke()
                 } else {
-                    NSColor.white.withAlphaComponent(0.36).setStroke()
+                    NSColor(NotchPalette.textTertiary).setStroke()
                     circle.lineWidth = 1.15
                     circle.stroke()
                 }
@@ -148,7 +149,7 @@ enum MarkdownDecorationRenderer {
                     layoutManager: layoutManager,
                     origin: origin
                 ) else { continue }
-                NSColor(calibratedRed: 0.302, green: 0.639, blue: 1.0, alpha: 0.55).setFill()
+                NSColor(NotchPalette.accent).withAlphaComponent(0.55).setFill()
                 NSBezierPath(roundedRect: barRect, xRadius: 1.25, yRadius: 1.25).fill()
 
             case .horizontalRule:

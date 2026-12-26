@@ -121,6 +121,7 @@ extension AppStore {
         }
         isRecording = false
         isRecordingPaused = false
+        recordingSourceMode = settings.audio.defaultSourceMode
         isSavingRecording = true
         activeRecordingSessionID = nil
         recordingTimerTask?.cancel()
