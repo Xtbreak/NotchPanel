@@ -15,7 +15,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     private let placeholderText = "开始记录…"
 
     override func becomeFirstResponder() -> Bool {
-        guard super.becomeFirstResponder() else { return false }
+        guard isEditable, super.becomeFirstResponder() else { return false }
         coordinator?.setEditorFocus(true)
         return true
     }
@@ -71,6 +71,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard isSelectable else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let mods = event.modifierFlags.intersection([.shift, .command, .option, .control])
 
@@ -156,6 +157,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     // MARK: - 文本输入前校验与输入法行首符号直通
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard isEditable else { return }
         if !hasMarkedText(),
            !isSourceMode,
            replacementRange.location == NSNotFound,
@@ -166,6 +168,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        guard isEditable else { return }
         if !hasMarkedText(),
            selectedRange().length == 0,
            isActiveInputMethodIME(),
@@ -289,6 +292,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard isEditable else { return false }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
         guard !hasMarkedText() else { return super.performKeyEquivalent(with: event) }
@@ -346,6 +350,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     }
 
     private func applyEdit(_ edit: MarkdownTextEdit, preserveSelection: NSRange? = nil) {
+        guard isEditable else { return }
         guard !hasMarkedText() else { return }
         let nsLength = (string as NSString).length
         let safeReplace = MarkdownSelectionResolver.clampedSelection(edit.replaceRange, maxLength: nsLength)

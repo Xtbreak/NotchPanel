@@ -258,6 +258,53 @@ struct WorkspaceTransitionTests {
         #expect(store.todoBoard.items == items)
     }
 
+    @Test("弹窗覆盖笔记时提交原组字、阻止误改，关闭后正文仍可编辑",
+          arguments: [true, false], [true, false])
+    func protectUnderlyingEditor(api: Bool, composing: Bool) async throws {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        defer { store.shutdown() }
+        let note = NoteItem(title: "测试笔记", content: "ABCD")
+        let item = RecordingItem(title: "测试录音", relativeAudioPath: "sample.m4a", durationSeconds: 30,
+                                 sourceMode: .microphone, transcript: "测试内容")
+        store.notes = [note]
+        store.selectedNoteID = note.id
+        store.recordings = [item]
+        store.selectedTab = .notes
+        store.isWorkspaceExpanded = true
+        let (panel, host) = mount(store)
+        defer { panel.close() }
+        let editor = try #require(descendants(of: host).compactMap { $0 as? LiveMarkdownNSTextView }.first)
+        try #require(panel.makeFirstResponder(editor))
+        let range = NSRange(location: 2, length: 0)
+        if composing {
+            editor.setMarkedText("语", selectedRange: NSRange(location: 1, length: 0), replacementRange: range)
+            try #require(editor.hasMarkedText())
+        } else {
+            editor.insertText("语", replacementRange: range)
+        }
+        let expected = "AB语CD"
+        try #require(editor.string == expected)
+        let caret = editor.selectedRange()
+        if api { store.isAPIConfigSheetPresented = true }
+        else { store.openRecordingSummarySheet(for: item.id) }
+        host.layoutSubtreeIfNeeded()
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        #expect(!editor.isEditable && !editor.hasMarkedText())
+        #expect(panel.firstResponder !== editor)
+        editor.insertText("不应写入", replacementRange: range)
+        #expect(editor.string == expected)
+        #expect(store.notes.first?.content == expected)
+
+        store.isAPIConfigSheetPresented = false
+        store.closeRecordingSummarySheet()
+        host.layoutSubtreeIfNeeded()
+        #expect(editor.selectedRange() == caret)
+        try #require(editor.isEditable && panel.makeFirstResponder(editor))
+        editor.insertText("可用", replacementRange: NSRange(location: 5, length: 0))
+        #expect(store.notes.first?.content == expected + "可用")
+    }
+
     @Test("内嵌提醒显示与隐藏保留焦点和输入，关闭弹窗时立即释放编辑器",
           arguments: [WorkspaceTab.recordings, .settings, .clipboard], [610, 680, 720, 840])
     func editorLifetime(tab: WorkspaceTab, width: Int) throws {

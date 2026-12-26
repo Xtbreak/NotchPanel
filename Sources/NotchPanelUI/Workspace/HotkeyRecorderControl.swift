@@ -45,6 +45,7 @@ public struct HotkeyRecorderControl: View {
     public let onUpdate: (HotkeyBinding?) -> Void
     public let onRequestPermission: (() -> Void)?
 
+    @Environment(\.isEnabled) private var isEnabled
     @ViewState private var id = UUID()
     @ViewState private var needsModifier = false
     private let session = HotkeyCaptureSession.shared
@@ -113,6 +114,9 @@ public struct HotkeyRecorderControl: View {
         .modifier(HotkeyCardWrapper(embedded: embedded))
         .accessibilityElement(children: .contain)
         .onDisappear { stopCapturing() }
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled { stopCapturing() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             stopCapturing()
         }

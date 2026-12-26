@@ -87,6 +87,19 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
     }
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
-        context.coordinator.syncFromSwiftUI(self)
+        let coordinator = context.coordinator
+        coordinator.syncFromSwiftUI(self)
+        // 原生编辑器不会自动响应 SwiftUI 的 disabled。只释放自己的焦点，不抢走弹窗输入框。
+        guard let editor = coordinator.textView else { return }
+        let enabled = context.environment.isEnabled
+        guard editor.isEditable != enabled else { return }
+        if !enabled {
+            coordinator.finishCompositionIfNeeded()
+            if let window = editor.window, window.firstResponder === editor {
+                window.makeFirstResponder(nil)
+            }
+        }
+        editor.isSelectable = enabled
+        editor.isEditable = enabled
     }
 }
