@@ -1,5 +1,6 @@
 import AppKit
 import NotchPanelCore
+import QuartzCore
 import SwiftUI
 
 /// 墨岩设计体系色彩 Token：单深色体系，通过明度阶梯与描边分层，唯一交互信号色为 Signal Blue。
@@ -120,6 +121,31 @@ public enum NotchSpace {
 
 /// 严格 3 档动效体系，统一响应系统「减少动态效果」偏好
 public enum NotchMotion {
+    public static let pressDuration: Double = 0.09
+    public static let press = Animation.easeOut(duration: pressDuration)
+    public static func expoOut(duration: Double) -> Animation {
+        .timingCurve(0.16, 1, 0.3, 1, duration: duration)
+    }
+
+    public static var islandMorphCurve: CAMediaTimingFunction { .init(controlPoints: 0.22, 1, 0.36, 1) }
+    public static var expoOutCurve: CAMediaTimingFunction { .init(controlPoints: 0.16, 1, 0.3, 1) }
+    public static var softCollapseCurve: CAMediaTimingFunction { .init(controlPoints: 0.4, 0, 0.2, 1) }
+
+    public static let shellExpandDuration: Double = 0.30
+    public static let shellCollapseDuration: Double = 0.22
+    public static let contentInDelay: Double = 0.08
+    public static let contentInDuration: Double = 0.16
+    public static let contentOutDuration: Double = 0.09
+    public static let collapseDelay: Double = 0.05
+    public static let popoverExpandDuration: Double = 0.24
+    public static let popoverCollapseDuration: Double = 0.18
+    public static let popoverContentInDelay: Double = 0.06
+
+    public static let iconPressScale: CGFloat = 0.90
+    public static let tabPressScale: CGFloat = 0.95
+    public static let buttonPressScale: CGFloat = 0.96
+    public static let cardPressScale: CGFloat = 0.99
+
     public static let fastDuration: Double = 0.12
     public static let fast = Animation.easeOut(duration: fastDuration)
     public static let base = Animation.spring(response: 0.28, dampingFraction: 0.86)

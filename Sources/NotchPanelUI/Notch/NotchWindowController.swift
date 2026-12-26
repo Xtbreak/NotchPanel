@@ -27,6 +27,9 @@ public final class NotchWindowController {
     private var hoveredDisplayID: CGDirectDisplayID?
     private var fallbackGeometry: NotchGeometrySnapshot
     private var hoverPanel: NonActivatingPanel?
+    private let hoverMorph = NotchShellMorphAnimator()
+    private var hoverPanelShown = false
+    private var hoverTarget: CGRect?
     private var reminderPanel: NonActivatingPanel?
     private var screenObserver: NSObjectProtocol?
     private var observationTask: Task<Void, Never>?
@@ -55,12 +58,12 @@ public final class NotchWindowController {
         barEntries.values.forEach { $0.panel.orderOut(nil) }
         barEntries.removeAll()
         hoverPanel?.orderOut(nil)
+        hoverPanelShown = false
+        hoverMorph.cancel(shell: hoverPanel?.contentView, content: hoverPanel?.contentView?.subviews.first)
         reminderPanel?.orderOut(nil)
     }
 
-    public var currentActiveDisplayID: CGDirectDisplayID? {
-        activeDisplayID
-    }
+    public var currentActiveDisplayID: CGDirectDisplayID? { activeDisplayID }
 
     public var currentGeometry: NotchGeometrySnapshot {
         if let activeDisplayID, let entry = barEntries[activeDisplayID] {
@@ -99,10 +102,7 @@ public final class NotchWindowController {
     }
 
     private func entry(containing point: NSPoint) -> DisplayBarEntry? {
-        if let match = barEntries.values.first(where: { $0.geometry.screenFrame.contains(point) }) {
-            return match
-        }
-        return nil
+        barEntries.values.first { $0.geometry.screenFrame.contains(point) }
     }
 
     private func geometryForFloatingPanel(preferHovered: Bool) -> NotchGeometrySnapshot {
@@ -220,7 +220,7 @@ public final class NotchWindowController {
     }
 
     private func setupHoverPanel() {
-        let frame = currentGeometry.belowNotchFloatingFrame(width: 320, height: 150)
+        let frame = currentGeometry.belowNotchFloatingFrame(width: 324, height: 150)
         let panel = NonActivatingPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -245,6 +245,8 @@ public final class NotchWindowController {
         panel.contentView = NotchHoverTrackingView.wrap(host, frame: CGRect(origin: .zero, size: frame.size)) { [weak self] in
             self?.store.handlePopoverHover($0)
         }
+        panel.contentView?.wantsLayer = true
+        host.wantsLayer = true
         hoverPanel = panel
     }
 
@@ -295,6 +297,7 @@ public final class NotchWindowController {
                 self.syncFloatingPanels()
                 await withCheckedContinuation { continuation in
                     withObservationTracking {
+                        _ = self.store.isWorkspaceExpanded
                         _ = self.store.isHoverPopoverVisible
                         _ = self.store.activeReminder
                         _ = self.store.agentSnapshot
@@ -325,18 +328,43 @@ public final class NotchWindowController {
             }
         }
 
-        if let panel = hoverPanel {
-            if store.isHoverPopoverVisible && store.activeReminder == nil && !store.isWorkspaceExpanded {
-                let geom = geometryForFloatingPanel(preferHovered: true)
-                let targetSize = panel.contentView?.fittingSize ?? CGSize(width: 320, height: 140)
-                let frame = geom.belowNotchFloatingFrame(
-                    width: 320,
-                    height: max(56, min(460, targetSize.height))
-                )
-                panel.setFrame(frame, display: true)
-                panel.orderFrontRegardless()
-            } else {
+        guard let panel = hoverPanel, let shell = panel.contentView, let host = shell.subviews.first else { return }
+        let show = store.isHoverPopoverVisible && store.activeReminder == nil && !store.isWorkspaceExpanded
+        if show {
+            let geom = geometryForFloatingPanel(preferHovered: true)
+            let frame = geom.belowNotchFloatingFrame(width: 324, height: max(56, min(460, shell.fittingSize.height)))
+            if hoverPanelShown && hoverTarget == frame { return }
+            hoverTarget = frame
+            if hoverPanelShown {
+                resizeHoverPanel()
+                return
+            }
+            hoverPanelShown = true
+            panel.setFrame(frame, display: true)
+            shell.layoutSubtreeIfNeeded()
+            hoverMorph.run(opening: true, surface: .popover, shell: shell, content: host) { [weak self] in
+                self?.resizeHoverPanel()
+            }
+            panel.orderFrontRegardless()
+        } else if hoverPanelShown {
+            hoverPanelShown = false
+            hoverMorph.run(opening: false, surface: .popover, shell: shell, content: host) { [weak self] in
+                guard let self, !self.hoverPanelShown, let panel = self.hoverPanel else { return }
                 panel.orderOut(nil)
+                self.hoverMorph.cancel(shell: panel.contentView, content: panel.contentView?.subviews.first)
+            }
+        }
+    }
+
+    private func resizeHoverPanel() {
+        guard !hoverMorph.running, let panel = hoverPanel, let frame = hoverTarget, panel.frame != frame else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || panel.frame.midX != frame.midX || panel.frame.maxY != frame.maxY {
+            panel.setFrame(frame, display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = NotchMotion.fastDuration
+                context.timingFunction = NotchMotion.expoOutCurve
+                panel.animator().setFrame(frame, display: true)
             }
         }
     }

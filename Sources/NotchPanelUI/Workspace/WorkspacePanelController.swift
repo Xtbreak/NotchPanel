@@ -4,7 +4,7 @@ import Observation
 import QuartzCore
 import SwiftUI
 
-/// 顶部锚定的根容器视图：保证整个工作台（毛玻璃背景 + 顶栏 + 四象限卡片）作为单一刚体图层统一缩放
+/// 工作台遮罩容器，同时负责文本光标追踪。
 private final class TopAnchoredAnimationView: NSView {
     private var cursorTrackingArea: NSTrackingArea?
 
@@ -62,24 +62,9 @@ private final class TopAnchoredAnimationView: NSView {
         return false
     }
 
-    override func layout() {
-        super.layout()
-        syncTopCenterAnchor()
-    }
-
-    func syncTopCenterAnchor() {
-        guard let layer, let superBounds = superview?.bounds else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.anchorPoint = CGPoint(x: 0.5, y: 1.0)
-        layer.bounds = CGRect(origin: .zero, size: superBounds.size)
-        layer.position = CGPoint(x: superBounds.midX, y: superBounds.maxY)
-        CATransaction.commit()
-    }
 }
 
 /// 展开态近黑石墨工作台面板控制器。
-/// 通过单层 CoreAnimation 顶部锚定弹簧 + WindowServer 整窗透明度同步动画，彻底消除背景与内部卡片收起不同步。
 @MainActor
 public final class WorkspacePanelController {
     private static let shadowHorizontalPadding: CGFloat = 28
@@ -91,7 +76,7 @@ public final class WorkspacePanelController {
     private var animationContainer: TopAnchoredAnimationView?
     private var hostingView: NSHostingView<WorkspaceRootView>?
     private var visiblePanelFrame: CGRect = .zero
-    private var animationGeneration: UInt64 = 0
+    private let morph = NotchShellMorphAnimator()
     private var observationTask: Task<Void, Never>?
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
@@ -109,6 +94,7 @@ public final class WorkspacePanelController {
         observationTask?.cancel()
         removeDismissMonitors()
         panel?.orderOut(nil)
+        morph.cancel(shell: animationContainer, content: hostingView)
     }
 
     /// 当用户在已展开状态下点击另一块屏幕的刘海条时，将工作台迁移到目标屏幕
@@ -172,7 +158,6 @@ public final class WorkspacePanelController {
         animContainer.addSubview(host)
         rootWrapper.addSubview(animContainer)
         window.contentView = rootWrapper
-        animContainer.syncTopCenterAnchor()
 
         self.panel = window
         self.animationContainer = animContainer
@@ -212,9 +197,8 @@ public final class WorkspacePanelController {
         if panel == nil {
             setupPanel()
         }
-        guard let panel, let animContainer = animationContainer else { return }
+        guard let panel, let animContainer = animationContainer, let hostingView else { return }
 
-        animationGeneration &+= 1
         let geometry = notchController.currentGeometry
         let contentFrame = geometry.workspacePanelFrame(
             width: NotchTheme.panelWidth,
@@ -223,7 +207,7 @@ public final class WorkspacePanelController {
         visiblePanelFrame = contentFrame
         let windowFrame = paddedWindowFrame(for: contentFrame)
 
-        hostingView?.rootView = WorkspaceRootView(
+        hostingView.rootView = WorkspaceRootView(
             store: store,
             geometry: geometry,
             panelFrame: contentFrame,
@@ -232,56 +216,17 @@ public final class WorkspacePanelController {
         )
 
         panel.setFrame(windowFrame, display: true)
-        animContainer.syncTopCenterAnchor()
-        animContainer.layer?.removeAllAnimations()
-        hostingView?.layer?.removeAllAnimations()
-
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        animContainer.layer?.transform = CATransform3DIdentity
-        hostingView?.layer?.opacity = 1
-        CATransaction.commit()
-
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion {
-            panel.alphaValue = 0
-            panel.allowsKeyWindow = true
-            panel.makeKeyAndOrderFront(nil)
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = NotchMotion.fastDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().alphaValue = 1
-            }
-            installDismissMonitors()
-            return
-        }
-
-        panel.alphaValue = 0
+        animContainer.layoutSubtreeIfNeeded()
         panel.allowsKeyWindow = true
+        morph.run(opening: true, surface: .workspace(bar: geometry.collapsedBarFrame, panel: contentFrame),
+                  shell: animContainer, content: hostingView)
         panel.makeKeyAndOrderFront(nil)
-
-        // Slow 档顶部锚定弹簧展开
-        let spring = CASpringAnimation(keyPath: "transform")
-        spring.fromValue = CATransform3DMakeScale(0.98, 0.92, 1.0)
-        spring.toValue = CATransform3DIdentity
-        spring.mass = 1.0
-        spring.stiffness = 310
-        spring.damping = 30
-        spring.initialVelocity = 0
-        spring.duration = spring.settlingDuration
-        animContainer.layer?.add(spring, forKey: "notchPanelExpand")
-
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.16
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
-        }
         installDismissMonitors()
     }
 
     private func hidePanel() {
         removeDismissMonitors()
-        guard let panel, let animContainer = animationContainer else { return }
+        guard let panel, let animContainer = animationContainer, let hostingView else { return }
 
         // 收起瞬间立刻释放键盘焦点与文本光标，确保快捷键/直接粘贴不会误落回悬浮面板
         InputCursorCoordinator.shared.reset()
@@ -289,79 +234,21 @@ public final class WorkspacePanelController {
         panel.allowsKeyWindow = false
         panel.resignKey()
 
-        animationGeneration &+= 1
-        let currentGen = animationGeneration
         let suppressAnimation = store.suppressNextCollapseAnimation
         store.suppressNextCollapseAnimation = false
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if suppressAnimation {
-            animContainer.layer?.removeAllAnimations()
-            hostingView?.layer?.removeAllAnimations()
             panel.orderOut(nil)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            animContainer.layer?.transform = CATransform3DIdentity
-            hostingView?.layer?.opacity = 1
-            CATransaction.commit()
+            morph.cancel(shell: animContainer, content: hostingView)
             return
         }
 
-        if reduceMotion {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = NotchMotion.fastDuration
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                panel.animator().alphaValue = 0
-            } completionHandler: { [weak self, weak panel] in
-                Task { @MainActor in
-                    guard let self, self.animationGeneration == currentGen, !self.store.isWorkspaceExpanded else { return }
-                    panel?.orderOut(nil)
-                }
-            }
-            return
-        }
-
-        // 收起两段协同：内容层先在 80ms 内淡出，随后主容器在 150ms 内平滑微收，消除背景与内容不同步感
-        if let contentLayer = hostingView?.layer {
-            let contentFade = CABasicAnimation(keyPath: "opacity")
-            contentFade.fromValue = contentLayer.presentation()?.opacity ?? 1
-            contentFade.toValue = 0
-            contentFade.duration = 0.08
-            contentFade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            contentFade.fillMode = .forwards
-            contentFade.isRemovedOnCompletion = false
-            contentLayer.add(contentFade, forKey: "notchContentFadeOut")
-        }
-
-        animContainer.syncTopCenterAnchor()
-        let currentTransform = animContainer.layer?.presentation()?.transform ?? CATransform3DIdentity
-        let targetTransform = CATransform3DMakeScale(0.98, 0.92, 1.0)
-
-        let shrink = CABasicAnimation(keyPath: "transform")
-        shrink.fromValue = currentTransform
-        shrink.toValue = targetTransform
-        shrink.duration = 0.15
-        shrink.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        shrink.fillMode = .forwards
-        shrink.isRemovedOnCompletion = false
-        animContainer.layer?.removeAnimation(forKey: "notchPanelExpand")
-        animContainer.layer?.add(shrink, forKey: "notchPanelCollapse")
-
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.15
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0
-        } completionHandler: { [weak self, weak panel, weak animContainer, weak host = hostingView] in
-            Task { @MainActor in
-                guard let self, self.animationGeneration == currentGen, !self.store.isWorkspaceExpanded else { return }
-                panel?.orderOut(nil)
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                animContainer?.layer?.removeAllAnimations()
-                animContainer?.layer?.transform = CATransform3DIdentity
-                host?.layer?.removeAllAnimations()
-                host?.layer?.opacity = 1
-                CATransaction.commit()
-            }
+        let surface = NotchShellMorphAnimator.Surface.workspace(
+            bar: hostingView.rootView.geometry.collapsedBarFrame, panel: visiblePanelFrame
+        )
+        morph.run(opening: false, surface: surface, shell: animContainer, content: hostingView) { [weak self] in
+            guard let self, !self.store.isWorkspaceExpanded else { return }
+            self.panel?.orderOut(nil)
+            self.morph.cancel(shell: self.animationContainer, content: self.hostingView)
         }
     }
 

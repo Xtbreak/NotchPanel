@@ -54,10 +54,10 @@ public struct NotchButtonStyle: ButtonStyle {
             }
         }
         .contentShape(shape)
-        .scaleEffect(pressed && !reduceMotion ? 0.98 : 1.0)
+        .scaleEffect(pressed && !reduceMotion ? NotchMotion.buttonPressScale : 1.0)
         .opacity(isEnabled ? 1.0 : 0.40)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: hovered)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: pressed)
+        .animation(NotchMotion.resolve(NotchMotion.press, reduceMotion: reduceMotion), value: pressed)
         .onHover { isHovered = $0 }
     }
 
@@ -176,7 +176,7 @@ public struct NotchIconButton: View {
             }
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
         .disabled(!active)
         .opacity(isEnabled ? 1.0 : 0.40)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovered)

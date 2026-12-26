@@ -59,8 +59,13 @@ public struct WorkspaceRootView: View {
                 .frame(height: headerHeight)
 
             ZStack(alignment: .bottom) {
-                tabContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack {
+                    tabContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .id(store.selectedTab)
+                        .transition(tabTransition)
+                }
+                .animation(reduceMotion ? NotchMotion.fast : NotchMotion.expoOut(duration: 0.18), value: store.selectedTab)
 
                 bottomToastOverlay
             }
@@ -93,7 +98,6 @@ public struct WorkspaceRootView: View {
             OpenTopPanelBorderShape(bottomRadius: NotchRadius.panel)
                 .stroke(NotchTheme.openTopPanelBorderStroke(contrast: contrast), lineWidth: contrast == .increased ? 1.0 : 0.75)
         }
-        .shadow(color: Color.black.opacity(0.45), radius: 20, x: 0, y: 10)
         .padding(.horizontal, shadowHorizontalPadding)
         .padding(.bottom, shadowBottomPadding)
         .sheet(isPresented: $store.isPreviewDrawerOpen) {
@@ -314,6 +318,14 @@ public struct WorkspaceRootView: View {
         }
     }
 
+    private var tabTransition: AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 4)).animation(NotchMotion.expoOut(duration: 0.18)),
+            removal: .opacity.animation(NotchMotion.fast)
+        )
+    }
+
     @ViewBuilder
     private var tabContent: some View {
         switch store.selectedTab {
@@ -363,13 +375,14 @@ private struct HeaderSegmentButton: View {
                         .fill(NotchPalette.surface2)
                         .overlay(innerShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
                         .matchedGeometryEffect(id: "activeHeaderSegment", in: namespace)
+                        .transaction { if reduceMotion { $0.animation = nil } }
                 } else if isHovered {
                     innerShape.fill(NotchPalette.hoverOverlay)
                 }
             }
             .contentShape(innerShape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
         .onHover { hovering in
             withAnimation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion)) {
                 isHovered = hovering
