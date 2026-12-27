@@ -375,6 +375,7 @@ public enum SecretAccount: String, Codable, Sendable, Equatable {
 
 public struct AppSettings: Codable, Sendable, Equatable {
     public var defaultTab: WorkspaceTab
+    public var showInDock: Bool
     public var summonShortcut: HotkeyBinding?
     public var recordingShortcut: HotkeyBinding?
     public var audio: AudioSettings
@@ -389,6 +390,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
 
     public init(
         defaultTab: WorkspaceTab = .todo,
+        showInDock: Bool = false,
         summonShortcut: HotkeyBinding? = .combo(keyCode: 46, modifiers: 0x120000, displayLabel: "⌘⇧M"),
         recordingShortcut: HotkeyBinding? = .fnDouble,
         audio: AudioSettings = AudioSettings(),
@@ -402,6 +404,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         dataDirectoryPath: String = AppSettings.defaultDataDirectoryPath
     ) {
         self.defaultTab = defaultTab
+        self.showInDock = showInDock
         self.summonShortcut = summonShortcut
         self.recordingShortcut = recordingShortcut
         self.audio = audio
@@ -418,6 +421,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.defaultTab = try c.decodeIfPresent(WorkspaceTab.self, forKey: .defaultTab) ?? .todo
+        self.showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
         self.summonShortcut = try c.decodeIfPresent(HotkeyBinding.self, forKey: .summonShortcut)
         self.recordingShortcut = try c.decodeIfPresent(HotkeyBinding.self, forKey: .recordingShortcut)
         self.audio = try c.decodeIfPresent(AudioSettings.self, forKey: .audio) ?? AudioSettings()

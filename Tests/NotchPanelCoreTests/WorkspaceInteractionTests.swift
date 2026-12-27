@@ -22,6 +22,21 @@ struct WorkspaceInteractionTests {
         ))
     }
 
+    @Test("从程序坞展开时使用默认页，重复点击保留当前页")
+    func dockReopenPreservesCurrentTab() {
+        let coordinator = NotchPanelCoordinator(services: MockServiceContainer.makeDefault())
+        let store = coordinator.store
+        defer { store.shutdown() }
+        store.settings.defaultTab = .notes
+        coordinator.reopenWorkspace()
+        #expect(store.isWorkspaceExpanded)
+        #expect(store.selectedTab == .notes)
+        store.selectedTab = .clipboard
+        coordinator.reopenWorkspace()
+        #expect(store.isWorkspaceExpanded)
+        #expect(store.selectedTab == .clipboard)
+    }
+
     @Test("API 设置保存后可重新加载，空白输入保留已有密钥")
     func apiConfigurationRoundTrip() async {
         let memory = WorkspaceSettingsMemory()

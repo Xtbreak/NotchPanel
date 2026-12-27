@@ -257,6 +257,19 @@ public struct SettingsWorkspaceView: View {
 
                 SettingsRowDivider()
 
+                SettingsFormRow("在程序坞中显示", subtitle: "点击程序坞图标展开工作台，菜单栏入口始终保留。") {
+                    SettingsSwitch(title: "在程序坞中显示", isOn: Binding(
+                        get: { store.settings.showInDock },
+                        set: { show in
+                            var next = store.settings
+                            next.showInDock = show
+                            store.saveSettings(next)
+                        }
+                    ))
+                }
+
+                SettingsRowDivider()
+
                 SettingsFormRow("开机自动启动") {
                     SettingsSwitch(title: "开机自动启动", isOn: Binding(
                         get: { store.isLaunchAtLoginEnabled },

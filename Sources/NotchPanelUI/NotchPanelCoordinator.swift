@@ -8,6 +8,7 @@ public final class NotchPanelCoordinator {
     public let notchWindowController: NotchWindowController
     public let workspacePanelController: WorkspacePanelController
     private let statusBarMenuController: StatusBarMenuController
+    private var dockVisibility: NotchPanelObservation<Bool>?
 
     public init(services: ServiceContainer) {
         let store = AppStore(services: services)
@@ -39,6 +40,18 @@ public final class NotchPanelCoordinator {
         openAPIConfigOnLaunch: Bool = false
     ) {
         statusBarMenuController.start()
+        dockVisibility = NotchPanelObservation { [store] in
+            store.settings.showInDock
+        } update: { [store] show in
+            let policy: NSApplication.ActivationPolicy = show ? .regular : .accessory
+            guard NSApp.activationPolicy() != policy else { return }
+            if !NSApp.setActivationPolicy(policy) {
+                var corrected = store.settings
+                corrected.showInDock = NSApp.activationPolicy() == .regular
+                store.saveSettings(corrected)
+                store.showNotice("程序坞图标切换失败，请重试")
+            }
+        }
         notchWindowController.start()
         workspacePanelController.start()
         Task { @MainActor in
@@ -53,7 +66,16 @@ public final class NotchPanelCoordinator {
         }
     }
 
+    public func reopenWorkspace() {
+        guard store.acceptsEdits else { return }
+        workspacePanelController.cancelOutsideClickDismissal()
+        // 从程序坞激活时前台可能已是自身，避免沿用上一次展开时的粘贴目标。
+        if !store.isWorkspaceExpanded { store.previousFrontmostPID = nil }
+        store.expandWorkspace()
+    }
+
     public func stop() {
+        dockVisibility = nil
         statusBarMenuController.stop()
         workspacePanelController.stop()
         notchWindowController.stop()

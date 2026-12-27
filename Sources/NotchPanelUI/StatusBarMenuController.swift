@@ -18,12 +18,16 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         guard statusItem == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let symbol = NSImage(
+            // 两张模板图的导出 DPI 高于屏幕倍率，显式指定菜单栏的逻辑尺寸。
+            let icon = NSImage(named: "NotchPanelTemplate")
+            icon?.size = NSSize(width: 18, height: 18)
+            let symbol = icon ?? NSImage(
                 systemSymbolName: "rectangle.topthird.inset.filled",
                 accessibilityDescription: "NotchPanel"
             )
             symbol?.isTemplate = true
             button.image = symbol
+            button.setAccessibilityLabel("NotchPanel")
             button.toolTip = "NotchPanel"
         }
         item.menu = menu

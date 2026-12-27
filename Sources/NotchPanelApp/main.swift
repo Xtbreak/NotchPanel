@@ -52,6 +52,12 @@ final class NotchPanelAppDelegate: NSObject, NSApplicationDelegate {
     private var awaitingShutdown = false
     private var readyToQuit = false
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // 刘海窗口一直可见，是否需要展开由工作台自己判断。
+        if !awaitingShutdown && !readyToQuit { coordinator?.reopenWorkspace() }
+        return false
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let coordinator else { return .terminateNow }
         if readyToQuit { return .terminateNow }

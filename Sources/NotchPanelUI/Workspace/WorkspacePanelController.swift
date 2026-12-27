@@ -78,6 +78,7 @@ public final class WorkspacePanelController {
     private let morph = NotchShellMorphAnimator()
     private var expansion: NotchPanelObservation<Bool>?
     private var globalClickMonitor: Any?
+    private var outsideClickDismissal: Task<Void, Never>?
     private var localKeyMonitor: Any?
 
     public init(store: AppStore, notchController: NotchWindowController) {
@@ -277,17 +278,35 @@ public final class WorkspacePanelController {
         }
     }
 
+    func cancelOutsideClickDismissal() {
+        outsideClickDismissal?.cancel()
+        outsideClickDismissal = nil
+    }
+
+    private static func isDockWindow(_ number: Int) -> Bool {
+        guard number > 0,
+              let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(number)) as? [[String: Any]],
+              let pid = windows.first?[kCGWindowOwnerPID as String] as? pid_t else { return false }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock"
+    }
+
     private func installDismissMonitors() {
         removeDismissMonitors()
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             let mouseLocation = NSEvent.mouseLocation
-            Task { @MainActor [weak self] in
-                guard let self, let panel = self.panel, self.store.isWorkspaceExpanded else { return }
+            let windowNumber = event.type == .leftMouseDown ? event.windowNumber : 0
+            self?.cancelOutsideClickDismissal()
+            self?.outsideClickDismissal = Task { @MainActor [weak self] in
+                guard !Task.isCancelled, let self, let panel = self.panel, self.store.isWorkspaceExpanded else { return }
                 guard NotchDropdownRegistry.activePanelCount == 0,
                       panel.attachedSheet == nil,
                       (panel.childWindows?.isEmpty ?? true) else { return }
                 if !self.visiblePanelFrame.contains(mouseLocation)
                     && !self.notchController.isPointInsideAnyNotchBar(mouseLocation) {
+                    // Dock 在鼠标抬起时才发出重新打开请求，给它机会取消本次收起。
+                    if self.store.settings.showInDock && Self.isDockWindow(windowNumber) {
+                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                    }
                     self.store.collapseWorkspace()
                 }
             }
@@ -349,6 +368,7 @@ public final class WorkspacePanelController {
     }
 
     private func removeDismissMonitors() {
+        cancelOutsideClickDismissal()
         if let monitor = globalClickMonitor {
             NSEvent.removeMonitor(monitor)
             globalClickMonitor = nil

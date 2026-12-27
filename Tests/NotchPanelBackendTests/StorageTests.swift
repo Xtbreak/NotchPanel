@@ -150,6 +150,27 @@ struct StorageTests {
         }
     }
 
+    @Test func dockVisibilitySurvivesRestart() async throws {
+        try await temporary { root in
+            let login = LoginSpy()
+            func reopen() -> KeychainAndSettingsStore {
+                KeychainAndSettingsStore(baseDir: root, secretBackend: MemorySecrets(), launchAtLoginBackend: login)
+            }
+            #expect(await reopen().load().showInDock == false)
+            let legacy = Data(#"{"defaultTab":"notes"}"#.utf8)
+            try legacy.write(to: root.appendingPathComponent("settings.json"))
+            var settings = await reopen().load()
+            #expect(!settings.showInDock)
+            #expect(settings.defaultTab == .notes)
+            for show in [true, false] {
+                settings.showInDock = show
+                try await reopen().save(settings)
+                #expect(await reopen().load() == settings)
+            }
+            #expect(login.history.isEmpty)
+        }
+    }
+
     @Test func settingsAndSecrets() async throws {
         try await temporary { root in
             let secrets = MemorySecrets()
