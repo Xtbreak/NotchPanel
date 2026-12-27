@@ -32,6 +32,7 @@ struct CategoryFilterBar: View {
     @Binding var selection: CategoryFilterSelection
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.recordingLayout) private var recordingLayout
     @ViewState private var scrollerStyle = NSScroller.preferredScrollerStyle
     @ViewState private var isManagerOpen = false
     @ViewState private var isManagerHovered = false
@@ -93,8 +94,16 @@ struct CategoryFilterBar: View {
         }
     }
 
+    // 录音列在最窄窗口也显示全部五个预设入口。额外类别继续走原生横向滚动。
+    private var recordingChipWidth: CGFloat? {
+        guard scope == .recording else { return nil }
+        let width = recordingLayout.sidebarWidth - 2 * recordingLayout.padding
+        let available = width - 2 * 3 - 24 - NotchSpace.xxs
+        return max(28, floor((available - 4 * 2) / 5))
+    }
+
     private var chips: some View {
-        HStack(spacing: NotchSpace.xxs) {
+        HStack(spacing: scope == .recording ? 2 : NotchSpace.xxs) {
             filterChip(title: "全部", isSelected: selection == .all) {
                 select(.all)
             }
@@ -122,16 +131,19 @@ struct CategoryFilterBar: View {
             }
         }
         .padding(.vertical, 2)
-        .padding(.trailing, 4)
+        .padding(.trailing, scope == .recording ? 0 : 4)
     }
 
+    @ViewBuilder
     private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        CategoryFilterChipButton(
+        let chip = CategoryFilterChipButton(
             title: title,
+            recordingWidth: recordingChipWidth,
             isSelected: isSelected,
             reduceMotion: reduceMotion,
             action: action
         )
+        if scope == .recording { chip.help(title) } else { chip }
     }
 
     private func select(_ next: CategoryFilterSelection) {
@@ -174,10 +186,12 @@ struct CategoryFilterBar: View {
 
 private struct CategoryFilterChipButton: View {
     let title: String
+    let recordingWidth: CGFloat?
     let isSelected: Bool
     let reduceMotion: Bool
     let action: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var isHovered = false
 
     var body: some View {
@@ -188,12 +202,15 @@ private struct CategoryFilterChipButton: View {
                 .foregroundStyle(isSelected ? NotchPalette.actionText :
                                     (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary))
                 .lineLimit(1)
-                .padding(.horizontal, NotchSpace.xs)
+                .padding(.horizontal, recordingWidth == nil ? NotchSpace.xs : 2)
+                .frame(minWidth: recordingWidth, maxWidth: recordingWidth == nil ? nil : 120)
                 .frame(height: 24)
                 .background {
-                    shape.fill(isSelected ? NotchPalette.rowSelection : NotchPalette.hoverOverlay)
+                    let selectedFill = recordingWidth == nil ? NotchPalette.rowSelection : NotchPalette.raised
+                    shape.fill(isSelected ? selectedFill : NotchPalette.hoverOverlay)
                         .opacity(isSelected || isHovered ? 1 : 0)
-                    shape.strokeBorder(NotchPalette.accent.opacity(isHovered ? 0.88 : 0.60), lineWidth: 1)
+                    let strong = recordingWidth == nil || contrast == .increased
+                    shape.strokeBorder(NotchPalette.accent.opacity(isHovered ? 0.88 : strong ? 0.60 : 0.10), lineWidth: 1)
                         .opacity(isSelected ? 1 : 0)
                 }
                 .contentShape(shape)

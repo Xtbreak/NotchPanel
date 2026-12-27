@@ -8,6 +8,7 @@ public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.recordingLayout) private var layout
     @ViewState private var selectedCategory: CategoryFilterSelection = .all
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var loadedRecordingID: UUID?
@@ -15,6 +16,7 @@ public struct RecordingsWorkspaceView: View {
     @ViewState private var playbackCurrentTime: TimeInterval = 0
     @ViewState private var playbackDuration: TimeInterval = 0
     @ViewState private var playbackRate: Float = 1.0
+    @ViewState private var playbackVolume: Float = 1
     @ViewState private var playbackTimerTask: Task<Void, Never>?
 
     private static let supportedRates: [Float] = [1.0, 1.25, 1.5, 2.0]
@@ -29,11 +31,12 @@ public struct RecordingsWorkspaceView: View {
                 if loadedRecordingID == id { stopPlayback() }
                 store.deleteRecording(id: id)
             }
-            .frame(width: 260)
-            .notchSidebarSurface()
+            .frame(width: layout.sidebarWidth)
             Rectangle()
                 .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(width: 0.5)
+                .padding(.top, layout.topInset)
+                .padding(.bottom, layout.padding)
             RecordingDetailStageView(
                 store: store,
                 activePlaybackRecordingID: loadedRecordingID,
@@ -43,11 +46,13 @@ public struct RecordingsWorkspaceView: View {
                 playbackRate: playbackRate,
                 onTogglePlayback: { togglePlayback(for: $0) },
                 onSeekPlayback: { item, fraction in seekPlayback(for: item, toFraction: fraction) },
-                onCyclePlaybackRate: { cyclePlaybackRate() }
+                onCyclePlaybackRate: { cyclePlaybackRate() },
+                playbackVolume: $playbackVolume
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onDisappear { stopPlayback() }
+        .onChange(of: playbackVolume) { _, volume in audioPlayer?.volume = volume }
         .onChange(of: store.isStartingRecording) { _, starting in
             if starting { stopPlayback() }
         }
@@ -74,6 +79,7 @@ public struct RecordingsWorkspaceView: View {
         do {
             let player = try AVAudioPlayer(contentsOf: url)
             player.enableRate = true
+            player.volume = playbackVolume
             player.rate = playbackRate
             guard player.prepareToPlay() else {
                 store.showNotice("无法准备播放，请检查录音文件")
@@ -169,185 +175,5 @@ public struct RecordingsWorkspaceView: View {
         isPlayingAudio = false
         playbackCurrentTime = 0
         playbackDuration = 0
-    }
-}
-
-private struct RecordingHistoryColumn: View {
-    @Bindable var store: AppStore
-    @Binding var selectedCategory: CategoryFilterSelection
-    let onDelete: (UUID) -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    var body: some View {
-        let visible = store.recordings.filter { selectedCategory.matches(groupName: $0.groupName) }
-        VStack(spacing: 0) {
-            VStack(spacing: NotchSpace.xs) {
-                RecorderControlDeckView(store: store)
-                CategoryFilterBar(
-                    store: store,
-                    scope: .recording,
-                    selection: $selectedCategory
-                )
-            }
-            .padding(.horizontal, NotchSpace.sm)
-            .padding(.top, NotchSpace.sm)
-            .padding(.bottom, NotchSpace.xs)
-
-            Rectangle()
-                .fill(NotchPalette.separatorColor(for: contrast))
-                .frame(height: 0.5)
-
-            recordingsList(visible)
-        }
-        .onChange(of: visible.map(\.id), initial: true) { _, ids in
-            if let selected = store.selectedRecordingID, ids.contains(selected) { return }
-            if store.selectedRecordingID != ids.first { store.selectedRecordingID = ids.first }
-        }
-        .onChange(of: store.selectedRecordingID) { _, id in
-            // 新保存或撤销恢复的条目若不在当前筛选范围内，明确回到全部。
-            if let id, !visible.contains(where: { $0.id == id }), store.recordings.contains(where: { $0.id == id }) {
-                selectedCategory = .all
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func recordingsList(_ filteredRecordings: [RecordingItem]) -> some View {
-        let categories = store.recordingCategories
-        Group {
-            if filteredRecordings.isEmpty && selectedCategory == .all {
-                Spacer(minLength: 0)
-            } else if filteredRecordings.isEmpty {
-                VStack(spacing: NotchSpace.xs) {
-                    Text(emptyRecordingsMessage)
-                        .font(NotchType.calloutRegular)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .multilineTextAlignment(.center)
-                    Button("查看全部") { selectedCategory = .all }
-                        .buttonStyle(NotchButtonStyle(role: .secondary))
-                }
-                .padding(.horizontal, NotchSpace.sm)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical) {
-                        LazyVStack(spacing: NotchSpace.xxs) {
-                            ForEach(filteredRecordings) { item in
-                                RecordingRowView(
-                                    item: item,
-                                    isSelected: store.selectedRecordingID == item.id && !store.isRecording,
-                                    showCategoryBadge: selectedCategory == .all,
-                                    availableCategories: categories,
-                                    onSelect: { store.selectedRecordingID = item.id },
-                                    onAssignCategory: { cat in store.assignRecordingCategory(id: item.id, category: cat) },
-                                    onDelete: { onDelete(item.id) }
-                                )
-                                .id(item.id)
-                            }
-                        }
-                        .padding(NotchSpace.xs)
-                    }
-                    .notchScroll()
-                    .onChange(of: store.selectedRecordingID, initial: true) { _, selectedID in
-                        guard let selectedID else { return }
-                        proxy.scrollTo(selectedID, anchor: selectedID == filteredRecordings.first?.id ? .top : nil)
-                    }
-                }
-            }
-        }
-    }
-
-    private var emptyRecordingsMessage: String {
-        if let cat = selectedCategory.activeNamedCategory { return "「\(cat)」下还没有录音" }
-        if selectedCategory == .unassigned { return "没有未分类录音" }
-        return "还没有录音"
-    }
-
-}
-
-private struct RecordingRowView: View {
-    let item: RecordingItem
-    let isSelected: Bool
-    let showCategoryBadge: Bool
-    let availableCategories: [String]
-    let onSelect: () -> Void
-    let onAssignCategory: (String?) -> Void
-    let onDelete: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var isHovering = false
-
-    var body: some View {
-        let activeCategory = ContentCategoryScope.normalizedCategoryName(item.groupName)
-
-        HStack(spacing: 2) {
-            Button(action: onSelect) {
-                HStack(spacing: NotchSpace.xs) {
-                    NotchMedallion(symbol: "waveform", isSelected: isSelected)
-                    VStack(alignment: .leading, spacing: NotchTheme.sidebarLineSpacing) {
-                        Text(item.title)
-                            .font(isSelected ? NotchType.bodySemibold : NotchType.body)
-                            .foregroundStyle(NotchPalette.textPrimary)
-                            .lineLimit(1)
-                        HStack(spacing: 6) {
-                            if item.processingStatus != .ready {
-                                Text(item.processingStatus.displayLabel)
-                                    .foregroundStyle(NotchPalette.warning)
-                                    .fixedSize()
-                            }
-                            CategoryDateLabel(
-                                category: showCategoryBadge && item.processingStatus == .ready ? activeCategory : nil,
-                                date: item.createdAt
-                            )
-                            Spacer(minLength: 0)
-                            Text(NotchFormatters.clockDuration(item.durationSeconds))
-                                .font(NotchType.captionMono)
-                                .fixedSize()
-                        }
-                        .font(NotchType.caption)
-                        .lineLimit(1)
-                        .monospacedDigit()
-                        .foregroundStyle(NotchPalette.textSecondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, minHeight: NotchTheme.sidebarRowHeight, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .notchFocusRing(radius: 12)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-            .accessibilityAction(named: "删除录音") { onDelete() }
-            .help([item.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
-            if isHovering || isSelected {
-                NotchIconButton(
-                    systemName: "trash",
-                    tint: isHovering ? NotchPalette.danger : NotchPalette.textTertiary,
-                    size: 24,
-                    helpText: "删除录音",
-                    action: onDelete
-                )
-                .transition(.opacity)
-            } else {
-                Color.clear.frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: onSelect)
-            }
-        }
-        .padding(.horizontal, 10)
-        .notchSelectionRow(selected: isSelected, hovered: isHovering)
-        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
-        .onHover { isHovering = $0 }
-        .contextMenu {
-            Menu("移动到类别") {
-                Button("未分类") { onAssignCategory(nil) }
-                if !availableCategories.isEmpty { Divider() }
-                ForEach(availableCategories, id: \.self) { category in
-                    Button(category) { onAssignCategory(category) }
-                }
-            }
-            Divider()
-            Button("删除录音", role: .destructive) { onDelete() }
-        }
     }
 }

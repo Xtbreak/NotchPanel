@@ -21,6 +21,11 @@ public struct ClipboardWorkspaceView: View {
         self.store = store
     }
 
+    /// 保持原生卡片密度，键盘上下移动也使用此列数。
+    static func columnCount(availableWidth: CGFloat) -> Int {
+        max(2, Int((availableWidth + NotchSpace.xs) / 158))
+    }
+
     private enum ClipboardFilter: String, CaseIterable, Identifiable {
         case all = "全部"
         case text = "文本"
@@ -71,7 +76,7 @@ public struct ClipboardWorkspaceView: View {
                 )
             } else {
                 GeometryReader { geo in
-                    let cols = max(2, Int((geo.size.width + NotchSpace.xs) / 158))
+                    let cols = Self.columnCount(availableWidth: geo.size.width)
                     ScrollViewReader { proxy in
                         ScrollView(.vertical) {
                             let columns = Array(

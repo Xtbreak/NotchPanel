@@ -21,11 +21,15 @@ struct RecordingMeter: NSViewRepresentable {
         private struct Sample: Equatable {
             let value: CGFloat
             let paused: Bool
+            let session: UUID?
         }
 
-        private static let weights: [CGFloat] = [0.32, 0.72, 1, 0.60, 0.88, 0.50, 0.35]
         private static let ease = CAMediaTimingFunction(name: .easeOut)
-        private var bars: [CALayer] = []
+        private let bar = CALayer()
+        private let trace = CAShapeLayer()
+        private var history = [Float](repeating: 0, count: RecordingWaveGeometry.count)
+        private var cursor = 0
+        private var sessionID: UUID?
         private var observation: NotchPanelObservation<Sample?>?
         private weak var currentStore: AppStore?
         private var source: Source = .combined
@@ -43,26 +47,23 @@ struct RecordingMeter: NSViewRepresentable {
             self.highContrast = highContrast
             wantsLayer = true
             setAccessibilityElement(source != .combined)
-            if source != .combined {
+            if source == .combined {
+                trace.fillColor = nil
+                trace.lineCap = .round
+                layer?.addSublayer(trace)
+                drawWaveform()
+            } else {
                 setAccessibilityRole(.levelIndicator)
                 setAccessibilityLabel(source == .microphone ? "麦克风电平" : "系统声电平")
-            }
-            let waveform = source == .combined
-            for index in 0..<(waveform ? Self.weights.count : 1) {
-                let bar = CALayer()
-                bar.cornerRadius = waveform ? 1 : 3
-                if waveform {
-                    bar.position = CGPoint(x: 1 + CGFloat(index) * 4.5, y: 8)
-                } else {
-                    bar.anchorPoint = CGPoint(x: 0, y: 0.5)
-                    bar.position = CGPoint(x: 0, y: 3)
-                }
+                bar.anchorPoint = CGPoint(x: 0, y: 0.5)
+                bar.cornerRadius = 3
+                bar.backgroundColor = NSColor(source == .microphone ? NotchPalette.warning : NotchPalette.accent).cgColor
                 layer?.addSublayer(bar)
-                bars.append(bar)
             }
             observation = NotchPanelObservation {
                 guard store.isWorkspaceExpanded, store.selectedTab == .recordings, store.isRecording else { return nil }
-                guard !store.isRecordingPaused else { return Sample(value: 0, paused: true) }
+                let session = store.activeRecordingSessionID
+                guard !store.isRecordingPaused else { return Sample(value: 0, paused: true, session: session) }
                 func clamped(_ sample: Float) -> CGFloat {
                     sample.isFinite ? CGFloat(min(1, max(0, sample))) : 0
                 }
@@ -74,7 +75,7 @@ struct RecordingMeter: NSViewRepresentable {
                 case .microphone: value = clamped(store.micLevel)
                 case .system: value = clamped(store.systemLevel)
                 }
-                return Sample(value: value, paused: false)
+                return Sample(value: value, paused: false, session: session)
             } update: { [weak self] in self?.display($0) }
         }
 
@@ -82,43 +83,70 @@ struct RecordingMeter: NSViewRepresentable {
             observation = nil
             previous = nil
             currentStore = nil
-            bars.forEach { $0.removeFromSuperlayer() }
-            bars.removeAll()
+            trace.removeFromSuperlayer()
+            bar.removeFromSuperlayer()
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func accessibilityValue() -> Any? { "\(Int(((previous?.value ?? 0) * 100).rounded()))%" }
 
+        override func layout() {
+            super.layout()
+            if source == .combined {
+                drawWaveform()
+            } else {
+                drawSourceLevel(moving: false, rising: false)
+            }
+        }
+
         private func display(_ sample: Sample?) {
-            // 收起时保留最后一帧，重新展开时直接显示当前电平。
-            guard let sample else { previous = nil; return }
-            guard sample != previous else { return }
-            let moving = !reduceMotion && !sample.paused && previous?.paused == false && window?.isVisible == true
-            let fraction = sample.value
-            let rising = (previous?.value ?? 0) <= fraction
-            let updateColor = previous?.paused != sample.paused
+            let last = previous
             previous = sample
-            // 25 Hz 的显示采样每 40 ms 一次，上升在下一帧前触顶，回落略缓。
+            guard let sample else {
+                if source != .combined { drawSourceLevel(moving: false, rising: false) }
+                return
+            }
+            if source == .combined {
+                if sessionID != sample.session {
+                    history = [Float](repeating: 0, count: RecordingWaveGeometry.count)
+                    cursor = 0
+                    sessionID = sample.session
+                }
+                if !sample.paused {
+                    history[cursor] = Float(sample.value)
+                    cursor = (cursor + 1) % history.count
+                }
+                drawWaveform()
+            } else if sample != last {
+                let moving = !reduceMotion && !sample.paused && last?.paused == false && window?.isVisible == true
+                drawSourceLevel(moving: moving, rising: (last?.value ?? 0) <= sample.value)
+            }
+        }
+
+        /// 一个路径承载所有柱。暂停时冻结，减少动态效果时只原位更新最新的柱。
+        private func drawWaveform() {
+            guard bounds.width > 0, bounds.height > 0 else { return }
+            let paused = previous?.paused == true
+            let color = paused && !highContrast ? NotchPalette.textTertiary : NotchPalette.textPrimary
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            trace.frame = bounds
+            trace.strokeColor = NSColor(color).cgColor
+            trace.lineWidth = RecordingWaveGeometry.strokeWidth(in: bounds.size, count: history.count)
+            trace.path = RecordingWaveGeometry.path(in: bounds.size, samples: history, first: reduceMotion ? 0 : cursor)
+            CATransaction.commit()
+        }
+
+        private func drawSourceLevel(moving: Bool, rising: Bool) {
+            let fraction = previous?.value ?? 0
             CATransaction.begin()
             CATransaction.setDisableActions(!moving)
             CATransaction.setAnimationDuration(rising ? 0.036 : 0.086)
             CATransaction.setAnimationTimingFunction(Self.ease)
-            for (index, bar) in bars.enumerated() {
-                if !moving { bar.removeAllAnimations() }
-                if updateColor {
-                    let color = source == .combined ? (sample.paused ? NotchPalette.warning : NotchPalette.recording)
-                        : source == .microphone ? NotchPalette.warning : NotchPalette.accent
-                    bar.backgroundColor = NSColor(color).cgColor
-                }
-                if source == .combined {
-                    let amplitude = Self.weights[index] * fraction
-                    bar.opacity = highContrast ? 1 : Float(0.80 + 0.20 * amplitude)
-                    bar.bounds.size = CGSize(width: 2, height: 3 + 13 * amplitude)
-                } else {
-                    bar.opacity = fraction > 0 ? 1 : 0
-                    bar.bounds.size = CGSize(width: 64 * fraction, height: 6)
-                }
-            }
+            if !moving { bar.removeAllAnimations() }
+            bar.position = CGPoint(x: 0, y: bounds.midY)
+            bar.opacity = fraction > 0 ? 1 : 0
+            bar.bounds.size = CGSize(width: bounds.width * fraction, height: bounds.height)
             CATransaction.commit()
         }
     }

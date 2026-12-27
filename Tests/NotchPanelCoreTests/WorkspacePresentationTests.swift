@@ -75,27 +75,44 @@ struct WorkspacePresentationTests {
         #expect(WorkspacePanelController.tabForShortcut(nil) == nil)
     }
 
-    @Test("录音卡各状态保持同一高度，长时计时和双按钮不撑宽侧栏")
+    @Test("工作台沿用原生剪贴板列数，按内容宽度自适应")
+    func clipboardColumns() {
+        for (width, columns) in [(896, 5), (840, 5), (720, 4), (680, 4), (610, 3)] {
+            let available = CGFloat(width) - 2 * NotchTheme.outerPadding
+            #expect(ClipboardWorkspaceView.columnCount(availableWidth: available) == columns)
+        }
+    }
+
+    @Test("录音各阶段共用卡片和按钮尺寸，长时计时不撑宽侧栏")
     func compactRecorder() {
         let store = AppStore(services: MockServiceContainer.makeDefault())
         defer { store.shutdown() }
-        let available: CGFloat = 260 - 2 * NotchSpace.sm
-        #expect(RecorderControlDeckView.cardHeight == 52)
-        #expect(RecorderControlDeckView.buttonSize >= 36)
-        #expect(RecorderControlDeckView.discSize < RecorderControlDeckView.buttonSize)
-        for mode in AudioSourceMode.allCases {
-            store.recordingSourceMode = mode
-            enum Phase: CaseIterable { case idle, starting, recording, paused, saving }
-            for phase in Phase.allCases {
-                store.isStartingRecording = phase == .starting
-                store.isRecording = phase == .recording || phase == .paused
-                store.isRecordingPaused = phase == .paused
-                store.isSavingRecording = phase == .saving
-                store.recordingElapsed = 360_000
-                let host = NSHostingView(rootView: RecorderControlDeckView(store: store).fixedSize())
-                let size = host.fittingSize
-                #expect(size.width <= available)
-                #expect(size.height == RecorderControlDeckView.cardHeight)
+        enum Phase: CaseIterable { case idle, starting, recording, paused, saving }
+        for (width, height, left, right, wave, diameter) in [
+            (896, 500, 60, 114, 48, 37), (840, 468, 60, 114, 48, 37),
+            (720, 400, 47, 92, 37, 29), (680, 390, 47, 92, 37, 29), (610, 350, 47, 82, 31, 29)
+        ] {
+            let layout = RecordingLayout(width: CGFloat(width), contentHeight: CGFloat(height - 40))
+            #expect(layout.cardHeight == CGFloat(left))
+            #expect(layout.playerHeight == CGFloat(right))
+            #expect(layout.waveHeight == CGFloat(wave))
+            #expect(layout.discSize == CGFloat(diameter))
+            let hit = RecorderControlDeckView.hitSize(for: layout.discSize)
+            #expect(hit >= 36 && hit > layout.discSize)
+            for mode in AudioSourceMode.allCases {
+                store.recordingSourceMode = mode
+                for phase in Phase.allCases {
+                    store.isStartingRecording = phase == .starting
+                    store.isRecording = phase == .recording || phase == .paused
+                    store.isRecordingPaused = phase == .paused
+                    store.isSavingRecording = phase == .saving
+                    store.recordingElapsed = 360_000
+                    let host = NSHostingView(rootView: RecorderControlDeckView(store: store)
+                        .environment(\.recordingLayout, layout).fixedSize())
+                    let size = host.fittingSize
+                    #expect(size.width <= layout.sidebarWidth - 2 * layout.padding)
+                    #expect(size.height == layout.cardHeight)
+                }
             }
         }
     }

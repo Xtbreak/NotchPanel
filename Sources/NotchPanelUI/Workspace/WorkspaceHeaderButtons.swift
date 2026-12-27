@@ -15,6 +15,10 @@ enum HeaderTabLayout {
     }
 }
 
+private extension WorkspaceTab {
+    var navigationSymbol: String { self == .recordings ? "mic.fill" : symbolName }
+}
+
 struct HeaderTabs: View {
     let selection: WorkspaceTab
     let layout: HeaderTabLayout
@@ -25,7 +29,7 @@ struct HeaderTabs: View {
             NotchSegmentedOption(
                 value: tab,
                 title: tab.title,
-                symbolName: layout == .titles ? nil : tab.symbolName,
+                symbolName: layout == .titles ? nil : tab.navigationSymbol,
                 help: tab.title + "  ⌘" + String(index + 1)
             )
         }
@@ -33,11 +37,11 @@ struct HeaderTabs: View {
             Menu {
                 ForEach(options) { option in
                     Button { action(option.value) } label: {
-                        Label(option.title, systemImage: selection == option.value ? "checkmark" : option.value.symbolName)
+                        Label(option.title, systemImage: selection == option.value ? "checkmark" : option.value.navigationSymbol)
                     }
                 }
             } label: {
-                Image(systemName: selection == .settings ? "square.grid.2x2" : selection.symbolName)
+                Image(systemName: selection == .settings ? "square.grid.2x2" : selection.navigationSymbol)
                     .font(.system(size: 12, weight: .medium))
             }
             .menuStyle(.borderlessButton)
@@ -76,11 +80,11 @@ struct SettingsHeaderButton: View {
             ? NotchPalette.ink
             : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
 
-        let angle: Double = reduceMotion ? 0 : (isSelected ? 22.5 : isHovered ? 7 : 0)
+        let angle: Double = reduceMotion ? 0 : (isHovered ? 4 : 0)
 
         Button(action: action) {
             HStack(spacing: 5) {
-                NotchSymbol(name: WorkspaceTab.settings.symbolName, color: fgColor)
+                NotchSymbol(name: "slider.horizontal.3", color: fgColor)
                     .font(.system(size: 11.5, weight: .medium))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18)) { glyph in
                         glyph.rotationEffect(.degrees(angle))

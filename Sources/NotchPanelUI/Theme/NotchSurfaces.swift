@@ -1,17 +1,17 @@
 import SwiftUI
 
 extension NotchPalette {
-    static let ink = rgb(0x082127)
-    static let porcelain = rgb(0xB0EBE9)
-    static let selectionEdge = rgb(0x8BDBDE)
-    static let switchOn = rgb(0x229190)
-    static let switchOff = rgb(0x536476)
-    static let buttonBlue = accent
-    static let buttonHover = rgb(0x8AE7E2)
-    static let buttonPressed = rgb(0x51BFBD)
-    static let cardTop = rgb(0x212B39)
-    static let raised = rgb(0x2C394A)
-    static let rowSelection = rgb(0x193F46)
+    static let ink = rgb(0x090909)
+    static let porcelain = rgb(0xFAFAFA)
+    static let selectionEdge = rgb(0xECECEC)
+    static let switchOn = rgb(0xF7F7F7)
+    static let switchOff = rgb(0x545454)
+    static let buttonBlue = rgb(0xE8E8E8)
+    static let buttonHover = rgb(0xFFFFFF)
+    static let buttonPressed = rgb(0xC9C9C9)
+    static let cardTop = rgb(0x1B1B1B)
+    static let raised = rgb(0x353535)
+    static let rowSelection = rgb(0x242424)
 
     static var selectionFill: LinearGradient {
         LinearGradient(colors: [porcelain, selectionEdge], startPoint: .top, endPoint: .bottom)
@@ -59,20 +59,6 @@ struct NotchMedallion: View {
     }
 }
 
-private struct SidebarSurface: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-
-    func body(content: Content) -> some View {
-        content.background {
-            LinearGradient(
-                colors: [NotchPalette.cardTop, NotchPalette.surface1],
-                startPoint: .topLeading, endPoint: .bottom
-            )
-            .opacity(opaque ? 1 : 0.89)
-        }
-    }
-}
-
 private struct SelectionRow: ViewModifier {
     let selected: Bool
     let hovered: Bool
@@ -91,7 +77,7 @@ private struct SelectionRow: ViewModifier {
             }
             .overlay {
                 shape.strokeBorder(
-                    selected ? NotchPalette.accent.opacity(contrast == .increased ? 1 : 0.50)
+                    selected ? NotchPalette.accent.opacity(contrast == .increased ? 1 : 0.10)
                         : NotchPalette.borderColor(for: contrast),
                     lineWidth: 1
                 )
@@ -110,6 +96,6 @@ extension View {
     }
 
     func notchSidebarSurface() -> some View {
-        modifier(SidebarSurface())
+        background(NotchPalette.canvas)
     }
 }

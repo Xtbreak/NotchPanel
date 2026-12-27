@@ -3,53 +3,53 @@ import NotchPanelCore
 import QuartzCore
 import SwiftUI
 
-/// 保留刘海纯黑。正文、卡片、悬浮窗依次抬高明度，交互以青色标记，红色和琥珀色留给状态。
+/// 纯黑工作台、灰阶表面、亮色主操作。状态同时使用图形或文字标识。
 public enum NotchPalette {
     static func rgb(_ value: UInt32) -> Color {
         Color(.sRGB, red: Double(value >> 16 & 255) / 255,
               green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
     }
 
-    public static let canvas = rgb(0x10151D)
-    public static let inset = rgb(0x0B1017)
-    public static let surface1 = rgb(0x181F29)
-    public static let surface2 = rgb(0x1D2733)
-    public static let surface3 = rgb(0x243141)
+    public static let canvas = rgb(0x000000)
+    public static let inset = rgb(0x101010)
+    public static let surface1 = rgb(0x161616)
+    public static let surface2 = rgb(0x242424)
+    public static let surface3 = rgb(0x292929)
 
-    static let highlight = rgb(0xC0DFF5)
+    static let highlight = rgb(0xFFFFFF)
     public static let hoverOverlay = highlight.opacity(0.09)
     public static let pressedOverlay = highlight.opacity(0.15)
     public static let selectedTint = accent.opacity(0.14)
-    public static let selectedTintHover = accent.opacity(0.20)
-    public static let selectedTintPressed = accent.opacity(0.26)
+    public static let selectedTintHover = accent.opacity(0.17)
+    public static let selectedTintPressed = accent.opacity(0.21)
 
-    public static let borderHairline = highlight.opacity(0.135)
+    public static let borderHairline = highlight.opacity(0.085)
     public static let borderStrong = highlight.opacity(0.25)
     public static let borderContrast = highlight.opacity(0.46)
     public static let separator = highlight.opacity(0.11)
-    public static let focusRing = rgb(0x95E7F0)
+    public static let focusRing = rgb(0xF4F4F4)
 
-    public static let textPrimary = rgb(0xEEF3F8)
-    public static let textSecondary = rgb(0xC4D1E1)
-    public static let textTertiary = rgb(0xADBED3)
-    public static let textDisabled = rgb(0x9BAABC)
+    public static let textPrimary = rgb(0xF4F4F4)
+    public static let textSecondary = rgb(0xCCCCCC)
+    public static let textTertiary = rgb(0xADADAD)
+    public static let textDisabled = rgb(0x9C9C9C)
 
-    public static let accent = rgb(0x6CD9D5)
-    public static let actionText = rgb(0xADF5F1)
-    public static let destructiveText = rgb(0xFFC1C6)
-    public static let recording = rgb(0xFF453A)
-    public static let recordingAmber = rgb(0xFFC43D)
-    public static let success = rgb(0x78D699)
-    public static let warning = rgb(0xFFBF70)
-    public static let danger = rgb(0xFF8F97)
-    public static let claudeLavender = rgb(0xC6ADF4)
-    public static let completionPulse = rgb(0xBDF0FF)
+    public static let accent = rgb(0xFFFFFF)
+    public static let actionText = rgb(0xF9F9F9)
+    public static let destructiveText = rgb(0xFFFFFF)
+    public static let recording = rgb(0xFFFFFF)
+    public static let recordingAmber = rgb(0xD6D6D6)
+    public static let success = rgb(0xCCCCCC)
+    public static let warning = rgb(0xE0E0E0)
+    public static let danger = rgb(0xF6F6F6)
+    public static let claudeLavender = rgb(0xB3B3B3)
+    public static let completionPulse = rgb(0xF0F0F0)
 
-    // 额度满格沿用蓝色，与绿色充足状态区分。
-    public static let quotaFull = rgb(0x7ABEFF)
+    // 保留额度等级语义，以环长和数值辅助区分。
+    public static let quotaFull = rgb(0xFEFEFE)
     public static let quotaSufficient = success
-    public static let quotaModerate = warning
-    public static let quotaLow = danger
+    public static let quotaModerate = rgb(0xB8B8B8)
+    public static let quotaLow = rgb(0xA2A2A2)
 
     public static func borderColor(for contrast: ColorSchemeContrast, strong: Bool = false) -> Color {
         if contrast == .increased {
@@ -233,7 +233,7 @@ public struct NotchSwitchToggleStyle: ToggleStyle {
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
 
                 Circle()
-                    .fill(Color.white)
+                    .fill(isOn ? NotchPalette.ink : Color.white)
                     .frame(width: 14, height: 14)
                     .shadow(color: Color.black.opacity(0.24), radius: 1.5, y: 1)
                     .offset(x: isOn ? 7 : -7)

@@ -3,55 +3,57 @@ import SwiftUI
 
 struct RecordingLiveTranscriptView: View {
     @Bindable var store: AppStore
+    var standby = false
+
+    @Environment(\.recordingLayout) private var layout
 
     var body: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.sm) {
+        RecordingStageLayout {
             HStack(spacing: NotchSpace.sm) {
-                NotchMedallion(
-                    symbol: store.isRecordingPaused ? "pause.fill" : "waveform",
-                    tint: store.isRecordingPaused ? NotchPalette.warning : NotchPalette.recording,
-                    size: 28
-                )
                 VStack(alignment: .leading, spacing: NotchSpace.xxs) {
-                    Text(liveTitle)
-                        .font(NotchType.title)
+                    Text("新录音")
+                        .font(.system(size: layout.isCompact ? 16 : 18, weight: .semibold))
                         .foregroundStyle(NotchPalette.textPrimary)
-                        .fixedSize()
-                    if let subtitle = liveTranscriptSubtitle {
-                        Text(subtitle)
-                            .font(NotchType.calloutRegular)
-                            .foregroundStyle(liveStatusColor)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                        .padding(.vertical, 1)
+                    Text(status)
+                        .font(NotchType.caption)
+                        .foregroundStyle(liveStatusColor)
+                        .lineLimit(1)
+                        .help(status)
                 }
-                .frame(minHeight: 38, alignment: .leading)
-                Spacer(minLength: 0)
-                RecordingSourceMeters(store: store)
-                    .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !standby {
+                    RecordingSourceMeters(store: store)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
-            .padding(NotchSpace.sm)
-            .obsidianCard(cornerRadius: NotchRadius.l)
-
+        } transport: {
+            VStack(spacing: layout.transportSpacing) {
+                RecordingMeter(store: store, source: .combined)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: layout.waveHeight)
+                    .padding(.horizontal, 1)
+                    .accessibilityHidden(true)
+                RecordingStageClock(store: store)
+                    .frame(height: layout.transportControlsHeight)
+            }
+        } sectionHeader: {
+            if !standby {
+                Text(store.asrConnectionState == .idle ? "本地录音" : "实时转写")
+                    .font(NotchType.headline)
+                    .foregroundStyle(NotchPalette.textPrimary)
+            }
+        } transcript: {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: NotchSpace.xs) {
-                    if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty,
-                       let hint = liveTranscriptEmptyHint {
-                        Text(hint)
-                            .font(NotchType.reading)
-                            .foregroundStyle(NotchPalette.textTertiary)
-                    }
-                    if !store.liveTranscriptFinal.isEmpty {
-                        Text(store.liveTranscriptFinal)
-                            .font(NotchType.reading)
-                            .lineSpacing(NotchType.readingSpacing)
-                            .foregroundStyle(NotchPalette.textPrimary)
-                            .textSelection(.enabled)
-                    }
-                    if !store.liveTranscriptInterim.isEmpty {
-                        Text(store.liveTranscriptInterim)
-                            .font(NotchType.reading)
-                            .lineSpacing(NotchType.readingSpacing)
-                            .foregroundStyle(NotchPalette.textSecondary)
+                    if !standby && !store.isStartingRecording {
+                        if let message = warning {
+                            Text(message)
+                                .font(NotchType.calloutRegular)
+                                .foregroundStyle(liveStatusColor)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        transcript
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,20 +61,51 @@ struct RecordingLiveTranscriptView: View {
             }
             .notchScroll(trailingGutter: NotchSpace.sm)
         }
-        .padding(.horizontal, NotchSpace.md)
-        .padding(.vertical, NotchSpace.sm)
+    }
+
+    private var status: String {
+        if standby { return store.recordings.isEmpty ? "还没有录音" : "未选择录音" }
+        if store.isStartingRecording { return "正在准备录音…" }
+        if store.isSavingRecording { return "正在保存录音…" }
+        if store.isRecordingPaused {
+            if let subtitle = liveTranscriptSubtitle, warning == nil { return "已暂停 · " + subtitle }
+            return "录音已暂停"
+        }
+        if warning != nil { return "录音中 · 转写异常" }
+        return liveTranscriptSubtitle ?? "录音中"
+    }
+
+    private var warning: String? {
+        if case .failed = store.asrConnectionState { return liveTranscriptSubtitle }
+        return store.hadAudioGap ? liveTranscriptSubtitle : nil
+    }
+
+    @ViewBuilder private var transcript: some View {
+        if store.liveTranscriptFinal.isEmpty && store.liveTranscriptInterim.isEmpty,
+           let hint = liveTranscriptEmptyHint {
+            Text(hint)
+                .font(NotchType.reading)
+                .foregroundStyle(NotchPalette.textTertiary)
+        }
+        if !store.liveTranscriptFinal.isEmpty {
+            Text(verbatim: store.liveTranscriptFinal)
+                .font(NotchType.reading)
+                .lineSpacing(NotchType.readingSpacing)
+                .foregroundStyle(NotchPalette.textPrimary)
+                .textSelection(.enabled)
+        }
+        if !store.liveTranscriptInterim.isEmpty {
+            Text(verbatim: store.liveTranscriptInterim)
+                .font(NotchType.reading)
+                .lineSpacing(NotchType.readingSpacing)
+                .foregroundStyle(NotchPalette.textSecondary)
+        }
     }
 
     private var liveStatusColor: Color {
         if case .failed = store.asrConnectionState { return NotchPalette.danger }
         if store.hadAudioGap { return NotchPalette.warning }
         return NotchPalette.textSecondary
-    }
-
-    private var liveTitle: String {
-        if store.isRecordingPaused { return "录音已暂停" }
-        if store.asrConnectionState == .idle { return "本地录音" }
-        return "实时转写"
     }
 
     private var liveTranscriptSubtitle: String? {
@@ -94,12 +127,27 @@ struct RecordingLiveTranscriptView: View {
     }
 
     private var liveTranscriptEmptyHint: String? {
-        guard !store.isRecordingPaused else { return nil }
+        guard !store.isRecordingPaused, store.isRecording else { return nil }
         switch store.asrConnectionState {
         case .connected: return "等待语音输入…"
         case .failed: return "本地录音仍在继续"
         default: return nil
         }
+    }
+}
+
+private struct RecordingStageClock: View {
+    let store: AppStore
+    @Environment(\.recordingLayout) private var layout
+
+    var body: some View {
+        let elapsed = NotchFormatters.clockDuration(store.isRecording || store.isSavingRecording ? store.recordingElapsed : 0)
+        Text(elapsed)
+            .font(.system(size: layout.isCompact ? 20 : 24, weight: .semibold))
+            .monospacedDigit()
+            .foregroundStyle(store.isRecordingPaused ? NotchPalette.textSecondary : NotchPalette.textPrimary)
+            .accessibilityLabel("录音时长")
+            .accessibilityValue(Text(elapsed))
     }
 }
 

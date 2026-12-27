@@ -3,9 +3,9 @@ import SwiftUI
 
 /// 刘海常驻微交互条：
 /// - 总宽度固定为 physicalNotchWidth + 28pt，右侧严格 0pt 贴合物理刘海
-/// - 左侧 22pt 固定黑底内居中排布同心额度环（单来源粗单环，双来源外环 + 内环），录音黄灯置于环心
-/// - 额度环按「充足（绿）/ 一般（黄）/ 不足（红）」三档着色
-/// - 开始录音时环心黄灯清晰闪 1 下后常亮，结束录音时快闪 2 下后熄灭
+/// - 左侧 22pt 固定黑底内居中排布同心额度环（单来源粗单环，双来源外环 + 内环），录音指示灯置于环心
+/// - 额度环用弧长和明度表示剩余量，耗尽后以虚线区分未知额度
+/// - 开始录音时环心指示灯清晰闪 1 下后常亮，结束录音时快闪 2 下后熄灭
 /// - 对应 AI 回复完成时，仅该来源所在环独立闪烁 2 秒
 public struct NotchBarView: View {
     public let geometry: NotchGeometrySnapshot
@@ -71,7 +71,7 @@ public struct NotchBarView: View {
             )
             .fill(NotchTheme.notchBlack)
 
-            // 左侧固定 28pt 指示区：左侧 6pt 纯黑留白 + 22pt 同心额度环与环心录音黄灯
+            // 左侧固定 28pt 指示区：左侧 6pt 纯黑留白 + 22pt 同心额度环与环心录音指示灯
             HStack(spacing: 0) {
                 Color.clear
                     .frame(width: NotchGeometrySnapshot.ringLeadingPadding)
@@ -140,7 +140,7 @@ public struct NotchBarView: View {
     @ViewBuilder
     private var concentricRingsLayer: some View {
         if activeSlots.count == 1, let single = activeSlots.first {
-            // 单环：外径 16.0pt（路径 13.2pt + 线宽 2.8pt），内孔 10.4pt 容纳环心黄灯
+            // 单环：外径 16.0pt（路径 13.2pt + 线宽 2.8pt），内孔 10.4pt 容纳环心指示灯
             quotaRing(slot: single, pathDiameter: 13.2, lineWidth: 2.8)
         } else if activeSlots.count == 2 {
             // 同心双环：外环外径 19.5pt（路径 17.2pt + 线宽 2.3pt），1.1pt 纯黑环隙，内环外径 12.7pt（路径 10.6pt + 线宽 2.1pt）
@@ -180,7 +180,7 @@ public struct NotchBarView: View {
             return Color.white.opacity(0.36)
         }()
 
-        // 有色圆弧代表剩余用量（100% 满环，从右侧顺时针消耗，剩余保留在左侧）
+        // 亮色圆弧代表剩余用量（100% 满环，从右侧顺时针消耗，剩余保留在左侧）
         let normalProgress: CGFloat = {
             guard let remaining else { return 0.12 }
             if remaining <= 0.5 { return 0 }
@@ -191,13 +191,16 @@ public struct NotchBarView: View {
         let strokeColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
         let ringOpacity: Double = isNotifying ? (0.16 + 0.84 * brightness) : 1.0
         let glowColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
-        let trackColor: Color = isExhausted && !isNotifying
-            ? NotchTheme.quotaLow.opacity(0.32)
+        // 每圈六段，环径、通知与录音指示位置保持不变。
+        let showEmpty = isExhausted && !isNotifying
+        let dash = CGFloat.pi * pathDiameter / 12
+        let trackColor: Color = showEmpty
+            ? NotchTheme.quotaLow.opacity(0.72)
             : Color.white.opacity(remaining == nil ? 0.14 : 0.18)
 
         ZStack {
             Circle()
-                .stroke(trackColor, lineWidth: lineWidth)
+                .stroke(trackColor, style: StrokeStyle(lineWidth: lineWidth, dash: showEmpty ? [dash, dash] : []))
 
             // 保留同一条弧，耗尽时也能从原位置收回。消息拉满和回落沿用通知本身的时序。
             Circle()
@@ -239,7 +242,7 @@ public struct NotchBarView: View {
         }
     }
 
-    /// 开始录音：环心黄灯清晰闪 1 下，随后稳定常亮
+    /// 开始录音：环心指示灯清晰闪 1 下，随后稳定常亮
     private func triggerRecordingStartFlash() {
         guard !reduceMotion else { return settleRecordingDot() }
         recordingFlashTask?.cancel()
@@ -271,7 +274,7 @@ public struct NotchBarView: View {
         }
     }
 
-    /// 结束录音：环心黄灯清晰快闪 2 下，随后熄灭
+    /// 结束录音：环心指示灯清晰快闪 2 下，随后熄灭
     private func triggerRecordingStopDoubleFlash() {
         guard !reduceMotion else { return settleRecordingDot() }
         recordingFlashTask?.cancel()

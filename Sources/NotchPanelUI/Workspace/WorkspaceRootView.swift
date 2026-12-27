@@ -1,7 +1,7 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 单层刘海一体顶栏 + 墨岩工作台主视图。
+/// 刘海一体顶栏与纯黑工作台。
 /// 开口顶部 U 型描边从几何根源杜绝顶部白边；纯黑刘海平滑延展至深色主底。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
@@ -11,7 +11,6 @@ public struct WorkspaceRootView: View {
     let shadowBottomPadding: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     init(
@@ -104,19 +103,8 @@ public struct WorkspaceRootView: View {
                 .padding(.bottom, reminderInset)
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
-        .background {
-            ZStack(alignment: .top) {
-                if !reduceTransparency {
-                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                        .padding(.top, 12)
-                }
-                NotchTheme.graphitePanelTint(
-                    notchHeight: headerHeight,
-                    totalHeight: panelFrame.height,
-                    reduceTransparency: reduceTransparency
-                )
-            }
-        }
+        .background(NotchPalette.canvas)
+        .tint(NotchPalette.accent)
         .disabled(hasSheet)
         .accessibilityHidden(hasSheet)
         .overlay {
@@ -312,7 +300,7 @@ public struct WorkspaceRootView: View {
 
     private var mockDrawerButton: some View {
         NotchIconButton(
-            systemName: "slider.horizontal.3",
+            systemName: "hammer",
             isSelected: store.isPreviewDrawerOpen,
             helpText: "Mock 调试面板"
         ) {
@@ -342,6 +330,10 @@ public struct WorkspaceRootView: View {
             TodoWorkspaceView(store: store)
         case .recordings:
             RecordingsWorkspaceView(store: store)
+                .environment(\.recordingLayout, RecordingLayout(
+                    width: max(panelFrame.width, 610),
+                    contentHeight: max(panelFrame.height - headerHeight - reminderInset, 258)
+                ))
         case .notes:
             NotesWorkspaceView(store: store)
         case .clipboard:
@@ -369,7 +361,7 @@ private struct WorkspaceRecordingPill: View {
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(NotchPalette.warning)
                 } else {
-                    Circle().fill(NotchPalette.recording).frame(width: 6, height: 6)
+                    Circle().fill(NotchPalette.ink).frame(width: 6, height: 6)
                 }
                 ViewThatFits(in: .horizontal) {
                     if paused { Text("已暂停 \(time)").fixedSize() }
@@ -381,10 +373,10 @@ private struct WorkspaceRecordingPill: View {
                 .monospacedDigit()
                 .lineLimit(1)
             }
-            .foregroundStyle(NotchPalette.textPrimary)
+            .foregroundStyle(paused ? NotchPalette.textPrimary : NotchPalette.ink)
             .padding(.horizontal, 9)
             .frame(minWidth: NotchTheme.controlHeight, minHeight: NotchTheme.controlHeight)
-            .background(paused ? NotchPalette.surface1 : NotchPalette.recording.opacity(0.14), in: shape)
+            .background(paused ? NotchPalette.surface1 : NotchPalette.porcelain, in: shape)
             .overlay {
                 shape.strokeBorder(
                     paused ? NotchPalette.borderColor(for: contrast) : NotchPalette.recording.opacity(0.35),

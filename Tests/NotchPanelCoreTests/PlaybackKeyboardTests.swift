@@ -18,7 +18,8 @@ struct PlaybackKeyboardTests {
         var events: [Double] = []
         func slider(disabled: Bool) -> some View {
             RecordingPlaybackProgress(playbackCurrentTime: .constant(20), isLoaded: true,
-                                      totalDuration: 100, onSeek: { events.append($0) })
+                                      totalDuration: 100, onSeek: { events.append($0) },
+                                      height: 48, samples: [0.1, 1, 0.4])
                 .disabled(disabled)
                 .frame(width: 440, height: 52)
         }
@@ -29,7 +30,7 @@ struct PlaybackKeyboardTests {
         defer { panel.close() }
         panel.contentView = host
         func focus(_ view: NSView) -> Bool {
-            if view.canBecomeKeyView && view.bounds.width > 100 && view.bounds.height <= 30 {
+            if view.canBecomeKeyView && view.bounds.width > 100 && view.bounds.height == 48 {
                 return panel.makeFirstResponder(view)
             }
             return view.subviews.contains(where: focus)

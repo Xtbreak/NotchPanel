@@ -100,8 +100,8 @@ public enum NotchTheme {
         switch priority {
         case "P0": return NotchPalette.danger
         case "P1": return NotchPalette.warning
-        case "P2": return NotchPalette.accent
-        default: return NotchPalette.success
+        case "P2": return NotchPalette.textSecondary
+        default: return NotchPalette.textTertiary
         }
     }
 
@@ -153,10 +153,10 @@ public enum NotchTheme {
     ) -> LinearGradient {
         let topAlpha: Double = contrast == .increased
             ? (highlighted ? 0.50 : 0.35)
-            : (highlighted ? 0.31 : 0.18)
+            : (highlighted ? 0.22 : 0.11)
         let midAlpha: Double = contrast == .increased
             ? (highlighted ? 0.36 : 0.28)
-            : (highlighted ? 0.17 : 0.075)
+            : (highlighted ? 0.11 : 0.045)
         return LinearGradient(
             stops: [
                 .init(color: NotchPalette.highlight.opacity(topAlpha), location: 0.0),
