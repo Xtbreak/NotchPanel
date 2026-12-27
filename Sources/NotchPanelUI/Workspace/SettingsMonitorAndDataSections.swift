@@ -275,13 +275,15 @@ struct SettingsMonitorAndDataSections: View {
         isChangingDirectory = true
         Task { @MainActor in
             defer { isChangingDirectory = false }
+            guard await store.prepareDirectoryChange() else { return }
             do {
                 let target = try await dirService.switchDirectory(to: picked, migrateExisting: true)
                 var next = store.settings
                 next.dataDirectoryPath = target.path
                 store.settings = next
-                promptRelaunchAfterDirectoryChange(newPath: target.path)
+                await promptRelaunchAfterDirectoryChange(newPath: target.path)
             } catch {
+                await store.finishDirectoryChange()
                 store.showNotice("切换目录失败：\(error.localizedDescription)")
             }
         }
@@ -292,19 +294,22 @@ struct SettingsMonitorAndDataSections: View {
         isChangingDirectory = true
         Task { @MainActor in
             defer { isChangingDirectory = false }
+            guard await store.prepareDirectoryChange() else { return }
             do {
                 let target = try await dirService.resetToDefault(migrateExisting: true)
                 var next = store.settings
                 next.dataDirectoryPath = target.path
                 store.settings = next
-                promptRelaunchAfterDirectoryChange(newPath: target.path)
+                await promptRelaunchAfterDirectoryChange(newPath: target.path)
             } catch {
+                await store.finishDirectoryChange()
                 store.showNotice("恢复默认目录失败：\(error.localizedDescription)")
             }
         }
     }
 
-    private func promptRelaunchAfterDirectoryChange(newPath: String) {
+    private func promptRelaunchAfterDirectoryChange(newPath: String) async {
+        store.writes.pendingRelaunch = true
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "重启后使用新目录"
@@ -319,14 +324,17 @@ struct SettingsMonitorAndDataSections: View {
                 NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { app, error in
                     let opened = app != nil && error == nil
                     Task { @MainActor in
+                        await store.finishDirectoryChange(relaunching: opened)
                         if opened { NSApp.terminate(nil) }
                         else { store.showNotice("未能重启，请手动重新打开应用") }
                     }
                 }
             } else {
+                await store.finishDirectoryChange()
                 store.showNotice("目录已更新，请重新启动应用")
             }
         } else {
+            await store.finishDirectoryChange()
             store.showNotice("数据目录已更新，下次启动生效")
         }
     }

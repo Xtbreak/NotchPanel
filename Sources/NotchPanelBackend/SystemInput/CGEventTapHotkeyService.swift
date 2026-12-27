@@ -35,9 +35,7 @@ public final class CGEventTapHotkeyService: HotkeyServiceProtocol, @unchecked Se
     }
 
     public func apply(summon: HotkeyBinding?, recording: HotkeyBinding?) async {
-        bindings = []
-        if let summon { bindings.append((summon, .summonPanel)) }
-        if let recording { bindings.append((recording, .toggleRecording)) }
+        bindings = Self.resolvedBindings(summon: summon, recording: recording)
         resetGestures()
         connect()
     }
@@ -165,6 +163,16 @@ public final class CGEventTapHotkeyService: HotkeyServiceProtocol, @unchecked Se
                 }
             }
         }
+    }
+
+    // 显示文字与 Caps Lock 等附加标志不影响按键匹配。旧配置若冲突，保留唤出操作。
+    nonisolated static func resolvedBindings(summon: HotkeyBinding?, recording: HotkeyBinding?)
+        -> [(HotkeyBinding, HotkeyAction)] {
+        var result: [(HotkeyBinding, HotkeyAction)] = []
+        if let summon { result.append((summon, .summonPanel)) }
+        guard let recording, summon?.conflicts(with: recording) != true else { return result }
+        result.append((recording, .toggleRecording))
+        return result
     }
 
     nonisolated static func matches(_ binding: HotkeyBinding, code: UInt16, flags: UInt64) -> Bool {

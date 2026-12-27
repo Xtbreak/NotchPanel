@@ -4,6 +4,7 @@ import SQLite3
 
 enum StorageError: LocalizedError {
     case sqlite(Int32), invalidData, unsupportedVersion, unsafePath, keychain, login
+    case directoryConflict, invalidLibrary, missingClipboardItem
 
     var errorDescription: String? {
         switch self {
@@ -13,6 +14,9 @@ enum StorageError: LocalizedError {
         case .unsafePath: "文件路径无效"
         case .keychain: "钥匙串操作失败"
         case .login: "无法更改登录时启动设置"
+        case .missingClipboardItem: "这条剪贴板记录或对应图片已不存在"
+        case .directoryConflict: "目标已有其他数据或配置，请选择空目录。原目录未变更"
+        case .invalidLibrary: "数据库损坏或目录内容不完整，已保留原目录"
         }
     }
 }
@@ -52,13 +56,15 @@ enum SQLValue {
 final class SQLiteConnection {
     private let handle: OpaquePointer
 
-    fileprivate init(url: URL) throws {
+    init(url: URL, existingOnly: Bool = false) throws {
         if (try? FileManager.default.destinationOfSymbolicLink(atPath: url.path)) != nil {
             throw StorageError.unsafePath
         }
         var pointer: OpaquePointer?
-        let code = sqlite3_open_v2(url.path, &pointer,
-            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil)
+        let path = existingOnly ? Self.physicalPath(url) : url.path
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+            | (existingOnly ? SQLITE_OPEN_NOFOLLOW : SQLITE_OPEN_CREATE)
+        let code = sqlite3_open_v2(path, &pointer, flags, nil)
         guard code == SQLITE_OK, let pointer else {
             sqlite3_close_v2(pointer)
             throw StorageError.sqlite(code)
@@ -68,7 +74,13 @@ final class SQLiteConnection {
 
     deinit { sqlite3_close_v2(handle) }
 
-    fileprivate func migrate() throws {
+    // 仅用于已经逐级核对的迁移路径。展开 macOS 系统别名，以兼容 SQLite 的 NOFOLLOW。
+    static func physicalPath(_ url: URL) -> String {
+        let path = url.path
+        return ["/tmp/", "/var/", "/etc/"].contains(where: path.hasPrefix) ? "/private" + path : path
+    }
+
+    func migrate() throws {
         try execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)")
         let version = try strings("SELECT COALESCE(MAX(version),0) FROM schema_migrations").first
         if version == "1" { return }
@@ -133,6 +145,15 @@ final class SQLiteConnection {
             result.append(try decoder.decode(type, from: data))
         }
         return result
+    }
+
+    // 在同一个事务内校验索引与内容，避免编辑或删除时以错误的主键覆盖记录。
+    func keyedModels<T: Identifiable & Decodable>(_ type: T.Type, from table: String,
+                                                  order: String = "rowid") throws -> [T] where T.ID == UUID {
+        let rows = try models(type, "SELECT payload FROM \(table) ORDER BY \(order)")
+        let keys = try strings("SELECT id FROM \(table) ORDER BY \(order)")
+        guard keys.elementsEqual(rows.lazy.map(\.id.uuidString)) else { throw StorageError.invalidData }
+        return rows
     }
 
     private func run(_ sql: String, _ values: [SQLValue], row: (OpaquePointer) throws -> Void) throws {

@@ -155,6 +155,7 @@ actor SystemKeychain: SecretBackend {
 
     func delete(_ account: SecretAccount) throws {
         var values = try loadBundle()
+        values.removeValue(forKey: account.rawValue + ".endpoint")
         if values.removeValue(forKey: account.rawValue) != nil {
             try persist(values)
         }
@@ -166,6 +167,9 @@ public actor KeychainAndSettingsStore: SettingsStoreProtocol {
     private let baseDir: URL
     private let secrets: any SecretBackend
     private let login: any LaunchAtLoginBackend
+    private var committing = false
+    private var inconsistent = false
+    private var commitRevision: UInt64 = 0
     private var file: URL { baseDir.appendingPathComponent("settings.json") }
 
     public init(baseDir: URL, secretBackend: (any SecretBackend)? = nil,
@@ -185,6 +189,13 @@ public actor KeychainAndSettingsStore: SettingsStoreProtocol {
     }
 
     public func save(_ settings: AppSettings) throws {
+        guard !committing else { throw APIConfigurationFailure.saving }
+        let previous = try configurationOnDisk() ?? AppSettings()
+        guard Request.naming(settings.naming).matches(previous, probe: true),
+              Request.asr(settings.asr).matches(previous, probe: true) else {
+            throw APIConfigurationFailure.replacementRequired
+        }
+        if previous.naming != settings.naming || previous.asr != settings.asr { commitRevision &+= 1 }
         try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
         try JSONEncoder().encode(settings).write(to: file, options: .atomic)
     }
@@ -198,11 +209,19 @@ public actor KeychainAndSettingsStore: SettingsStoreProtocol {
     }
 
     public func saveSecret(_ value: String, for account: SecretAccount) async throws {
+        guard !committing else { throw APIConfigurationFailure.saving }
+        committing = true
+        commitRevision &+= 1
+        defer { committing = false }
         do { try await secrets.save(value, for: account) }
         catch { throw StorageError.keychain }
     }
 
     public func deleteSecret(for account: SecretAccount) async throws {
+        guard !committing else { throw APIConfigurationFailure.saving }
+        committing = true
+        commitRevision &+= 1
+        defer { committing = false }
         do { try await secrets.delete(account) }
         catch { throw StorageError.keychain }
     }
@@ -212,5 +231,156 @@ public actor KeychainAndSettingsStore: SettingsStoreProtocol {
     public func setLaunchAtLogin(_ enabled: Bool) throws {
         do { try login.setEnabled(enabled) }
         catch { throw StorageError.login }
+    }
+}
+
+extension KeychainAndSettingsStore: APIConfigurationStore {
+    /// 对配置使用版本检查，避免在跨 actor 等待时读取到另一服务的凭据。
+    enum Request: Sendable {
+        case naming(NamingAPIConfig)
+        case asr(ASRConfig)
+
+        var account: SecretAccount {
+            switch self {
+            case .naming: .namingAPIKey
+            case .asr: .asrAPIKey
+            }
+        }
+
+        var destination: String {
+            switch self {
+            case .naming(let config):
+                var url = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                while url.hasSuffix("/") { url.removeLast() }
+                return url
+            case .asr(let config): return config.region.host
+            }
+        }
+
+        func matches(_ saved: AppSettings, probe: Bool) -> Bool {
+            switch self {
+            case .naming(let config):
+                return probe ? destination == Request.naming(saved.naming).destination : saved.naming == config
+            case .asr(let config):
+                return probe ? saved.asr.region == config.region : saved.asr == config
+            }
+        }
+    }
+
+    func credential(for request: Request, probe: Bool) async throws -> String? {
+        guard !committing, !inconsistent, !Task.isCancelled else { throw CloudFailure(.disabled) }
+        let revision = commitRevision
+        guard let saved = try configurationOnDisk(), request.matches(saved, probe: probe) else {
+            throw CloudFailure(.auth)
+        }
+        let value: String?
+        if let secure = secrets as? SystemKeychain {
+            value = await secure.boundSecret(request)
+        } else {
+            value = await secrets.read(request.account)
+        }
+        guard !committing, revision == commitRevision, !Task.isCancelled else {
+            throw CloudFailure(.disabled)
+        }
+        return value
+    }
+
+    private func configurationOnDisk() throws -> AppSettings? {
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        return try JSONDecoder().decode(AppSettings.self, from: Data(contentsOf: file))
+    }
+
+    public func commitAPISettings(_ next: AppSettings, asrKey: String?, namingKey: String?) async throws {
+        guard !committing else { throw APIConfigurationFailure.saving }
+        committing = true
+        commitRevision &+= 1
+        defer { committing = false }
+        let old = try configurationOnDisk() ?? AppSettings()
+        let updates: [(Request, String?)] = [(.asr(next.asr), asrKey), (.naming(next.naming), namingKey)]
+        for (target, replacement) in updates where replacement == nil && !target.matches(old, probe: true) {
+            if let secure = secrets as? SystemKeychain {
+                // 更换地址时不能把“无法读取”误判为“从未配置”。
+                if try await secure.containsSecret(target.account) { throw APIConfigurationFailure.replacementRequired }
+            } else if await secrets.has(target.account) { throw APIConfigurationFailure.replacementRequired }
+        }
+        let changed = updates.compactMap { entry in entry.1.map { (entry.0, $0) } }
+        try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(next)
+        if changed.isEmpty {
+            guard !inconsistent else { throw APIConfigurationFailure.saving }
+            try data.write(to: file, options: .atomic)
+        } else if let secure = secrets as? SystemKeychain {
+            // 在同一个钥匙串 actor 上连续提交，密钥仅进入系统钥匙串。
+            try await secure.commit(changed, settings: data, to: file)
+        } else {
+            try await commitInjected(changed, settings: data)
+        }
+        inconsistent = false
+    }
+
+    private func commitInjected(_ changes: [(Request, String)], settings: Data) async throws {
+        var previous: [(SecretAccount, String?)] = []
+        do {
+            for (target, value) in changes {
+                let account = target.account
+                let old = await secrets.read(account)
+                if old == nil, await secrets.has(account) { throw APIConfigurationFailure.saving }
+                previous.append((account, old))
+                try await secrets.save(value, for: account)
+            }
+            try settings.write(to: file, options: .atomic)
+        } catch {
+            for (account, saved) in previous.reversed() {
+                do {
+                    if let saved { try await secrets.save(saved, for: account) }
+                    else { try await secrets.delete(account) }
+                } catch { inconsistent = true }
+            }
+            throw APIConfigurationFailure.saving
+        }
+    }
+}
+
+extension SystemKeychain {
+    func containsSecret(_ account: SecretAccount) throws -> Bool {
+        if try loadBundle()[account.rawValue]?.isEmpty == false { return true }
+        return try io.readData(account.rawValue) != nil
+    }
+
+    func boundSecret(_ request: KeychainAndSettingsStore.Request) -> String? {
+        let account = request.account.rawValue
+        let binding = account + ".endpoint"
+        do {
+            var values = try loadBundle()
+            if let endpoint = values[binding], endpoint != request.destination { return nil }
+            if values[binding] != nil, let value = values[account] { return value }
+            // 旧凭据首次使用时连同地址一次写入，避免切换数据目录后沿用到另一服务。
+            let existing = values[account]
+            let legacy = existing == nil ? try io.readData(account) : nil
+            guard let value = existing ?? legacy.flatMap({ String(data: $0, encoding: .utf8) }),
+                  !value.isEmpty, !Task.isCancelled else { return nil }
+            values[account] = value
+            values[binding] = request.destination
+            try persist(values)
+            if legacy != nil { try? io.delete(account) }
+            return value
+        } catch { return nil }
+    }
+
+    func commit(_ changes: [(KeychainAndSettingsStore.Request, String)], settings: Data, to file: URL) throws {
+        let previous = try loadBundle()
+        var updated = previous
+        for (target, value) in changes {
+            updated[target.account.rawValue] = value
+            updated[target.account.rawValue + ".endpoint"] = target.destination
+        }
+        try persist(updated)
+        do {
+            try settings.write(to: file, options: .atomic)
+        } catch {
+            try persist(previous)
+            throw APIConfigurationFailure.saving
+        }
+        for (target, _) in changes { try? io.delete(target.account.rawValue) }
     }
 }

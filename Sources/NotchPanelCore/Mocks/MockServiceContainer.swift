@@ -87,7 +87,7 @@ public actor MockAudioRecordingService: AudioRecordingServiceProtocol {
         isPaused = true
         levelTask?.cancel()
         levelTask = nil
-        stateCont.yield(.level(mic: 0, system: 0, mixed: 0))
+        stateCont.yield(.level(mic: 0, system: 0, mixed: 0, sessionID: sessionID))
         stateCont.yield(.paused(sessionID: sessionID))
     }
 
@@ -120,16 +120,18 @@ public actor MockAudioRecordingService: AudioRecordingServiceProtocol {
     }
 
     private func startLevelLoop(mode: AudioSourceMode) {
+        guard let sessionID = activeSessionID else { return }
         levelTask?.cancel()
         levelTask = Task {
             var tick: Double = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(90))
+                guard !Task.isCancelled, activeSessionID == sessionID else { return }
                 tick += 0.35
                 let mic = mode == .systemAudio ? Float(0) : Float(0.35 + 0.35 * abs(sin(tick)))
                 let sys = mode == .microphone ? Float(0) : Float(0.4 + 0.3 * abs(cos(tick * 0.8)))
                 let mixed = min(1.0, max(mic, sys))
-                stateCont.yield(.level(mic: mic, system: sys, mixed: mixed))
+                stateCont.yield(.level(mic: mic, system: sys, mixed: mixed, sessionID: sessionID))
             }
         }
     }

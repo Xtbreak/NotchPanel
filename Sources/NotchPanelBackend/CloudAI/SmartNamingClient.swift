@@ -107,6 +107,7 @@ struct SmartNamingClient: Sendable {
                 body["thinking"] = ["type": "disabled"]
             }
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            try Task.checkCancellation()
             let (data, status) = try await transport(request)
             guard (200..<300).contains(status) else {
                 throw CloudFailure.remote(status, String(decoding: data, as: UTF8.self))

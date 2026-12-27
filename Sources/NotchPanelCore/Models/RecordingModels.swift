@@ -117,19 +117,22 @@ public struct CompletedRecordingFile: Sendable, Equatable {
     public let durationSeconds: TimeInterval
     public let sourceMode: AudioSourceMode
     public let createdAt: Date
+    public let isPartial: Bool
 
     public init(
         sessionID: UUID,
         relativeAudioPath: String,
         durationSeconds: TimeInterval,
         sourceMode: AudioSourceMode,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        isPartial: Bool = false
     ) {
         self.sessionID = sessionID
         self.relativeAudioPath = relativeAudioPath
         self.durationSeconds = durationSeconds
         self.sourceMode = sourceMode
         self.createdAt = createdAt
+        self.isPartial = isPartial
     }
 }
 
@@ -137,9 +140,10 @@ public enum AudioRecorderEvent: Sendable, Equatable {
     case started(sessionID: UUID, sourceMode: AudioSourceMode)
     case paused(sessionID: UUID)
     case resumed(sessionID: UUID)
-    case level(mic: Float, system: Float, mixed: Float)
+    case level(mic: Float, system: Float, mixed: Float, sessionID: UUID? = nil)
+    case captureInterrupted(sessionID: UUID)
     case stopped(CompletedRecordingFile)
-    case failed(String)
+    case failed(String, sessionID: UUID? = nil)
 }
 
 public enum ASREvent: Sendable, Equatable {

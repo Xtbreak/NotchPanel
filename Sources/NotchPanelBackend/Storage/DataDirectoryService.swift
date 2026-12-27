@@ -2,7 +2,6 @@ import Darwin
 import Foundation
 import NotchPanelCore
 import os
-import SQLite3
 
 // lstat 同时识别悬空链接，缺失和无访问权限分别处理。
 func storageKind(_ url: URL) throws -> FileAttributeType? {
@@ -18,11 +17,39 @@ func storageKind(_ url: URL) throws -> FileAttributeType? {
     }
 }
 
+// 失败时只回滚本次新建且仍属原文件的项目。目录只在为空时删除。
+private struct CreatedEntry {
+    let file: URL
+    let identity: stat
+
+    init(_ file: URL) throws {
+        var info = stat()
+        guard lstat(file.path, &info) == 0 else { throw StorageError.unsafePath }
+        self.file = file
+        identity = info
+    }
+
+    func rollback() {
+        var current = stat()
+        guard lstat(file.path, &current) == 0,
+              current.st_dev == identity.st_dev, current.st_ino == identity.st_ino,
+              current.st_birthtimespec.tv_sec == identity.st_birthtimespec.tv_sec,
+              current.st_birthtimespec.tv_nsec == identity.st_birthtimespec.tv_nsec else { return }
+        if current.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR) {
+            _ = rmdir(file.path)
+        } else {
+            _ = unlink(file.path)
+        }
+    }
+}
+
 public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
     private static let systemAliases = ["/var", "/tmp", "/etc"]
     private static let key = "notchpanel.customDataDirectoryPath"
     private static let fallback = URL(fileURLWithPath: AppSettings.defaultDataDirectoryPath, isDirectory: true)
     private let defaults: UserDefaults
+    // 切换只更新重启后的选择。本进程仍在向实际打开的库写入。
+    private let initialDirectoryURL: URL
     private nonisolated let selected: OSAllocatedUnfairLock<URL>
     private nonisolated let defaultDirectory: URL
     public nonisolated var currentDirectoryURL: URL { selected.withLock { $0 } }
@@ -32,12 +59,14 @@ public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
 
     public init(currentDirectoryURL: URL, defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        initialDirectoryURL = currentDirectoryURL
         selected = OSAllocatedUnfairLock(initialState: currentDirectoryURL)
         defaultDirectory = Self.fallback
     }
 
     init(currentDirectoryURL: URL, defaults: UserDefaults, defaultDirectory: URL) {
         self.defaults = defaults
+        initialDirectoryURL = currentDirectoryURL
         selected = OSAllocatedUnfairLock(initialState: currentDirectoryURL)
         self.defaultDirectory = defaultDirectory
     }
@@ -72,7 +101,7 @@ public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
 
     private func select(_ url: URL, migrate: Bool, reset: Bool) throws -> URL {
         let target = try Self.checkedDirectory(url)
-        let source = try Self.checkedDirectory(currentDirectoryURL)
+        let source = try Self.checkedDirectory(initialDirectoryURL)
         let manager = FileManager.default
         let root = source.resolvingSymlinksInPath()
         let destination = target.resolvingSymlinksInPath()
@@ -86,9 +115,9 @@ public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
             var relationship = FileManager.URLRelationship.other
             try manager.getRelationship(&relationship, ofDirectoryAt: root, toItemAt: target)
             guard relationship != .contains else { throw StorageError.unsafePath }
-            if migrate && relationship != .same {
-                try migrateFiles(from: source, to: target)
-            }
+            try prepare(target: target, source: migrate && relationship != .same ? source : nil)
+        } else {
+            try prepare(target: target, source: nil)
         }
         if reset { defaults.removeObject(forKey: Self.key) }
         else { defaults.set(target.path, forKey: Self.key) }
@@ -96,69 +125,101 @@ public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
         return target
     }
 
-    private func migrateFiles(from source: URL, to target: URL) throws {
-        let manager = FileManager.default
-        let database = ["notchpanel.db", "notchpanel.db-wal", "notchpanel.db-shm"]
-        let folders = ["recordings", "clipboard-images", "todo-inbox"]
-        var created: [URL] = []
-        do {
-            for name in database + ["settings.json"] {
-                for root in [source, target] {
-                    if let kind = try storageKind(root.appendingPathComponent(name)), kind != .typeRegular {
-                        throw StorageError.unsafePath
-                    }
-                }
+    private func database(in root: URL) throws -> URL? {
+        let main = root.appendingPathComponent("notchpanel.db")
+        let exists = try storageKind(main) != nil
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let url = root.appendingPathComponent("notchpanel.db" + suffix)
+            if let kind = try storageKind(url), kind != .typeRegular || !exists {
+                throw StorageError.invalidLibrary
             }
-            for name in folders {
-                try merge(source.appendingPathComponent(name), target.appendingPathComponent(name), &created)
-            }
-            let settings = target.appendingPathComponent("settings.json")
-            let original = source.appendingPathComponent("settings.json")
-            let existing = try storageKind(settings) != nil
-            var updated: Data?
-            if try existing || storageKind(original) != nil {
-                let data = try Data(contentsOf: existing ? settings : original)
-                guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                    throw StorageError.invalidData
-                }
-                json["dataDirectoryPath"] = target.path
-                updated = try JSONSerialization.data(withJSONObject: json)
-            }
+        }
+        return exists ? main : nil
+    }
 
-            // 以数据库为整体保留目标已有版本，绝不混用两个库的 WAL。
-            if try storageKind(target.appendingPathComponent(database[0])) == nil,
-               try storageKind(source.appendingPathComponent(database[0])) != nil {
-                try withWriterLock(source.appendingPathComponent(database[0])) {
-                    // SHM 是连接共享的 WAL 索引，目标库首次打开时自行重建。
-                    guard try storageKind(target.appendingPathComponent("notchpanel.db-shm")) == nil else {
-                        throw StorageError.unsafePath
-                    }
-                    for name in database where name != "notchpanel.db-shm" {
-                        let file = source.appendingPathComponent(name)
-                        let copy = target.appendingPathComponent(name)
-                        guard try storageKind(copy) == nil else { throw StorageError.unsafePath }
-                        if try storageKind(file) == .typeRegular {
-                            try manager.copyItem(at: file, to: copy)
-                            created.append(copy)
-                        }
+    private func settings(in root: URL) throws -> [String: Any]? {
+        let url = root.appendingPathComponent("settings.json")
+        guard let kind = try storageKind(url) else { return nil }
+        guard kind == .typeRegular else { throw StorageError.unsafePath }
+        let data = try Data(contentsOf: url)
+        guard (try? JSONDecoder().decode(AppSettings.self, from: data)) != nil,
+              var object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw StorageError.invalidLibrary
+        }
+        object.removeValue(forKey: "dataDirectoryPath")
+        return object
+    }
+
+    private func prepare(target: URL, source: URL?) throws {
+        let incoming = try source.flatMap { try database(in: $0) }
+        let existing = try database(in: target)
+        let previous = try settings(in: target)
+        let original = try source.flatMap { try settings(in: $0) }
+        if source != nil, let previous, original == nil || !(previous as NSDictionary).isEqual(to: original ?? [:]) {
+            throw StorageError.directoryConflict
+        }
+
+        var created: [CreatedEntry] = []
+        do {
+            func prepareFiles(_ media: Set<String>) throws {
+                if let source {
+                    for name in ["recordings", "clipboard-images", "todo-inbox"] {
+                        try merge(source.appendingPathComponent(name), target.appendingPathComponent(name), &created)
                     }
                 }
+                for path in media {
+                    try verifyMedia(path, source: source, target: target, created: &created)
+                }
+                if var original, previous == nil {
+                    original["dataDirectoryPath"] = target.path
+                    let file = target.appendingPathComponent("settings.json")
+                    try JSONSerialization.data(withJSONObject: original).write(to: file, options: .withoutOverwriting)
+                    created.append(try CreatedEntry(file))
+                }
             }
-            try updated?.write(to: settings, options: .atomic)
+            if incoming != nil || existing != nil {
+                let file = target.appendingPathComponent("notchpanel.db")
+                if existing == nil {
+                    let fd = open(file.path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+                    guard fd >= 0 else { throw StorageError.unsafePath }
+                    close(fd)
+                    created.append(try CreatedEntry(file))
+                }
+                let connection = try SQLiteConnection(url: file, existingOnly: true)
+                try connection.transfer(from: incoming, initializing: existing == nil,
+                                        migrateExisting: source != nil, prepareFiles: prepareFiles)
+            } else {
+                try prepareFiles([])
+            }
         } catch {
-            for file in created.reversed() {
-                // 只回滚本次新增的文件和空目录，保留迁移期间其他进程写入的内容。
-                if (try? storageKind(file)) == .typeDirectory {
-                    _ = rmdir(file.path)
-                } else {
-                    _ = unlink(file.path)
-                }
-            }
+            for entry in created.reversed() { entry.rollback() }
             throw error
         }
     }
 
-    private func merge(_ file: URL, _ copy: URL, _ created: inout [URL]) throws {
+    private func verifyMedia(_ path: String, source: URL?, target: URL, created: inout [CreatedEntry]) throws {
+        guard let destination = SQLiteDatabase.mediaURL(path, in: target) else { throw StorageError.unsafePath }
+        if let source {
+            guard let file = SQLiteDatabase.mediaURL(path, in: source), try storageKind(file) == .typeRegular else {
+                throw StorageError.invalidLibrary
+            }
+            // 常规媒体目录已整目录迁移。旧记录允许在资料库其他相对路径存放文件。
+            if !path.hasPrefix("recordings/") && !path.hasPrefix("clipboard-images/") {
+                var parent = target
+                for part in path.components(separatedBy: "/").dropLast() {
+                    parent.appendPathComponent(part, isDirectory: true)
+                    if try storageKind(parent) == nil {
+                        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+                        created.append(try CreatedEntry(parent))
+                    }
+                }
+                try merge(file, destination, &created)
+            }
+        }
+        guard try storageKind(destination) == .typeRegular else { throw StorageError.invalidLibrary }
+    }
+
+    private func merge(_ file: URL, _ copy: URL, _ created: inout [CreatedEntry]) throws {
         let manager = FileManager.default
         let destination = try storageKind(copy)
         guard let kind = try storageKind(file) else { return }
@@ -166,40 +227,16 @@ public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
         if kind == .typeDirectory {
             if destination == nil {
                 try manager.createDirectory(at: copy, withIntermediateDirectories: false)
-                created.append(copy)
+                created.append(try CreatedEntry(copy))
             }
             for name in try manager.contentsOfDirectory(atPath: file.path) {
                 try merge(file.appendingPathComponent(name), copy.appendingPathComponent(name), &created)
             }
         } else if destination == nil {
             try manager.copyItem(at: file, to: copy)
-            created.append(copy)
+            created.append(try CreatedEntry(copy))
+        } else if !manager.contentsEqual(atPath: file.path, andPath: copy.path) {
+            throw StorageError.directoryConflict
         }
-    }
-
-    private func databaseHeader(_ file: URL) throws -> Data? {
-        let handle = try FileHandle(forReadingFrom: file)
-        defer { try? handle.close() }
-        return try handle.read(upToCount: 16)
-    }
-
-    private func withWriterLock(_ file: URL, copy: () throws -> Void) throws {
-        let header = try databaseHeader(file)
-        guard header == Data("SQLite format 3\0".utf8) else {
-            return try copy()
-        }
-        var db: OpaquePointer?
-        // Foundation 可能把 /private/tmp 等真实路径重新简写为系统别名。
-        // 仅展开已获准的首段，其他路径分量及库文件仍由 NOFOLLOW 检查。
-        let path = file.path
-        let physicalPath = Self.systemAliases.contains { path.hasPrefix($0 + "/") } ? "/private" + path : path
-        let code = sqlite3_open_v2(physicalPath, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOFOLLOW, nil)
-        defer { sqlite3_close_v2(db) }
-        guard code == SQLITE_OK else { throw StorageError.sqlite(code) }
-        sqlite3_busy_timeout(db, 5000)
-        let lock = sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil)
-        guard lock == SQLITE_OK else { throw StorageError.sqlite(lock) }
-        defer { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) }
-        try copy()
     }
 }

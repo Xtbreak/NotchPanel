@@ -3,6 +3,17 @@ import Foundation
 public protocol TodoStoreProtocol: Sendable {
     func loadAll() async throws -> TodoBoardSnapshot
     func save(_ snapshot: TodoBoardSnapshot) async throws
+    @discardableResult
+    func merge(_ snapshot: TodoBoardSnapshot, replacing base: TodoBoardSnapshot) async throws -> TodoBoardSnapshot
+}
+
+public extension TodoStoreProtocol {
+    // 单写者或模拟仓库的兼容实现。SQLite 会在同一事务内合并外部导入。
+    @discardableResult
+    func merge(_ snapshot: TodoBoardSnapshot, replacing base: TodoBoardSnapshot) async throws -> TodoBoardSnapshot {
+        try await save(snapshot)
+        return snapshot
+    }
 }
 
 public protocol NoteStoreProtocol: Sendable {
@@ -21,9 +32,23 @@ public protocol RecordingStoreProtocol: Sendable {
 public protocol ClipboardStoreProtocol: Sendable {
     func loadRecent(limit: Int) async throws -> [ClipboardItem]
     func save(_ item: ClipboardItem, maxItems: Int) async throws
+    /// 仅修改已存在记录；不能重新插入已清理的内容，也不触发容量裁剪。
+    func setPinned(_ pinned: Bool, id: UUID) async throws
     func delete(id: UUID) async throws
     func clearAll() async throws
+    func clearUnpinned(through cutoff: Date) async throws
     func imageFileURL(for relativePath: String) -> URL
+}
+
+public extension ClipboardStoreProtocol {
+    func clearUnpinned(through cutoff: Date) async throws {
+        throw CocoaError(.featureUnsupported)
+    }
+
+    // 仅支持采集的适配器不能安全地用 save 模拟原地更新。
+    func setPinned(_ pinned: Bool, id: UUID) async throws {
+        throw CocoaError(.featureUnsupported)
+    }
 }
 
 public protocol SettingsStoreProtocol: Sendable {

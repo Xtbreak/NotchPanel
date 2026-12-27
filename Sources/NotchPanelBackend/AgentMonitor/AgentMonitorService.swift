@@ -1,18 +1,6 @@
 import Foundation
 import NotchPanelCore
 
-private final class SourceTracking {
-    let releases = DispatchGroup()
-    var watchers: [URL: DirectoryAndFileWatcher] = [:]
-    var cache: [URL: ParsedLog] = [:]
-    var history: [String: Set<String>] = [:]
-    var initialized = false
-    let generation = UUID()
-    var refreshing = false
-    var isRunning = false
-    var readings = AgentQuotaReadings()
-}
-
 struct MonitorResources: Sendable {
     let watcherCounts: [AgentSource: Int]
     let timerActive: Bool
@@ -56,15 +44,17 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
         self.init(codexRoot: home.appendingPathComponent(".codex/sessions"),
                   claudeRoot: home.appendingPathComponent(".claude/projects"),
                   antigravityRoot: home.appendingPathComponent(".gemini/antigravity/brain"),
+                  claudeStatuslinePort: 43821,
                   claudeSettingsURL: home.appendingPathComponent(".claude/settings.json"),
-                  cacheDirectory: cacheDirectory)
+                  cacheDirectory: cacheDirectory, claudeGlobalConfigURL: ClaudeQuotaClient.globalConfigURL,
+                  cliRunner: .live)
     }
 
     public convenience init(codexRoot: URL, claudeRoot: URL, antigravityRoot: URL,
-                            claudeStatuslinePort: UInt16? = 43821, claudeSettingsURL: URL? = nil,
+                            claudeStatuslinePort: UInt16? = nil, claudeSettingsURL: URL? = nil,
                             debounceNanoseconds: UInt64 = 150_000_000, discoveryIntervalSeconds: TimeInterval = 15,
                             now: @escaping @Sendable () -> Date = { Date() }, cacheDirectory: URL? = nil,
-                            claudeGlobalConfigURL: URL? = nil, cliRunner: CLIRunner = .live, codexHome: URL? = nil,
+                            claudeGlobalConfigURL: URL? = nil, cliRunner: CLIRunner = .offline, codexHome: URL? = nil,
                             drawSpread: @escaping @Sendable (TimeInterval) -> TimeInterval = {
                                 $0 > 0 ? Double.random(in: 0...$0) : 0
                             }, completionFollowUpDelay: TimeInterval = 3) {
@@ -76,7 +66,7 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
         self.init(roots: [.codex: codexRoot, .claude: claudeRoot, .antigravity: antigravityRoot],
                   claudeSettingsURL: claudeSettingsURL, debounceNanoseconds: debounceNanoseconds,
                   discoveryIntervalSeconds: discoveryIntervalSeconds, now: now, cacheDirectory: cacheDirectory,
-                  claudeGlobalConfigURL: claudeGlobalConfigURL ?? ClaudeQuotaClient.globalConfigURL,
+                  claudeGlobalConfigURL: claudeGlobalConfigURL ?? claudeRoot.appendingPathComponent(".claude.json"),
                   cliRunner: cliRunner, codexHome: codexHome, receiverFactory: factory,
                   drawSpread: drawSpread, completionFollowUpDelay: completionFollowUpDelay)
     }
@@ -130,6 +120,7 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
                     } else if let old = tracking.removeValue(forKey: source) {
                         closing.enter()
                         scheduler.disable(source)
+                        old.fetch?.cancel()
                         old.watchers.removeAll()
                         old.releases.notify(queue: queue) { closing.leave() }
                     }
@@ -220,23 +211,33 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
     }
 
     private func refreshQuota(for source: AgentSource, scheduled: UUID?) async -> String? {
-        let generation: UUID? = queue.sync {
+        guard !Task.isCancelled else { return "已取消刷新" }
+        let pending: (UUID, Task<AgentQuotaCache, Error>)? = queue.sync {
             guard let state = tracking[source], !state.refreshing else { return nil }
             if let scheduled, scheduled != state.generation || !scheduler.isDue(source, at: now()) { return nil }
-            state.refreshing = true
+            let job = Task.detached(priority: .utility) { [cliRunner, codexHome, claudeGlobalConfigURL, now] in
+                try Task.checkCancellation()
+                return try await AgentQuotaCache.fetch(source, runner: cliRunner, codexHome: codexHome,
+                                                       claudeConfig: claudeGlobalConfigURL, now: now)
+            }
+            state.fetch = job
             armQuotaTimer()
-            return state.generation
+            return (state.generation, job)
         }
-        guard let generation else { return "来源未启用或正在刷新" }
-        let result: Result<AgentQuotaCache, Error>
-        do {
-            result = .success(try await AgentQuotaCache.fetch(source, runner: cliRunner, codexHome: codexHome,
-                                                               claudeConfig: claudeGlobalConfigURL, now: now))
-        } catch { result = .failure(error) }
+        guard let (generation, job) = pending else { return "来源未启用或正在刷新" }
+        let result = await withTaskCancellationHandler {
+            await job.result
+        } onCancel: {
+            job.cancel()
+        }
         return queue.sync {
             guard let state = tracking[source], state.generation == generation else { return "该来源已停用" }
+            state.fetch = nil
+            guard !job.isCancelled else {
+                armQuotaTimer()
+                return "已取消刷新"
+            }
             let date = now()
-            state.refreshing = false
             scheduler.recordAttempt(for: source, at: date, pace: settings.pace(for: source), isRunning: state.isRunning)
             defer { refresh() }
             do {
@@ -283,40 +284,9 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
         var sessions: [AgentSessionSnapshot] = []
         for (source, state) in tracking {
             guard let root = roots[source] else { continue }
-            let found: LogDiscovery
-            let parse: (LogFile) -> ParsedLog
-            switch source {
-            case .codex:
-                found = CodexLogAdapter.discover(root, now: date)
-                parse = CodexLogAdapter.parse
-            case .claude:
-                found = ClaudeLogAdapter.discover(root)
-                parse = ClaudeLogAdapter.parse
-            case .antigravity:
-                found = AntigravityLogAdapter.discover(root)
-                parse = AntigravityLogAdapter.parse
+            let files = state.refreshLogs(source: source, root: root, now: date, queue: queue) { [weak self] in
+                self?.schedule()
             }
-            let files = found.recent(date)
-            var paths = Set(found.directories)
-            for file in files {
-                if let old = state.cache[file.url], old.file.inode != file.inode {
-                    state.watchers[file.url] = nil
-                }
-                paths.insert(file.url)
-                paths.insert(file.url.deletingLastPathComponent())
-            }
-            state.watchers = state.watchers.filter { paths.contains($0.key) && !$0.value.invalidated }
-            for path in paths where state.watchers[path] == nil {
-                state.watchers[path] = DirectoryAndFileWatcher(path, queue: queue, releases: state.releases) {
-                    [weak self, weak state] in
-                    state?.cache[path] = nil
-                    self?.schedule()
-                }
-            }
-            state.cache = Dictionary(uniqueKeysWithValues: files.map { file in
-                if let cached = state.cache[file.url], cached.file == file { return (file.url, cached) }
-                return (file.url, parse(file))
-            })
             let record = state.readings.latest(source, logs: state.cache, config: claudeGlobalConfigURL, now: date)
             var quotas = record?.quotas.normalized(date) ?? LogQuotas()
             if source == .antigravity, !quotas.pools.isEmpty { quotas.summarizePools() }

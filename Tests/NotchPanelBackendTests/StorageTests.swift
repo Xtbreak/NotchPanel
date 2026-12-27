@@ -134,9 +134,10 @@ struct StorageTests {
             for name in ["keep.png", "old.png", "new.png"] {
                 try Data([1]).write(to: store.imageFileURL(for: name))
             }
-            for item in [pinned, newer, old, shared] { try await store.save(item, maxItems: 3) }
-            #expect(try await store.loadRecent(limit: 3) == [pinned, shared, newer])
-            #expect(try await store.loadRecent(limit: 1) == [pinned])
+            for item in [pinned, newer, old, shared] { try await store.save(item, maxItems: 2) }
+            #expect(try await store.loadRecent(limit: 2) == [pinned, shared, newer])
+            #expect(try await store.loadRecent(limit: 1) == [pinned, shared])
+            #expect(try await store.loadRecent(limit: 0) == [pinned])
             #expect(!exists("old.png"))
             #expect(exists("new.png"))
             try await store.clearAll()
@@ -300,5 +301,126 @@ extension StorageTests {
         }
         #expect(io.snapshot.dataReads == [bundleName, SecretAccount.asrAPIKey.rawValue])
         #expect(Array(io.snapshot.items.keys) == [SecretAccount.asrAPIKey.rawValue])
+    }
+}
+
+extension StorageTests {
+    @Test func apiSettingsAreBoundToTheirDestination() async throws {
+        try await temporary { root in
+            let io = KeychainSpy()
+            let store = KeychainAndSettingsStore(baseDir: root, secretBackend: SystemKeychain(io: io))
+            let first = UUID().uuidString, second = UUID().uuidString
+            var config = AppSettings()
+            config.naming = NamingAPIConfig(enabled: true, baseURL: "https://first.example.org/v1")
+            try await store.commitAPISettings(config, asrKey: nil, namingKey: first)
+            let old = config.naming
+            config.naming.baseURL = "https://second.example.org/v1"
+            let rejected = (try? await store.commitAPISettings(config, asrKey: nil, namingKey: nil)) == nil
+            #expect(rejected)
+            #expect(await store.load().naming == old)
+            let plainWriteRejected = (try? await store.save(config)) == nil
+            #expect(plainWriteRejected)
+            let calls = OSAllocatedUnfairLock(initialState: [Bool]())
+            let client = SmartNamingClient(transport: { request in
+                let host = request.url?.host()
+                let expected = host == "first.example.org" ? first : second
+                let headerOK = request.value(forHTTPHeaderField: "Authorization") == "Bearer " + expected
+                calls.withLock { $0.append(headerOK) }
+                return (Data(), 503)
+            })
+            let cloud = LiveCloudAIService(settings: store, naming: client)
+            _ = await cloud.testNamingConnection(overrideKey: nil, config: config.naming)
+            #expect(calls.withLock { $0.isEmpty })
+            _ = await cloud.testNamingConnection(overrideKey: nil, config: old)
+            try await store.commitAPISettings(config, asrKey: nil, namingKey: second)
+            _ = await cloud.testNamingConnection(overrideKey: nil, config: old)
+            _ = await cloud.testNamingConnection(overrideKey: nil, config: config.naming)
+            #expect(calls.withLock { $0 } == [true, true])
+            let enabled = config.naming
+            config.naming.enabled = false
+            try await store.commitAPISettings(config, asrKey: nil, namingKey: nil)
+            _ = try? await cloud.generateSmartMetadata(text: "sample", kind: .note, config: enabled)
+            #expect(calls.withLock { $0.count } == 2)
+            config.naming = old
+            try await store.commitAPISettings(config, asrKey: nil, namingKey: first)
+            _ = await cloud.testNamingConnection(overrideKey: nil, config: old)
+            #expect(calls.withLock { $0 } == [true, true, true])
+            let disk = try Data(contentsOf: root.appendingPathComponent("settings.json"))
+            let noSecrets = [first, second].allSatisfy { disk.range(of: Data($0.utf8)) == nil }
+            #expect(noSecrets)
+        }
+    }
+
+    @Test func failedSettingsWriteRollsBackBothCredentials() async throws {
+        try await temporary { root in
+            let io = KeychainSpy()
+            let secure = SystemKeychain(io: io)
+            let previous = AppSettings()
+            let asr = UUID().uuidString, naming = UUID().uuidString
+            let store = KeychainAndSettingsStore(baseDir: root, secretBackend: secure)
+            try await store.commitAPISettings(previous, asrKey: asr, namingKey: naming)
+            let next = NamingAPIConfig(enabled: true, baseURL: "https://second.example.org/v1")
+            // 目标是已有的非空目录，原子写入必定失败。
+            let result: Void? = try? await secure.commit(
+                [(.asr(previous.asr), UUID().uuidString), (.naming(next), UUID().uuidString)],
+                settings: Data(), to: root
+            )
+            #expect(result == nil)
+            let reopened = SystemKeychain(io: io)
+            let asrOK = await reopened.boundSecret(.asr(previous.asr)) == asr
+            let namingOK = await reopened.boundSecret(.naming(previous.naming)) == naming
+            let blocked = await reopened.boundSecret(.naming(next)) == nil
+            #expect(asrOK && namingOK && blocked)
+            #expect(await store.load().naming == previous.naming)
+        }
+    }
+
+    @Test func keychainFailureDoesNotCommitNewSettings() async throws {
+        try await temporary { root in
+            let store = KeychainAndSettingsStore(baseDir: root, secretBackend: SystemKeychain(io: KeychainSpy(rejectWrites: true)))
+            var next = AppSettings()
+            try await store.save(next)
+            let before = next.naming
+            next.naming.baseURL = "https://second.example.org/v1"
+            let failed = (try? await store.commitAPISettings(next, asrKey: nil, namingKey: UUID().uuidString)) == nil
+            #expect(failed)
+            #expect(await store.load().naming == before)
+        }
+    }
+}
+
+extension StorageTests {
+    @Test("首次使用旧密钥时绑定服务，换目录不能复用到其他地址", arguments: [true, false])
+    func bindExistingKey(legacy: Bool) async throws {
+        try await temporary { root in
+            let marker = UUID().uuidString
+            let io = KeychainSpy(legacy: legacy ? [.namingAPIKey: marker] : [:])
+            if !legacy { try await SystemKeychain(io: io).save(marker, for: .namingAPIKey) }
+            for host in ["first", "second", "first"] {
+                let config = NamingAPIConfig(enabled: true, baseURL: "https://\(host).example.org/v1")
+                let folder = root.appendingPathComponent(host)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try JSONEncoder().encode(AppSettings(naming: config)).write(to: folder.appendingPathComponent("settings.json"))
+                let store = KeychainAndSettingsStore(baseDir: folder, secretBackend: SystemKeychain(io: io))
+                let matched = try await store.credential(for: .naming(config), probe: false) == marker
+                #expect(matched == (host == "first"))
+            }
+        }
+    }
+}
+
+extension StorageTests {
+    @Test("清空仅处理点击时及之前的未置顶历史")
+    func clipboardCutoff() async throws {
+        try await temporary { root in
+            let store = SQLiteClipboardStore(database: try SQLiteDatabase(baseDir: root))
+            let cutoff = Date()
+            let old = ClipboardItem(kind: .text, textContent: "old", createdAt: cutoff)
+            let pinned = ClipboardItem(kind: .text, textContent: "pinned", createdAt: .distantPast, isPinned: true)
+            let new = ClipboardItem(kind: .text, textContent: "new", createdAt: cutoff.addingTimeInterval(0.1))
+            for item in [old, pinned, new] { try await store.save(item, maxItems: 10) }
+            try await store.clearUnpinned(through: cutoff)
+            #expect(try await store.loadRecent(limit: 10) == [pinned, new])
+        }
     }
 }

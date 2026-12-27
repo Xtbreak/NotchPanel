@@ -57,10 +57,11 @@ public actor PasteboardMonitorService: ClipboardMonitorServiceProtocol {
     private var timer: Task<Void, Never>?
     private var generation = 0
     private var lastCount: Int?
-    private var lastText: String?
+    private var lastTextItem: (id: UUID, hash: Int)?
     private var maxItems = 100
     private var pasting = false
     private var polling = false
+    private var stopWaiters: [CheckedContinuation<Void, Never>] = []
 
     public init(store: any ClipboardStoreProtocol, baseDir: URL, ignoreConcealedPasswords: Bool = true,
                 reader: (any PasteboardReading)? = nil, executor: DirectPasteExecutor = .init()) {
@@ -93,16 +94,22 @@ public actor PasteboardMonitorService: ClipboardMonitorServiceProtocol {
         }
     }
 
-    public func stop() {
+    public func stop() async {
         generation &+= 1
         timer?.cancel()
         timer = nil
+        // 迁移必须等数据库写入或图片回滚结束。取消计时器本身不能中断已提交的保存。
+        if polling { await withCheckedContinuation { stopWaiters.append($0) } }
     }
 
     func poll() async {
-        guard !polling, !pasting else { return }
+        guard !Task.isCancelled, !polling, !pasting else { return }
         polling = true
-        defer { polling = false }
+        defer {
+            polling = false
+            stopWaiters.forEach { $0.resume() }
+            stopWaiters.removeAll()
+        }
         let session = generation
         guard let snapshot = await Snapshot.read(reader, after: lastCount, filterPasswords: filterPasswords),
               session == generation, !pasting, snapshot.count != lastCount else { return }
@@ -110,10 +117,24 @@ public actor PasteboardMonitorService: ClipboardMonitorServiceProtocol {
         guard let content = snapshot.content else { return }
         let item: ClipboardItem
         var file: URL?
+        var textHash: Int?
         do {
             switch content {
             case .text(let text):
-                guard !text.isEmpty, text != lastText else { return }
+                guard !text.isEmpty else { return }
+                // changeCount 屏蔽应用自身回写。外部再次复制同一内容时，删除过的记录应允许重建。
+                textHash = text.hashValue
+                if let last = lastTextItem, last.hash == textHash {
+                    // 哈希只做初筛。按 ID 复核原文，清空历史后无需在内存保留上次复制的内容。
+                    let saved: ClipboardItem?
+                    if let database = store as? SQLiteClipboardStore {
+                        saved = try await database.lookup(id: last.id)
+                    } else {
+                        saved = try await store.loadRecent(limit: maxItems).first { $0.id == last.id }
+                    }
+                    guard session == generation, !pasting, snapshot.count == lastCount,
+                          saved?.textContent != text else { return }
+                }
                 item = ClipboardItem(kind: .text, textContent: text, sourceAppName: snapshot.source)
             case .image(let data):
                 let id = UUID()
@@ -129,7 +150,7 @@ public actor PasteboardMonitorService: ClipboardMonitorServiceProtocol {
                                      sourceAppName: snapshot.source)
             }
             try await store.save(item, maxItems: maxItems)
-            lastText = item.textContent
+            lastTextItem = textHash.map { (item.id, $0) }
             if session == generation { items.continuation.yield(item) }
         } catch {
             if let file { try? FileManager.default.removeItem(at: file) }

@@ -11,21 +11,91 @@ struct CLIRequest: Sendable {
     var output: Output = .document
 }
 
-public struct CLIRunner: Sendable {
-    let execute: @Sendable (CLIRequest) throws -> Data
-    public static let live = CLIRunner { try runProcess($0) }
+// 一条请求对应一个执行实例。停用时不等待注入的同步执行器自行返回，迟到结果只允许丢弃。
+private final class CLIInvocation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+    private var continuation: CheckedContinuation<Data, Error>?
+    private var process: Process?
 
-    // Neither the monitor queue nor a cooperative executor waits on process I/O.
-    func run(_ request: CLIRequest) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(with: Result { try execute(request) })
-            }
+    func begin(_ continuation: CheckedContinuation<Data, Error>) -> Bool {
+        lock.withLock {
+            guard !cancelled else { return false }
+            self.continuation = continuation
+            return true
         }
+    }
+
+    func check() throws {
+        if lock.withLock({ cancelled }) { throw CancellationError() }
+    }
+
+    func launch(_ process: Process) throws {
+        try lock.withLock {
+            guard !cancelled else { throw CancellationError() }
+            try process.run()
+            self.process = process
+        }
+    }
+
+    func cancel() {
+        let waiting = lock.withLock {
+            cancelled = true
+            if let process, process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            defer { continuation = nil }
+            return continuation
+        }
+        waiting?.resume(throwing: CancellationError())
+    }
+
+    func finish(_ result: Result<Data, Error>) {
+        let waiting = lock.withLock {
+            process = nil
+            defer { continuation = nil }
+            return continuation
+        }
+        waiting?.resume(with: result)
     }
 }
 
-private func runProcess(_ request: CLIRequest) throws -> Data {
+public struct CLIRunner: Sendable {
+    private let execute: @Sendable (CLIRequest, CLIInvocation) throws -> Data
+    public static let live = CLIRunner(executeWithCancellation: runProcess)
+    public static let offline = CLIRunner { _ in throw QuotaError("测试环境未启用命令行查询") }
+
+    init(_ body: @escaping @Sendable (CLIRequest) throws -> Data) {
+        execute = { request, _ in try body(request) }
+    }
+
+    private init(executeWithCancellation: @escaping @Sendable (CLIRequest, CLIInvocation) throws -> Data) {
+        execute = executeWithCancellation
+    }
+
+    func run(_ request: CLIRequest) async throws -> Data {
+        try Task.checkCancellation()
+        let work = CLIInvocation()
+        let data = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                guard work.begin(continuation) else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                DispatchQueue.global(qos: .utility).async {
+                    work.finish(Result {
+                        try work.check()
+                        return try execute(request, work)
+                    })
+                }
+            }
+        } onCancel: {
+            work.cancel()
+        }
+        try Task.checkCancellation()
+        return data
+    }
+}
+
+private func runProcess(_ request: CLIRequest, _ work: CLIInvocation) throws -> Data {
     guard let url = findExecutable(named: request.name) else {
         throw QuotaError("未找到可用的 \(request.name) 命令")
     }
@@ -40,7 +110,7 @@ private func runProcess(_ request: CLIRequest) throws -> Data {
     let writer = input.fileHandleForWriting
     let reader = output.fileHandleForReading
     guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 else { throw QuotaError.invalid }
-    try process.run()
+    try work.launch(process)
     defer {
         try? writer.close()
         try? reader.close()
@@ -59,11 +129,13 @@ private func runProcess(_ request: CLIRequest) throws -> Data {
     var initialized = false
     var total = 0
     while true {
+        try work.check()
         let now = DispatchTime.now()
         guard now < deadline else { throw timeout }
         let remaining = (deadline.uptimeNanoseconds - now.uptimeNanoseconds) / 1_000_000
-        let ready = poll(&descriptor, 1, Int32(remaining + 1))
-        if ready < 0 && errno == EINTR { continue }
+        // 子进程可能继承管道，限制等待时间以便在主命令结束后也能及时退出。
+        let ready = poll(&descriptor, 1, Int32(min(remaining + 1, 250)))
+        if ready == 0 || (ready < 0 && errno == EINTR) { continue }
         guard ready > 0 else { throw timeout }
         let n = Darwin.read(descriptor.fd, &bytes, bytes.count)
         if n < 0 && errno == EINTR { continue }
@@ -92,6 +164,7 @@ private func runProcess(_ request: CLIRequest) throws -> Data {
     }
     guard request.output == .document else { throw QuotaError.invalid }
     while process.isRunning {
+        try work.check()
         guard DispatchTime.now() < deadline else { throw timeout }
         usleep(10_000)
     }

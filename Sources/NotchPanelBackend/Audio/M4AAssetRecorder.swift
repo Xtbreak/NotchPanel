@@ -10,13 +10,19 @@ final class M4AAssetRecorder: @unchecked Sendable {
     private let created = Date()
     private let id: UUID
     private let mode: AudioSourceMode
+    private let onWriteFailure: @Sendable (UUID) -> Void
+    private let submit: @Sendable (AVAssetWriterInput, CMSampleBuffer) -> Bool
     private var frames: Int64 = 0
     private var paused = false
     private var closing = false
     private var failed = false
     private let slots = DispatchSemaphore(value: 100)
 
-    init(baseDir: URL, id: UUID, mode: AudioSourceMode) throws {
+    init(baseDir: URL, id: UUID, mode: AudioSourceMode,
+         onWriteFailure: @escaping @Sendable (UUID) -> Void = { _ in },
+         submit: @escaping @Sendable (AVAssetWriterInput, CMSampleBuffer) -> Bool = { $0.append($1) }) throws {
+        self.onWriteFailure = onWriteFailure
+        self.submit = submit
         self.id = id
         self.mode = mode
         let formatter = DateFormatter()
@@ -60,7 +66,12 @@ final class M4AAssetRecorder: @unchecked Sendable {
         queue.async { [self] in
             defer { slots.signal() }
             guard !paused, !closing, !failed else { return }
-            do { try write(stereo) } catch { failed = true }
+            do {
+                try write(stereo)
+            } catch {
+                failed = true
+                onWriteFailure(id)
+            }
         }
     }
 
@@ -88,7 +99,7 @@ final class M4AAssetRecorder: @unchecked Sendable {
             guard writer.status == .writing, DispatchTime.now() < deadline else { throw RecordingError.encoding }
             Thread.sleep(forTimeInterval: 0.002)
         }
-        guard input.append(sample) else { throw RecordingError.encoding }
+        guard submit(input, sample) else { throw RecordingError.encoding }
         frames += Int64(count)
     }
 
@@ -100,17 +111,19 @@ final class M4AAssetRecorder: @unchecked Sendable {
         }
     }
 
-    func finish() async throws -> CompletedRecordingFile {
+    func finish(partial: Bool = false) async throws -> CompletedRecordingFile {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 guard !closing else { return continuation.resume(throwing: RecordingError.state) }
                 closing = true
-                guard !failed, frames > 0 else {
-                    writer.cancelWriting()
-                    return continuation.resume(throwing: failed ? RecordingError.encoding : RecordingError.empty)
+                // 若编码器仍可用，封装已写入的前缀，并明确标为不完整录音。
+                guard frames > 0, writer.status == .writing else {
+                    let empty = frames == 0 && !failed && !partial
+                    if writer.status == .writing { writer.cancelWriting() }
+                    return continuation.resume(throwing: empty ? RecordingError.empty : RecordingError.encoding)
                 }
                 let file = CompletedRecordingFile(sessionID: id, relativeAudioPath: relativePath,
-                    durationSeconds: Double(frames) / 48_000, sourceMode: mode, createdAt: created)
+                    durationSeconds: Double(frames) / 48_000, sourceMode: mode, createdAt: created, isPartial: partial || failed)
                 writer.endSession(atSourceTime: CMTime(value: frames, timescale: 48_000))
                 input.markAsFinished()
                 writer.finishWriting { [self] in

@@ -28,13 +28,10 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
 
     private func perform<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            control.async { [self] in
+            control.async {
                 do { continuation.resume(returning: try body()) }
                 catch {
                     let failure = error as? RecordingError ?? .capture
-                    if failure != .state {
-                        events.yield(.failed(failure.rawValue))
-                    }
                     continuation.resume(throwing: failure)
                 }
             }
@@ -45,7 +42,9 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
                                enablePCMStream: Bool) async throws -> UUID {
         try await perform { [self] in
             guard active == nil else { throw RecordingError.state }
-            let session = try Session(baseDir: baseDir, mode: mode, uid: inputDeviceUID, pcm: enablePCMStream)
+            let session = try Session(baseDir: baseDir, mode: mode, uid: inputDeviceUID, pcm: enablePCMStream) {
+                [weak self] id in self?.control.async { [weak self] in self?.interrupt(id) }
+            }
             active = session
             events.yield(.started(sessionID: session.id, sourceMode: mode))
             schedule(session)
@@ -59,27 +58,29 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
                        leeway: .milliseconds(3))
         let id = session.id
         timer.setEventHandler { [weak self] in
-            guard let self, let current = self.active, current.id == id, !current.paused else { return }
+            guard let self, let current = self.active, current.id == id, !current.paused, !current.interrupted else { return }
             do { try current.drain(events: self.events) }
-            catch {
-                self.active = nil
-                current.close()
-                current.recorder.cancel()
-                self.events.yield(.failed(RecordingError.encoding.rawValue))
-            }
+            catch { self.interrupt(id) }
         }
         session.timer = timer
         timer.resume()
     }
 
+    // 在控制队列立即关闭采集，保留编码器供同一条录音的 stopRecording 收尾。
+    // 迟到的编码错误不能关闭之后启动的采集。
+    private func interrupt(_ id: UUID) {
+        guard let active, active.id == id, !active.interrupted else { return }
+        active.interrupted = true
+        active.close()
+        events.yield(.captureInterrupted(sessionID: id))
+    }
+
     public func pauseRecording() async throws {
         try await perform { [self] in
-            guard let active, !active.paused else { throw RecordingError.state }
+            guard let active, !active.paused, !active.interrupted else { throw RecordingError.state }
             do { try active.drain(events: events, flush: true) }
             catch {
-                self.active = nil
-                active.close()
-                active.recorder.cancel()
+                interrupt(active.id)
                 throw error
             }
             active.timer?.cancel()
@@ -91,7 +92,7 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
 
     public func resumeRecording() async throws {
         try await perform { [self] in
-            guard let active, active.paused else { throw RecordingError.state }
+            guard let active, active.paused, !active.interrupted else { throw RecordingError.state }
             active.discard()
             active.recorder.resume()
             active.paused = false
@@ -101,26 +102,25 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
     }
 
     public func stopRecording() async throws -> CompletedRecordingFile {
-        let recorder = try await perform { [self] in
+        let (recorder, id, partial) = try await perform { [self] in
             guard let session = active else { throw RecordingError.state }
             active = nil
-            session.stopCapture()
-            defer { session.pcm?.continuation.finish() }
-            if !session.paused {
-                do { try session.drain(events: events, flush: true) }
-                catch {
-                    session.recorder.cancel()
-                    throw error
+            if !session.interrupted {
+                session.stopCapture()
+                if !session.paused {
+                    do { try session.drain(events: events, flush: true) }
+                    catch { session.interrupted = true }
                 }
+                session.pcm?.continuation.finish()
             }
-            return session.recorder
+            return (session.recorder, session.id, session.interrupted)
         }
         do {
-            let file = try await recorder.finish()
+            let file = try await recorder.finish(partial: partial)
             events.yield(.stopped(file))
             return file
         } catch {
-            events.yield(.failed(error.localizedDescription))
+            events.yield(.failed(error.localizedDescription, sessionID: id))
             throw error
         }
     }
@@ -144,8 +144,10 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
         private var meter = AudioMeterWindow()
         var timer: DispatchSourceTimer?
         var paused = false
+        var interrupted = false
 
-        init(baseDir: URL, mode: AudioSourceMode, uid: String?, pcm: Bool) throws {
+        init(baseDir: URL, mode: AudioSourceMode, uid: String?, pcm: Bool,
+             onWriteFailure: @escaping @Sendable (UUID) -> Void) throws {
             if mode != .microphone {
                 guard #available(macOS 14.2, *) else { throw RecordingError.unsupported }
                 system = CoreAudioSystemTapCapture()
@@ -155,7 +157,7 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
             let micRate = try mic?.start(uid: uid)
             let systemRate = try system?.start()
             mixer = DualTrackAudioMixer(micRate: micRate, systemRate: systemRate)
-            recorder = try M4AAssetRecorder(baseDir: baseDir, id: id, mode: mode)
+            recorder = try M4AAssetRecorder(baseDir: baseDir, id: id, mode: mode, onWriteFailure: onWriteFailure)
             discard()
         }
 
@@ -169,11 +171,11 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
             let output = mixer.mix(microphone: mic?.ring.read() ?? [],
                                    systemAudio: system?.ring.read() ?? [],
                                    emitPCM: pcm != nil, flush: flush)
-            guard !output.stereo.isEmpty else { return }
+            guard !output.stereo.isEmpty || flush else { return }
             try recorder.append(output.stereo)
             if !output.pcm.isEmpty { pcm?.continuation.yield(output.pcm) }
             if let level = meter.consume(mic: output.mic.peak, system: output.system.peak,
-                                         mixed: output.mixed.peak, flush: flush) {
+                                         mixed: output.mixed.peak, flush: flush, sessionID: id) {
                 events.yield(level)
             }
         }
@@ -198,12 +200,12 @@ struct AudioMeterWindow {
     private var peaks: (mic: Float, system: Float, mixed: Float) = (0, 0, 0)
 
     mutating func consume(mic: Float, system: Float, mixed: Float, flush: Bool = false,
-                          now: ContinuousClock.Instant = .now) -> AudioRecorderEvent? {
+                          now: ContinuousClock.Instant = .now, sessionID: UUID? = nil) -> AudioRecorderEvent? {
         peaks = (max(peaks.mic, mic), max(peaks.system, system), max(peaks.mixed, mixed))
         // 首帧即时通知。通常每两个 20ms 音频块更新一次，保留期间每一路的短峰值。
         if !flush, let lastUpdate, now - lastUpdate < .milliseconds(32) { return nil }
         lastUpdate = now
-        let event = AudioRecorderEvent.level(mic: peaks.mic, system: peaks.system, mixed: peaks.mixed)
+        let event = AudioRecorderEvent.level(mic: peaks.mic, system: peaks.system, mixed: peaks.mixed, sessionID: sessionID)
         peaks = (0, 0, 0)
         guard event != lastEvent else { return nil }
         lastEvent = event

@@ -7,9 +7,8 @@ enum ClaudeLogAdapter {
         return LogDiscovery(directories: [root], candidates: projects.flatMap { children($0) })
     }
 
-    static func parse(_ file: LogFile) -> ParsedLog {
-        var log = ParsedLog(file: file, source: .claude, project: file.url.deletingLastPathComponent().lastPathComponent)
-        file.read { row in
+    static func parse(_ file: LogFile, previous: ParsedLog? = nil) -> ParsedLog {
+        var log = file.read(source: .claude, project: file.url.deletingLastPathComponent().lastPathComponent, previous: previous) { log, row in
             guard row["isSidechain"] as? Bool != true, row["isMeta"] as? Bool != true else { return }
             log.setProject(row["cwd"])
             guard let message = row["message"] as? LogObject else { return }

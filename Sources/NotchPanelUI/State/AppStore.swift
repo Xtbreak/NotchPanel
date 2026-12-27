@@ -103,7 +103,12 @@ public final class AppStore {
     var deadlineTimerTask: Task<Void, Never>?
     var activeASRTasks: [UUID: Task<Void, Never>] = [:]
     var activeTranscripts: [UUID: String] = [:]
-    var stoppedSessionIDs: Set<UUID> = []
+    let recordingJobs = RecordingJobs()
+    let writes = LocalWrites()
+    var isPreparingToExit = false
+    var aiConfigRevision: UInt64 = 0
+    var isChangingDataDirectory = false
+    var blockedAIConfiguration = false
     var noteSaveTasks: [UUID: Task<Void, Never>] = [:]
     var noteSaveVersions: [UUID: Int] = [:]
     var noteNamingTasks: [UUID: Task<Void, Never>] = [:]
@@ -113,7 +118,13 @@ public final class AppStore {
     }
 
     public func bootstrap() async {
-        settings = await services.settingsStore.load()
+        let initial = await services.settingsStore.load()
+        guard acceptsEdits else { return }
+        settings = initial
+        if settings.summonShortcut?.conflicts(with: settings.recordingShortcut) == true {
+            settings.recordingShortcut = nil
+            showNotice("快捷键冲突，已暂停录音快捷键，请重新设置")
+        }
         initialIgnoreConcealedPasswords = settings.clipboard.ignoreConcealedPasswords
         selectedTab = settings.defaultTab
         recordingSourceMode = settings.audio.defaultSourceMode
@@ -122,25 +133,45 @@ public final class AppStore {
         hasNamingKey = await services.settingsStore.hasSecret(for: .namingAPIKey)
         inputDevices = await services.audioService.availableInputDevices()
 
+        guard acceptsEdits else { return }
         await reloadAllData()
+        guard acceptsEdits else { return }
         subscribeStreams()
 
         await services.hotkeyService.apply(
             summon: settings.summonShortcut,
             recording: settings.recordingShortcut
         )
+        guard acceptsEdits else { return }
         await services.clipboardMonitor.start(maxItems: settings.clipboard.maxItems)
+        guard acceptsEdits else {
+            await services.clipboardMonitor.stop()
+            return
+        }
         await services.agentMonitor.updateSettings(settings.agentMonitor)
+        guard acceptsEdits else { return }
         if settings.agentMonitor.enabled {
             await services.agentMonitor.start()
+            guard acceptsEdits else {
+                await services.agentMonitor.stop()
+                return
+            }
         }
         if let inbox = services.todoInboxService {
             await inbox.start()
+            guard acceptsEdits else {
+                await inbox.stop()
+                return
+            }
         }
         rescheduleNextDeadlineTimer()
     }
 
     public func shutdown() {
+        cancelRecordingAI()
+        if !isPreparingToExit && (isRecording || !recordingJobs.finishing.isEmpty) {
+            Task { _ = await self.finishRecordingsForExit() }
+        }
         flushPendingNoteSaves()
         commitPendingDeletion()
         streamTasks.forEach { $0.cancel() }
@@ -160,20 +191,10 @@ public final class AppStore {
     }
 
     public func reloadAllData() async {
-        if let board = try? await services.todoStore.loadAll() {
-            todoBoard = board
-        }
-        if let loadedNotes = try? await services.noteStore.loadAll() {
-            notes = loadedNotes
-            if selectedNoteID == nil { selectedNoteID = loadedNotes.first?.id }
-        }
-        if let loadedRecs = try? await services.recordingStore.loadAll() {
-            recordings = loadedRecs
-            if selectedRecordingID == nil { selectedRecordingID = loadedRecs.first?.id }
-        }
-        if let loadedClips = try? await services.clipboardStore.loadRecent(limit: settings.clipboard.maxItems) {
-            clipboardItems = loadedClips
-        }
+        await reloadTodos()
+        await reloadNotes()
+        await reloadRecordings()
+        await reloadClipboard()
     }
 
     public func toggleWorkspace(preferredTab: WorkspaceTab? = nil) {
@@ -230,6 +251,7 @@ public final class AppStore {
     }
 
     public func undoPendingDeletion() {
+        guard acceptsEdits else { return }
         pendingDeletionCommitTask?.cancel()
         pendingDeletionCommitTask = nil
         guard let pending = pendingDeletion else { return }
@@ -244,6 +266,7 @@ public final class AppStore {
                 notes.insert(item, at: targetIndex)
             }
             selectedNoteID = item.id
+            persistNote(item)
             showNotice("已恢复笔记")
         case .recording(let item, let index):
             if let existing = recordings.firstIndex(where: { $0.id == item.id }) {
@@ -253,6 +276,7 @@ public final class AppStore {
                 recordings.insert(item, at: targetIndex)
             }
             selectedRecordingID = item.id
+            persistRecording(item)
             showNotice("已恢复录音")
         }
     }
@@ -265,9 +289,9 @@ public final class AppStore {
 
         switch pending {
         case .note(let item, _):
-            Task { try? await services.noteStore.delete(id: item.id) }
+            deleteSavedNote(item)
         case .recording(let item, _):
-            Task { try? await services.recordingStore.delete(id: item.id) }
+            commitRecordingDeletion(id: item.id)
         }
     }
 
@@ -276,6 +300,7 @@ public final class AppStore {
         deadlineTimerTask?.cancel()
         deadlineTimerTask = nil
 
+        guard activeReminder == nil, !writes.boardUnreadable, acceptsEdits else { return }
         let now = Date()
         let pending = todoBoard.items
             .filter { !$0.isDone && $0.remindedAt == nil }
@@ -298,7 +323,7 @@ public final class AppStore {
     }
 
     public func triggerReminder(for todoID: UUID) {
-        guard let idx = todoBoard.items.firstIndex(where: { $0.id == todoID }) else { return }
+        guard canEditTodos, activeReminder == nil, let idx = todoBoard.items.firstIndex(where: { $0.id == todoID }) else { return }
         guard !todoBoard.items[idx].isDone else {
             rescheduleNextDeadlineTimer()
             return
@@ -326,7 +351,7 @@ public final class AppStore {
         streamTasks.append(Task { [weak self] in
             guard let self else { return }
             for await action in self.services.hotkeyService.triggerStream {
-                guard !HotkeyRecorderControl.isCapturing else { continue }
+                guard !self.isPreparingToExit, !self.isChangingDataDirectory, !HotkeyRecorderControl.isCapturing else { continue }
                 switch action {
                 case .summonPanel:
                     self.toggleWorkspace()
@@ -339,42 +364,7 @@ public final class AppStore {
         streamTasks.append(Task { [weak self] in
             guard let self else { return }
             for await event in self.services.audioService.stateStream {
-                switch event {
-                case .started(let sessionID, let mode):
-                    guard !self.stoppedSessionIDs.contains(sessionID) else { continue }
-                    self.activeRecordingSessionID = sessionID
-                    self.recordingSourceMode = mode
-                    self.isRecording = true
-                    self.isRecordingPaused = false
-                case .paused(let sessionID):
-                    guard self.activeRecordingSessionID == sessionID else { continue }
-                    self.isRecordingPaused = true
-                    self.micLevel = 0
-                    self.systemLevel = 0
-                    self.mixedLevel = 0
-                case .resumed(let sessionID):
-                    guard self.activeRecordingSessionID == sessionID else { continue }
-                    self.isRecordingPaused = false
-                case .level(let mic, let sys, let mixed):
-                    guard self.isRecording && !self.isRecordingPaused else { continue }
-                    self.micLevel = mic
-                    self.systemLevel = sys
-                    self.mixedLevel = mixed
-                case .stopped(let completed):
-                    self.stoppedSessionIDs.insert(completed.sessionID)
-                    self.isRecordingPaused = false
-                    self.micLevel = 0
-                    self.systemLevel = 0
-                    self.mixedLevel = 0
-                case .failed(let msg):
-                    self.isRecording = false
-                    self.isStartingRecording = false
-                    self.isRecordingPaused = false
-                    self.isSavingRecording = false
-                    self.activeRecordingSessionID = nil
-                    self.recordingTimerTask?.cancel()
-                    self.showNotice("录音异常：\(msg)")
-                }
+                self.handleRecorderEvent(event)
             }
         })
 
@@ -386,7 +376,7 @@ public final class AppStore {
                 if self.clipboardItems.count > self.settings.clipboard.maxItems {
                     let pinned = self.clipboardItems.filter(\.isPinned)
                     let unpinned = self.clipboardItems.filter { !$0.isPinned }
-                        .prefix(max(0, self.settings.clipboard.maxItems - pinned.count))
+                        .prefix(max(1, self.settings.clipboard.maxItems))
                     self.clipboardItems = pinned + unpinned
                 }
             }
@@ -411,10 +401,7 @@ public final class AppStore {
             streamTasks.append(Task { [weak self] in
                 guard let self else { return }
                 for await event in inbox.importStream {
-                    if let board = try? await self.services.todoStore.loadAll() {
-                        self.todoBoard = board
-                        self.rescheduleNextDeadlineTimer()
-                    }
+                    await self.reloadTodos()
                     if event.importedCount > 0 {
                         self.showNotice("已从收件箱导入 \(event.importedCount) 条待办")
                     }

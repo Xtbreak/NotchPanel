@@ -49,6 +49,31 @@ final class NotchPanelAppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    private var awaitingShutdown = false
+    private var readyToQuit = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let coordinator else { return .terminateNow }
+        if readyToQuit { return .terminateNow }
+        guard !awaitingShutdown else { return .terminateCancel }
+        // 在主执行器任务内同步进入 AppKit 的退出循环会阻止后续任务执行。
+        // 此时先返回，待本地写入完成后再次发起退出。系统发来的请求仍走异步回复。
+        let insideTask = withUnsafeCurrentTask { $0 != nil }
+        awaitingShutdown = true
+        sender.keyWindow?.makeFirstResponder(nil)
+        Task { @MainActor in
+            let complete = await coordinator.store.prepareForTermination()
+            awaitingShutdown = false
+            readyToQuit = complete
+            if insideTask {
+                if complete { sender.terminate(nil) }
+            } else {
+                sender.reply(toApplicationShouldTerminate: complete)
+            }
+        }
+        return insideTask ? .terminateCancel : .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         coordinator?.stop()
     }

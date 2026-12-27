@@ -9,32 +9,63 @@ public actor SQLiteTodoStore: TodoStoreProtocol {
 
     public func loadAll() async throws -> TodoBoardSnapshot {
         try await database.access { db in
-            try db.transaction(write: false) {
-                var names: [TodoPriority: String] = [:]
-                for priority in TodoPriority.allCases {
-                    names[priority] = try db.strings("SELECT name FROM todo_categories WHERE priority=?",
-                                                     [.text(priority.rawValue)]).first
-                }
-                let items = try db.models(TodoItem.self, "SELECT payload FROM todo_items ORDER BY position")
-                return TodoBoardSnapshot(categoryNames: names, items: items)
-            }
+            try db.transaction(write: false) { try db.readTodos().trackingChanges() }
         }
     }
 
     public func save(_ snapshot: TodoBoardSnapshot) async throws {
+        _ = try await write(snapshot, replacing: snapshot.readSnapshot)
+    }
+
+    @discardableResult
+    public func merge(_ snapshot: TodoBoardSnapshot, replacing base: TodoBoardSnapshot) async throws -> TodoBoardSnapshot {
+        try await write(snapshot, replacing: base)
+    }
+
+    private func write(_ snapshot: TodoBoardSnapshot, replacing base: TodoBoardSnapshot?) async throws -> TodoBoardSnapshot {
         try await database.access { db in
             try db.transaction {
-                try db.execute("DELETE FROM todo_categories")
-                try db.execute("DELETE FROM todo_items")
-                for (priority, name) in snapshot.categoryNames {
-                    try db.execute("INSERT INTO todo_categories(priority,name) VALUES(?,?)",
-                                   [.text(priority.rawValue), .text(name)])
-                }
-                for (position, item) in snapshot.items.enumerated() {
-                    try db.execute("INSERT INTO todo_items(id,position,payload) VALUES(?,?,?)",
-                                   [.text(item.id.uuidString), .integer(position), try .json(item)])
-                }
+                // 读库失败时绝不写回。读、合并、落盘均在 BEGIN IMMEDIATE 之后，防止收件箱与手动编辑互相覆盖。
+                let current = try db.readTodos()
+                let result = try base.map { try current.merging(snapshot, replacing: $0) } ?? snapshot
+                try db.writeChanges(from: current, to: result)
+                return result.trackingChanges()
             }
+        }
+    }
+}
+
+private extension SQLiteConnection {
+    func readTodos() throws -> TodoBoardSnapshot {
+        var names: [TodoPriority: String] = [:]
+        for priority in TodoPriority.allCases {
+            names[priority] = try strings("SELECT name FROM todo_categories WHERE priority=?",
+                                          [.text(priority.rawValue)]).first
+        }
+        let items = try keyedModels(TodoItem.self, from: "todo_items", order: "position,rowid")
+        return TodoBoardSnapshot(categoryNames: names, items: items)
+    }
+
+    func writeChanges(from before: TodoBoardSnapshot, to after: TodoBoardSnapshot) throws {
+        let identifiers = Set(after.items.map(\.id))
+        guard identifiers.count == after.items.count else { throw StorageError.invalidData }
+        for key in TodoPriority.allCases where before.categoryNames[key] != after.categoryNames[key] {
+            if let name = after.categoryNames[key] {
+                try execute("INSERT OR REPLACE INTO todo_categories(priority,name) VALUES(?,?)",
+                            [.text(key.rawValue), .text(name)])
+            } else {
+                try execute("DELETE FROM todo_categories WHERE priority=?", [.text(key.rawValue)])
+            }
+        }
+        for item in before.items where !identifiers.contains(item.id) {
+            try execute("DELETE FROM todo_items WHERE id=?", [.text(item.id.uuidString)])
+        }
+        for (position, item) in after.items.enumerated() {
+            if position < before.items.count, before.items[position] == item { continue }
+            try execute("""
+                INSERT INTO todo_items(id,position,payload) VALUES(?,?,?)
+                ON CONFLICT(id) DO UPDATE SET position=excluded.position,payload=excluded.payload
+                """, [.text(item.id.uuidString), .integer(position), try .json(item)])
         }
     }
 }
@@ -67,9 +98,16 @@ public actor SQLiteNoteStore: NoteStoreProtocol {
 private extension SQLiteDatabase {
     // 逐级拒绝符号链接，包括目标尚不存在的悬空链接。
     nonisolated func mediaURL(_ path: String) -> URL? {
+        Self.mediaURL(path, in: baseDir)
+    }
+}
+
+extension SQLiteDatabase {
+    static func mediaURL(_ path: String, in baseDir: URL) -> URL? {
         let parts = path.components(separatedBy: "/")
         guard !path.utf8.contains(0), let first = parts.first,
               !first.lowercased().hasPrefix("notchpanel.sqlite3"),
+              !first.lowercased().hasPrefix("notchpanel.db"),
               first.lowercased() != "settings.json" else { return nil }
         var url = baseDir
         for (index, part) in parts.enumerated() {
@@ -163,11 +201,39 @@ public actor SQLiteClipboardStore: ClipboardStoreProtocol {
         database.mediaURL(relativePath) ?? database.baseDir
     }
 
+    func lookup(id: UUID) async throws -> ClipboardItem? {
+        try await database.access {
+            try $0.models(ClipboardItem.self, "SELECT payload FROM clipboard_items WHERE id=?",
+                          [.text(id.uuidString)]).first
+        }
+    }
+
     public func loadRecent(limit: Int) async throws -> [ClipboardItem] {
+        // 置顶与普通历史使用独立额度，取消置顶时不再挤掉唯一的普通记录。
         try await database.access {
             try $0.models(ClipboardItem.self, """
-                SELECT payload FROM clipboard_items ORDER BY pinned DESC,createdAt DESC,rowid DESC LIMIT ?
+                SELECT payload FROM clipboard_items ORDER BY pinned DESC,createdAt DESC,rowid DESC
+                LIMIT CAST(? + (SELECT COUNT(*) FROM clipboard_items WHERE pinned=1) AS INTEGER)
                 """, [.integer(max(0, limit))])
+        }
+    }
+
+    public func setPinned(_ pinned: Bool, id: UUID) async throws {
+        try await database.access { [database] db in
+            try db.transaction {
+                let key = SQLValue.text(id.uuidString)
+                guard var item = try db.models(ClipboardItem.self, "SELECT payload FROM clipboard_items WHERE id=?",
+                                               [key]).first, item.id == id else {
+                    throw StorageError.missingClipboardItem
+                }
+                if item.kind == .image {
+                    guard let path = item.imageRelativePath, let file = database.mediaURL(path),
+                          try storageKind(file) == .typeRegular else { throw StorageError.missingClipboardItem }
+                }
+                item.isPinned = pinned
+                try db.execute("UPDATE clipboard_items SET pinned=?,payload=? WHERE id=?",
+                               [.integer(pinned ? 1 : 0), try .json(item), key])
+            }
         }
     }
 
@@ -183,7 +249,7 @@ public actor SQLiteClipboardStore: ClipboardStoreProtocol {
                           item.imageRelativePath.map(SQLValue.text) ?? .null, try .json(item)])
                 let removed = try db.strings("""
                     DELETE FROM clipboard_items WHERE pinned=0 AND rowid IN (
-                        SELECT rowid FROM clipboard_items ORDER BY pinned DESC,createdAt DESC,rowid DESC
+                        SELECT rowid FROM clipboard_items WHERE pinned=0 ORDER BY createdAt DESC,rowid DESC
                         LIMIT -1 OFFSET ?
                     ) RETURNING COALESCE(path,'')
                     """, [.integer(max(0, maxItems))])
@@ -201,12 +267,20 @@ public actor SQLiteClipboardStore: ClipboardStoreProtocol {
         try await remove(id: nil)
     }
 
-    private func remove(id: UUID?) async throws {
+    public func clearUnpinned(through cutoff: Date) async throws {
+        try await remove(id: nil, through: cutoff)
+    }
+
+    private func remove(id: UUID?, through cutoff: Date? = nil) async throws {
         try await database.access { [database] db in
             let paths = try db.transaction {
                 if let id {
                     return try db.strings("DELETE FROM clipboard_items WHERE id=? RETURNING COALESCE(path,'')",
                                           [.text(id.uuidString)])
+                }
+                if let cutoff {
+                    return try db.strings("DELETE FROM clipboard_items WHERE pinned=0 AND createdAt<=? RETURNING COALESCE(path,'')",
+                                          [.real(cutoff.timeIntervalSinceReferenceDate)])
                 }
                 return try db.strings("DELETE FROM clipboard_items WHERE pinned=0 RETURNING COALESCE(path,'')")
             }

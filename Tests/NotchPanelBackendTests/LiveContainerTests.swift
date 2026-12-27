@@ -121,6 +121,7 @@ private struct ContainerLogin: LaunchAtLoginBackend {
         #expect(!active.listening)
         #expect(!active.snapshot.sessions.isEmpty)
         #expect(await iterator.next() == active.snapshot)
+        #expect(await monitor.refreshQuota(for: .claude) == "测试环境未启用命令行查询")
         await c.agentMonitor.stop()
         #expect(await iterator.next() == .empty)
         let stopped = monitor.debugResourceState()

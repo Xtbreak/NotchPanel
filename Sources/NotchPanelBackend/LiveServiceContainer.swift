@@ -26,7 +26,8 @@ public enum LiveServiceContainer {
         let monitor = agentRoots.map { roots in
             LiveAgentMonitorService(codexRoot: roots.codex, claudeRoot: roots.claude,
                                     antigravityRoot: roots.antigravity, claudeStatuslinePort: claudeStatuslinePort,
-                                    cacheDirectory: root)
+                                    cacheDirectory: root, claudeGlobalConfigURL: root.appendingPathComponent(".claude.json"),
+                                    cliRunner: .offline, codexHome: root)
         } ?? LiveAgentMonitorService(cacheDirectory: root)
 
         return ServiceContainer(
@@ -37,7 +38,7 @@ public enum LiveServiceContainer {
             settingsStore: settings,
             hotkeyService: CGEventTapHotkeyService(),
             audioService: LiveAudioRecordingService(baseDir: root),
-            cloudAIService: LiveCloudAIService(readSecret: { account in await settings.readSecret(for: account) }),
+            cloudAIService: LiveCloudAIService(settings: settings),
             clipboardMonitor: PasteboardMonitorService(
                 store: clipboard, baseDir: root,
                 ignoreConcealedPasswords: initial?.clipboard.ignoreConcealedPasswords ?? true

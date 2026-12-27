@@ -55,6 +55,7 @@ public struct CloudFailure: LocalizedError, Sendable {
 public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendable {
     typealias Reader = @Sendable (SecretAccount) async -> String?
     private let readSecret: Reader
+    private let settings: KeychainAndSettingsStore?
     private let asr: DashScopeRealtimeASRClient
     private let naming: SmartNamingClient
 
@@ -62,15 +63,27 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
         self.init(readSecret: readSecret, asr: .init(), naming: .init())
     }
 
-    init(readSecret: @escaping Reader, asr: DashScopeRealtimeASRClient, naming: SmartNamingClient) {
+    convenience init(settings: KeychainAndSettingsStore, naming: SmartNamingClient = .init()) {
+        self.init(readSecret: { _ in nil }, asr: .init(), naming: naming, settings: settings)
+    }
+
+    init(readSecret: @escaping Reader, asr: DashScopeRealtimeASRClient, naming: SmartNamingClient,
+         settings: KeychainAndSettingsStore? = nil) {
+        self.settings = settings
         self.readSecret = readSecret
         self.asr = asr
         self.naming = naming
     }
 
-    private func key(_ account: SecretAccount, _ override: String? = nil) async throws -> String {
+    private func key(_ request: KeychainAndSettingsStore.Request, _ override: String? = nil, probe: Bool = false) async throws -> String {
         var value = override?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if value.isEmpty { value = await readSecret(account)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        if value.isEmpty {
+            let token: String?
+            if let settings { token = try await settings.credential(for: request, probe: probe) }
+            else { token = await readSecret(request.account) }
+            value = token?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+        try Task.checkCancellation()
         guard !value.isEmpty, value.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw CloudFailure(.auth)
         }
@@ -84,7 +97,7 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
                 defer { output.finish() }
                 do {
                     guard config.enabled else { throw CloudFailure(.disabled) }
-                    let token = try await key(.asrAPIKey)
+                    let token = try await key(.asr(config))
                     try await asr.run(pcmStream, config: config, key: token, output: output)
                 } catch {
                     guard !Task.isCancelled else { return }
@@ -106,7 +119,7 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
                                       config: NamingAPIConfig) async throws -> SmartMetadataResult {
         guard config.enabled else { throw CloudFailure(.disabled) }
         return try await naming.request(text: text, kind: kind, existingCategories: existingCategories,
-                                        config: config, key: key(.namingAPIKey))
+                                        config: config, key: key(.naming(config)))
     }
 
     public func summarizeRecordingToNote(transcript: String, recordingTitle: String,
@@ -116,13 +129,13 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
             throw CloudFailure(.response)
         }
         return try await naming.summarize(transcript: transcript, recordingTitle: recordingTitle,
-                                          prompt: prompt, config: config, key: key(.namingAPIKey))
+                                          prompt: prompt, config: config, key: key(.naming(config)))
     }
 
     public func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult {
         guard config.enabled else { return .failure(.disabled) }
         do {
-            try await asr.probe(config: config, key: key(.asrAPIKey, overrideKey))
+            try await asr.probe(config: config, key: key(.asr(config), overrideKey, probe: true))
             return .success()
         } catch { return .failure(CloudFailure.classify(error)) }
     }
@@ -130,7 +143,7 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
     public func testNamingConnection(overrideKey: String?, config: NamingAPIConfig) async -> APIConnectionTestResult {
         guard config.enabled else { return .failure(.disabled) }
         do {
-            _ = try await naming.request(text: nil, kind: .note, config: config, key: key(.namingAPIKey, overrideKey))
+            _ = try await naming.request(text: nil, kind: .note, config: config, key: key(.naming(config), overrideKey, probe: true))
             return .success()
         } catch { return .failure(CloudFailure.classify(error)) }
     }

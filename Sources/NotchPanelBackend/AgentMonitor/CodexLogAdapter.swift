@@ -15,9 +15,8 @@ enum CodexLogAdapter {
         return LogDiscovery(directories: [root] + days, candidates: files)
     }
 
-    static func parse(_ file: LogFile) -> ParsedLog {
-        var log = ParsedLog(file: file, source: .codex, project: "Codex")
-        file.read { row in
+    static func parse(_ file: LogFile, previous: ParsedLog? = nil) -> ParsedLog {
+        let log = file.read(source: .codex, project: "Codex", previous: previous) { log, row in
             guard let payload = row["payload"] as? LogObject else { return }
             switch row["type"] as? String {
             case "session_meta", "turn_context":

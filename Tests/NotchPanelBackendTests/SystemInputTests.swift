@@ -48,6 +48,22 @@ private extension FnGestureRecognizer {
     }
 }
 
+private actor DelayedClipboardStore: ClipboardStoreProtocol {
+    nonisolated let entered = AsyncStream<Void>.makeStream()
+    private(set) var completed = false
+
+    func save(_ item: ClipboardItem, maxItems: Int) async throws {
+        entered.continuation.yield(())
+        try await Task.sleep(for: .milliseconds(120))
+        completed = true
+    }
+
+    func loadRecent(limit: Int) -> [ClipboardItem] { [] }
+    func delete(id: UUID) {}
+    func clearAll() {}
+    nonisolated func imageFileURL(for relativePath: String) -> URL { FileManager.default.temporaryDirectory }
+}
+
 @Suite("SystemInputTests")
 struct SystemInputTests {
     @Test func singleTimingAndReset() {
@@ -108,6 +124,20 @@ struct SystemInputTests {
         #expect(!CGEventTapHotkeyService.matches(binding, code: 46, flags: 0x160000))
     }
 
+    @Test func conflictsUsePhysicalBindingAndPreferSummon() {
+        let resolve = CGEventTapHotkeyService.resolvedBindings
+        let summon = HotkeyBinding.combo(keyCode: 46, modifiers: 0x120000, displayLabel: "⌘⇧M")
+        let alias = HotkeyBinding.combo(keyCode: 46, modifiers: 0x930008, displayLabel: "other label")
+        let different = HotkeyBinding.combo(keyCode: 46, modifiers: 0x160000, displayLabel: "⌘⇧M")
+        #expect(resolve(summon, alias).map(\.1) == [.summonPanel])
+        #expect(resolve(summon, different).map(\.1) == [.summonPanel, .toggleRecording])
+        #expect(resolve(.fnDouble, .fnDouble).map(\.1) == [.summonPanel])
+        #expect(resolve(.fnSingle, .fnSingle).map(\.1) == [.summonPanel])
+        #expect(resolve(.fnSingle, .fnDouble).map(\.1) == [.summonPanel, .toggleRecording])
+        #expect(resolve(nil, .fnSingle).map(\.1) == [.toggleRecording])
+        #expect(resolve(nil, nil).isEmpty)
+    }
+
     @MainActor private func fixture(
         _ body: @MainActor (Board, PasteboardMonitorService, SQLiteClipboardStore, URL) async throws -> Void
     ) async throws {
@@ -146,6 +176,29 @@ struct SystemInputTests {
         }
     }
 
+    @MainActor @Test(arguments: [false, true]) func copyAfterRemoval(clearAll: Bool) async throws {
+        try await fixture { board, monitor, store, _ in
+            board.copy(.text("重复复制"))
+            await monitor.poll()
+            let old = try #require(try await store.loadRecent(limit: 10).first)
+            if clearAll {
+                try await store.clearAll()
+            } else {
+                try await store.delete(id: old.id)
+            }
+            try await monitor.pasteItem(old, targetAppPID: nil)
+            await monitor.poll()
+            #expect(try await store.loadRecent(limit: 10).isEmpty)
+            for _ in 0..<2 {
+                board.copy(.text("重复复制"))
+                await monitor.poll()
+            }
+            let current = try await store.loadRecent(limit: 10)
+            #expect(current.map(\.textContent) == ["重复复制"])
+            #expect(current.first?.id != old.id)
+        }
+    }
+
     @MainActor @Test func pasteOrderAndNoLoop() async throws {
         try await fixture { board, monitor, store, _ in
             let item = ClipboardItem(kind: .text, textContent: "历史")
@@ -160,6 +213,20 @@ struct SystemInputTests {
             try await monitor.pasteItem(item, targetAppPID: nil)
             #expect(board.calls.last == "write")
         }
+    }
+
+    @MainActor @Test func stopWaitsForActiveSave() async {
+        let board = Board()
+        let store = DelayedClipboardStore()
+        let monitor = PasteboardMonitorService(store: store, baseDir: FileManager.default.temporaryDirectory,
+                                              reader: board, executor: .init(synthesizer: board))
+        board.copy(.text("迁移前写入"))
+        let pending = Task { await monitor.poll() }
+        var entered = store.entered.stream.makeAsyncIterator()
+        _ = await entered.next()
+        await monitor.stop()
+        #expect(await store.completed)
+        await pending.value
     }
 
     @MainActor @Test func monitorLifecycle() async throws {

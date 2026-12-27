@@ -273,21 +273,26 @@ public actor MockClipboardStore: ClipboardStoreProtocol {
             if $0.isPinned != $1.isPinned { return $0.isPinned }
             return $0.createdAt > $1.createdAt
         }
-        return Array(sorted.prefix(max(1, limit)))
+        return sorted.filter(\.isPinned) + sorted.filter { !$0.isPinned }.prefix(max(0, limit))
     }
 
     public func save(_ item: ClipboardItem, maxItems: Int) async throws {
         items.removeAll { $0.id == item.id }
         items.insert(item, at: 0)
-        if items.count > maxItems {
-            let pinned = items.filter(\.isPinned)
-            let unpinned = items.filter { !$0.isPinned }.prefix(max(0, maxItems - pinned.count))
-            items = pinned + unpinned
-        }
+        items = try await loadRecent(limit: maxItems)
+    }
+
+    public func setPinned(_ pinned: Bool, id: UUID) async throws {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        items[index].isPinned = pinned
     }
 
     public func delete(id: UUID) async throws {
         items.removeAll { $0.id == id }
+    }
+
+    public func clearUnpinned(through cutoff: Date) async throws {
+        items.removeAll { !$0.isPinned && $0.createdAt <= cutoff }
     }
 
     public func clearAll() async throws {

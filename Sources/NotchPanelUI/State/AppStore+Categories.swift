@@ -37,6 +37,7 @@ extension AppStore {
     }
 
     public func createNote(inCategory category: String?) {
+        guard acceptsEdits else { return }
         flushPendingNoteSaves()
         let resolvedGroup = category.flatMap { ContentCategoryScope.normalizedCategoryName($0) }
             ?? ContentCategoryScope.note.defaultFallbackGroupName
@@ -50,6 +51,7 @@ extension AppStore {
     }
 
     public func assignNoteCategory(id: UUID, category: String?) {
+        guard acceptsEdits else { return }
         let target: String
         if let raw = category, let clean = ContentCategoryScope.normalizedCategoryName(raw) {
             target = clean
@@ -61,6 +63,7 @@ extension AppStore {
     }
 
     public func assignRecordingCategory(id: UUID, category: String?) {
+        guard acceptsEdits else { return }
         guard let idx = recordings.firstIndex(where: { $0.id == id }) else { return }
         let target: String
         if let raw = category, let clean = ContentCategoryScope.normalizedCategoryName(raw) {
@@ -71,12 +74,12 @@ extension AppStore {
         }
         guard recordings[idx].groupName != target else { return }
         recordings[idx].groupName = target
-        let updated = recordings[idx]
-        Task { try? await services.recordingStore.upsert(updated) }
+        persistRecording(recordings[idx])
     }
 
     @discardableResult
     public func addCategory(_ rawName: String, scope: ContentCategoryScope) -> String? {
+        guard acceptsEdits else { return nil }
         guard let clean = ContentCategoryScope.normalizedCategoryName(rawName) else {
             showNotice("类别名称无效或不可使用保留词")
             return nil
@@ -93,6 +96,7 @@ extension AppStore {
 
     @discardableResult
     public func renameCategory(from oldName: String, to rawNewName: String, scope: ContentCategoryScope) -> String? {
+        guard acceptsEdits else { return nil }
         guard let cleanNew = ContentCategoryScope.normalizedCategoryName(rawNewName) else {
             showNotice("类别名称无效或不可使用保留词")
             return nil
@@ -105,15 +109,9 @@ extension AppStore {
 
         switch scope {
         case .recording:
-            var changed: [RecordingItem] = []
             for i in recordings.indices where recordings[i].groupName.trimmingCharacters(in: .whitespacesAndNewlines) == oldName {
                 recordings[i].groupName = cleanNew
-                changed.append(recordings[i])
-            }
-            if !changed.isEmpty {
-                Task {
-                    for item in changed { try? await services.recordingStore.upsert(item) }
-                }
+                persistRecording(recordings[i])
             }
         case .note:
             var changedIDs: [UUID] = []
@@ -131,6 +129,7 @@ extension AppStore {
     }
 
     public func deleteCategory(_ name: String, scope: ContentCategoryScope) {
+        guard acceptsEdits else { return }
         var next = settings
         next.categories.removeCategory(name, for: scope)
         saveSettings(next)
@@ -138,15 +137,9 @@ extension AppStore {
         let fallback = scope.defaultFallbackGroupName
         switch scope {
         case .recording:
-            var changed: [RecordingItem] = []
             for i in recordings.indices where recordings[i].groupName.trimmingCharacters(in: .whitespacesAndNewlines) == name {
                 recordings[i].groupName = fallback
-                changed.append(recordings[i])
-            }
-            if !changed.isEmpty {
-                Task {
-                    for item in changed { try? await services.recordingStore.upsert(item) }
-                }
+                persistRecording(recordings[i])
             }
         case .note:
             var changedIDs: [UUID] = []
@@ -163,6 +156,7 @@ extension AppStore {
     }
 
     func ensureCategoryPersisted(_ rawName: String, scope: ContentCategoryScope) {
+        guard acceptsEdits else { return }
         guard let clean = ContentCategoryScope.normalizedCategoryName(rawName) else { return }
         if !settings.categories.categories(for: scope).contains(clean) {
             var next = settings

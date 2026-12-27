@@ -43,11 +43,11 @@ public final class NotchPanelCoordinator {
         workspacePanelController.start()
         Task { @MainActor in
             await store.bootstrap()
-            if openWorkspaceOnLaunch {
+            if store.acceptsEdits && openWorkspaceOnLaunch {
                 store.expandWorkspace(tab: initialTab)
                 if openAPIConfigOnLaunch {
                     try? await Task.sleep(for: .milliseconds(250))
-                    store.isAPIConfigSheetPresented = true
+                    if store.acceptsEdits { store.isAPIConfigSheetPresented = true }
                 }
             }
         }

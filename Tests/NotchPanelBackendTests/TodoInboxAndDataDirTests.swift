@@ -190,12 +190,17 @@ import Testing
         #expect(service.currentDirectoryURL == active)
         #expect(LiveDataDirectoryService.resolveActiveDirectory(defaults: prefs) == active)
         #expect(!fm.fileExists(atPath: target.appendingPathComponent("notchpanel.db-shm").path))
-        for name in ["notchpanel.db", "notchpanel.db-wal", "settings.json",
+        // 迁移在目标库中提交一份独立事务，不直接拷贝源库进程的 WAL。
+        #expect(!fm.fileExists(atPath: target.appendingPathComponent("notchpanel.db-wal").path))
+        for name in ["notchpanel.db", "settings.json",
                      "recordings/sample", "clipboard-images/sample", "todo-inbox/sample"] {
             #expect(fm.fileExists(atPath: target.appendingPathComponent(name).path))
         }
         let data = try Data(contentsOf: target.appendingPathComponent("settings.json"))
         #expect(try JSONDecoder().decode(AppSettings.self, from: data).dataDirectoryPath == target.path)
+        // 重启后打开目标库，新的迁移服务才以该目录作为源。
+        let reopened = LiveDataDirectoryService(currentDirectoryURL: target, defaults: UserDefaults(suiteName: suite)!,
+                                                defaultDirectory: source)
         let migrated = SQLiteTodoStore(database: try SQLiteDatabase(baseDir: target))
         #expect(try await migrated.loadAll().items == [item])
         let extra = TodoItem(priority: .p2, text: "迁移后新增")
@@ -203,11 +208,17 @@ import Testing
         #expect(try await migrated.loadAll().items == [item, extra])
         try Data("new".utf8).write(to: target.appendingPathComponent("recordings/extra"))
         try Data("different".utf8).write(to: target.appendingPathComponent("recordings/sample"))
-        let reset = try await service.resetToDefault(migrateExisting: true)
+        await #expect(throws: StorageError.self) {
+            try await reopened.resetToDefault(migrateExisting: true)
+        }
+        #expect(reopened.currentDirectoryURL == target)
+        #expect(try await migrated.loadAll().items == [item, extra])
+        #expect(!fm.fileExists(atPath: source.appendingPathComponent("recordings/extra").path))
+        let reset = try await reopened.resetToDefault(migrateExisting: false)
         #expect(reset.path == source.path)
-        #expect(!service.isCustomDirectory)
+        #expect(!reopened.isCustomDirectory)
         #expect(prefs.object(forKey: key) == nil)
-        #expect(try Data(contentsOf: source.appendingPathComponent("recordings/extra")) == Data("new".utf8))
+        #expect(try Data(contentsOf: target.appendingPathComponent("recordings/extra")) == Data("new".utf8))
         #expect(try Data(contentsOf: source.appendingPathComponent("recordings/sample")) == Data("recordings".utf8))
         #expect(try await store.loadAll().items == [item])
     }

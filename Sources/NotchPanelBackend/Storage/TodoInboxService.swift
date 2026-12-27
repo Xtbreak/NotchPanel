@@ -11,6 +11,8 @@ public actor LiveTodoInboxService: TodoInboxServiceProtocol {
     private let pollInterval: Duration
     private var polling: Task<Void, Never>?
     private var scanning = false
+    private var stopWaiters: [CheckedContinuation<Void, Never>] = []
+    private static let processingPrefix = ".notch-processing-"
     private let manager = FileManager.default
 
     public init(baseDir: URL, todoStore: any TodoStoreProtocol, pollInterval: Duration = .seconds(2)) {
@@ -37,9 +39,11 @@ public actor LiveTodoInboxService: TodoInboxServiceProtocol {
         await scanNow()
     }
 
-    public func stop() {
+    public func stop() async {
         polling?.cancel()
         polling = nil
+        // 切换目录前须等正在写入的这一批完成归档。
+        if scanning { await withCheckedContinuation { stopWaiters.append($0) } }
     }
 
     @discardableResult
@@ -48,30 +52,62 @@ public actor LiveTodoInboxService: TodoInboxServiceProtocol {
               (try? storageKind(inboxDirectoryURL)) == .typeDirectory,
               let names = try? manager.contentsOfDirectory(atPath: inboxDirectoryURL.path) else { return [] }
         scanning = true
-        defer { scanning = false }
+        defer {
+            scanning = false
+            for waiter in stopWaiters { waiter.resume() }
+            stopWaiters.removeAll()
+        }
+        let archive = inboxDirectoryURL.appendingPathComponent("processed", isDirectory: true)
         var events: [TodoInboxImportEvent] = []
-        for name in names.filter({ !$0.hasPrefix(".") && $0.hasSuffix(".json") }).sorted() {
-            if Task.isCancelled { break }
-            let file = inboxDirectoryURL.appendingPathComponent(name, isDirectory: false)
-            let archive = inboxDirectoryURL.appendingPathComponent("processed", isDirectory: true)
+        for name in names.sorted() {
+            if Task.isCancelled || !stopWaiters.isEmpty { break }
             do {
-                guard try storageKind(file) == .typeRegular else { continue }
+                guard let file = try claim(name) else { continue }
+                let holder = file.deletingLastPathComponent()
+                // 仅删除空目录。若保存或归档失败，下次扫描会从该目录恢复并按稳定 ID 去重。
+                defer { _ = rmdir(holder.path) }
                 if try storageKind(archive) == nil {
                     try manager.createDirectory(at: archive, withIntermediateDirectories: false)
                 }
                 guard try storageKind(archive) == .typeDirectory else { continue }
                 let report = try await process(file)
                 let event = TodoInboxImportEvent(importedCount: report.imported, skippedCount: report.skipped,
-                                                 sourceFileName: name)
+                                                 sourceFileName: file.lastPathComponent)
                 events.append(event)
                 if report.imported > 0 { continuation.yield(event) }
                 try archiveFile(file, in: archive, report: report)
             } catch {
-                // 暂时无法读取、保存或归档时保留原件，下次按稳定 ID 重试。
                 continue
             }
         }
         return events
+    }
+
+    // 先在同一目录原子认领，再读取该文件。外部程序同时投递的同名文件仍会留在收件箱。
+    private func claim(_ name: String) throws -> URL? {
+        let entry = inboxDirectoryURL.appendingPathComponent(name)
+        if name.hasPrefix(Self.processingPrefix) {
+            guard UUID(uuidString: String(name.dropFirst(Self.processingPrefix.count))) != nil,
+                  try storageKind(entry) == .typeDirectory else { return nil }
+            let files = try manager.contentsOfDirectory(atPath: entry.path)
+            if files.isEmpty { _ = rmdir(entry.path) }
+            guard files.count == 1, let first = files.first,
+                  !first.hasPrefix("."), first.hasSuffix(".json") else { return nil }
+            let pending = entry.appendingPathComponent(first)
+            return try storageKind(pending) == .typeRegular ? pending : nil
+        }
+        guard !name.hasPrefix("."), name.hasSuffix(".json"), try storageKind(entry) == .typeRegular else { return nil }
+        let holder = inboxDirectoryURL.appendingPathComponent(Self.processingPrefix + UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: holder, withIntermediateDirectories: false)
+        let pending = holder.appendingPathComponent(name)
+        do {
+            try manager.moveItem(at: entry, to: pending)
+            guard try storageKind(pending) == .typeRegular else { throw StorageError.unsafePath }
+            return pending
+        } catch {
+            _ = rmdir(holder.path)
+            throw error
+        }
     }
 
     private struct Report: Encodable {
@@ -91,8 +127,9 @@ public actor LiveTodoInboxService: TodoInboxServiceProtocol {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
         var date = Date()
+        let suffix = file.lastPathComponent.utf8.count <= 220 ? file.lastPathComponent : UUID().uuidString + ".json"
         while true {
-            let name = formatter.string(from: date) + "-" + file.lastPathComponent
+            let name = formatter.string(from: date) + "-" + suffix
             let target = directory.appendingPathComponent(name)
             let receipt = target.appendingPathExtension("report.json")
             if try storageKind(target) == nil && storageKind(receipt) == nil {
@@ -123,7 +160,8 @@ public actor LiveTodoInboxService: TodoInboxServiceProtocol {
               let rows = json as? [Any] ?? (json as? [String: Any])?["todos"] as? [Any] else {
             return .reject("JSON 无效或缺少待办数组")
         }
-        var board = try await todoStore.loadAll()
+        let base = try await todoStore.loadAll()
+        var board = base
         var ids = Set(board.items.map(\.id))
         let digest = Data(SHA256.hash(data: data)).base64EncodedString()
         var report = Report()
@@ -150,7 +188,7 @@ public actor LiveTodoInboxService: TodoInboxServiceProtocol {
         }
         report.skipped = rows.count - report.imported
         if report.imported > 0 {
-            try await todoStore.save(board)
+            try await todoStore.merge(board, replacing: base)
             report.status = report.skipped > 0 ? "partial" : "imported"
         }
         return report

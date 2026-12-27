@@ -20,20 +20,69 @@ struct LogFile: Equatable {
         inode = id
     }
 
-    func read(_ consume: (LogObject) -> Void) {
-        let limit = 512 * 1024
-        guard let file = try? FileHandle(forReadingFrom: url) else { return }
-        defer { try? file.close() }
+    struct Cursor {
+        let nextLine: Int
+        let windowHash: Int
+        let skippingOversizedLine: Bool
+    }
+
+    // 只缓存解析状态和校验位置，不持有日志正文。短读和轮换由下一次监听或定时发现重试。
+    func read(source: AgentSource, project: String, previous: ParsedLog?,
+              consume: (inout ParsedLog, LogObject) -> Void) -> ParsedLog {
+        let initial = ParsedLog(file: self, source: source, project: project)
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return initial }
+        defer { try? handle.close() }
         do {
-            try file.seek(toOffset: UInt64(max(0, size - limit)))
-            guard let data = try file.read(upToCount: limit) else { return }
-            let lines = data.split(separator: 10, omittingEmptySubsequences: false)
-            for line in lines.dropFirst(size > limit ? 1 : 0) where !line.isEmpty {
-                if let object = try? JSONSerialization.jsonObject(with: line) as? LogObject {
-                    consume(object)
-                }
+            // 一次有界读取，复核上次解析窗口。文件截断后原地改写时，
+            // 即使尾部重复且文件变长，也不能沿用已被替换的会话状态。
+            let limit = 512 * 1024
+            let first = max(0, size - limit)
+            let candidate = previous.flatMap { old -> ParsedLog? in
+                guard let cursor = old.cursor, old.source == source, old.file.url == url,
+                      old.file.inode == inode, old.file.size < size, cursor.nextLine >= first else { return nil }
+                return old
             }
-        } catch { return }
+            let origin = candidate.map { max(0, $0.file.size - limit) } ?? first
+            try handle.seek(toOffset: UInt64(origin))
+            let bytes = try handle.read(upToCount: size - origin) ?? Data()
+            guard bytes.count == size - origin else { return initial }
+
+            func fingerprint(_ range: Range<Int>) -> Int {
+                var hash = Hasher()
+                bytes.withUnsafeBytes { raw in
+                    hash.combine(bytes: UnsafeRawBufferPointer(rebasing: raw[range]))
+                }
+                return hash.finalize()
+            }
+            var result = initial
+            var offset = first - origin
+            var skipFragment = first > 0
+            if let old = candidate, let cursor = old.cursor,
+               fingerprint(0..<(old.file.size - origin)) == cursor.windowHash {
+                offset = cursor.nextLine - origin
+                skipFragment = cursor.skippingOversizedLine
+                result = old
+                result.file = self
+                result.completedIDs.removeAll()
+            }
+            while offset < bytes.endIndex {
+                let newline = bytes[offset...].firstIndex(of: 10)
+                let end = newline ?? bytes.endIndex
+                if !skipFragment, end > offset {
+                    if let row = quotaObject(bytes[offset..<end]) {
+                        consume(&result, row)
+                    } else if newline == nil {
+                        // 末行可能跨多次写入，下一次从这一行开头重新读取。
+                        break
+                    }
+                }
+                if newline != nil { skipFragment = false }
+                offset = newline.map { $0 + 1 } ?? bytes.endIndex
+            }
+            result.cursor = Cursor(nextLine: origin + offset, windowHash: fingerprint((first - origin)..<bytes.endIndex),
+                                   skippingOversizedLine: skipFragment)
+            return result
+        } catch { return initial }
     }
 }
 
@@ -103,7 +152,8 @@ struct LogQuotas: Sendable {
 }
 
 struct ParsedLog {
-    let file: LogFile
+    var file: LogFile
+    var cursor: LogFile.Cursor?
     let source: AgentSource
     var project: String
     var model = ""

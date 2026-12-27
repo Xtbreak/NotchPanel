@@ -9,11 +9,10 @@ enum AntigravityLogAdapter {
         return LogDiscovery(directories: [root], candidates: logs.map { $0.appendingPathComponent("transcript.jsonl") })
     }
 
-    static func parse(_ file: LogFile) -> ParsedLog {
+    static func parse(_ file: LogFile, previous: ParsedLog? = nil) -> ParsedLog {
         let conversation = file.url.deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().lastPathComponent
-        var log = ParsedLog(file: file, source: .antigravity, project: "Antigravity · " + conversation.prefix(8))
-        file.read { row in
+        var log = file.read(source: .antigravity, project: "Antigravity · " + conversation.prefix(8), previous: previous) { log, row in
             switch row["type"] as? String {
             case "USER_INPUT", "GENERIC": log.state = .running
             case "PLANNER_RESPONSE":

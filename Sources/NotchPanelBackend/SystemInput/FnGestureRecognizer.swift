@@ -1,6 +1,8 @@
+import NotchPanelCore
+
 public struct FnGestureRecognizer: Sendable {
     public enum Mode: Sendable { case single, double }
-    static let modifierMask: UInt64 = 0x1e0000
+    static let modifierMask = HotkeyBinding.modifierMask
     private let mode: Mode
     private var start: (time: Double, keyCount: Int)?
     private var lastTrigger: Double?
