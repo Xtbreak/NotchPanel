@@ -133,7 +133,7 @@ public struct NotesWorkspaceView: View {
                     .overlay(
                         searchShape.strokeBorder(
                             isSearchFocused
-                                ? NotchPalette.focusRing
+                                ? NotchPalette.focusColor(for: contrast)
                                 : NotchPalette.borderColor(for: contrast, strong: isSearchHovered),
                             lineWidth: isSearchFocused ? 1.0 : 0.75
                         )

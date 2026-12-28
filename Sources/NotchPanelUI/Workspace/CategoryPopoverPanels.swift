@@ -151,6 +151,7 @@ struct EditorPopoverChrome: ViewModifier {
 }
 
 private struct CategoryInlineCreatorField: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     let placeholder: String
     @Binding var text: String
     let onSubmit: () -> Void
@@ -185,7 +186,7 @@ private struct CategoryInlineCreatorField: View {
         .frame(height: NotchTheme.controlHeight)
         .background(NotchPalette.inset, in: shape)
         .overlay(
-            shape.strokeBorder(overLimit ? NotchPalette.danger : isFocused ? NotchPalette.focusRing : NotchPalette.borderHairline, lineWidth: 1)
+            shape.strokeBorder(overLimit ? NotchPalette.danger : isFocused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderHairline, lineWidth: 1)
         )
     }
 }
@@ -385,7 +386,7 @@ struct CategoryManagerPopoverView: View {
             .padding(.horizontal, NotchSpace.xs)
             .frame(height: NotchTheme.controlHeight)
             .background(NotchPalette.inset, in: Capsule(style: .circular))
-            .overlay(Capsule(style: .circular).strokeBorder(issue == nil ? NotchPalette.focusRing : NotchPalette.danger, lineWidth: 1))
+            .overlay(Capsule(style: .circular).strokeBorder(issue == nil ? NotchPalette.focusColor(for: contrast) : NotchPalette.danger, lineWidth: 1))
         } else {
             HStack(spacing: 6) {
                 Button {

@@ -50,6 +50,8 @@ struct RecordingPlaybackProgress: View {
             Canvas { context, size in
                 let highContrast = contrast == .increased
                 let remaining = highContrast ? Color.white.opacity(0.60) : Color.white.opacity(0.42)
+                let played = highContrast ? Color.white : NotchPalette.textPrimary
+                let cursor = highContrast ? Color.white : NotchPalette.actionText
                 let path: Path
                 let lineWidth: CGFloat
                 if samples.isEmpty {
@@ -67,20 +69,20 @@ struct RecordingPlaybackProgress: View {
                 context.stroke(path, with: .color(remaining), style: stroke)
                 var elapsedLayer = context
                 elapsedLayer.clip(to: Path(CGRect(x: 0, y: 0, width: offset, height: size.height)))
-                elapsedLayer.stroke(path, with: .color(.white), style: stroke)
+                elapsedLayer.stroke(path, with: .color(played), style: stroke)
                 let radius: CGFloat = engaged ? 3 : 2.25
                 let width: CGFloat = engaged || highContrast ? 2 : 1.5
                 let needle = CGRect(x: offset - width / 2, y: radius, width: width, height: size.height - 2 * radius)
-                context.fill(Path(needle), with: .color(.white))
+                context.fill(Path(needle), with: .color(cursor))
                 for y in [radius, size.height - radius] {
                     let dot = CGRect(x: offset - radius, y: y - radius, width: 2 * radius, height: 2 * radius)
-                    context.fill(Path(ellipseIn: dot), with: .color(.white))
+                    context.fill(Path(ellipseIn: dot), with: .color(cursor))
                 }
             }
             .overlay {
                 if canSeek && isFocused {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(NotchPalette.focusRing, lineWidth: 1.5)
+                        .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 1.5)
                         .padding(-3)
                         .allowsHitTesting(false)
                 }

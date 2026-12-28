@@ -1,7 +1,7 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 刘海一体顶栏与纯黑工作台。
+/// 刘海一体顶栏与深灰工作台。
 /// 开口顶部 U 型描边从几何根源杜绝顶部白边；纯黑刘海平滑延展至深色主底。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore

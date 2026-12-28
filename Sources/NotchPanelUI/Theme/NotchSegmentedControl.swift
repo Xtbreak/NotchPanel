@@ -112,8 +112,8 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
         .frame(height: height)
         .background(isEnabled ? NotchPalette.surface1 : NotchPalette.inset, in: track)
         .overlay {
-            track.strokeBorder(hasFocus ? NotchPalette.focusRing : NotchPalette.borderColor(for: contrast),
-                               lineWidth: hasFocus ? 1.5 : contrast == .increased ? 1 : 0.75)
+            track.strokeBorder(hasFocus ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast),
+                               lineWidth: hasFocus ? (contrast == .increased ? 1.5 : 1) : contrast == .increased ? 1 : 0.75)
                 .allowsHitTesting(false)
         }
     }
@@ -124,7 +124,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
         return options.first { $0.value == selection }?.value ?? options.first?.value
     }
 
-    /// 滑块和深色字共用同一个动态遮罩。连续反向或跨项时，明底经过哪里，墨色就覆盖到哪里。
+    /// 深灰滑块和浅色选中文字共用同一个动态遮罩，切换过程中始终同步。
     private func selectedLabels(in bounds: CGRect) -> some View {
         let labels = HStack(spacing: 2) {
             ForEach(options) { option in
@@ -136,7 +136,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
             if isEnabled {
                 NotchPalette.selectionFill
             } else {
-                NotchPalette.textDisabled
+                NotchPalette.surface3
             }
         }
 
@@ -150,7 +150,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
 
     private func label(_ option: NotchSegmentedOption<Value>, highlighted: Bool) -> some View {
         let hovered = hoveredValue == option.value
-        let foreground = highlighted ? NotchPalette.ink : !isEnabled ? NotchPalette.textDisabled
+        let foreground = !isEnabled ? NotchPalette.textDisabled : highlighted ? NotchPalette.actionText
             : (hovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
         return HStack(spacing: NotchSpace.xxs) {
             if let symbol = option.symbolName {
@@ -172,7 +172,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
         .overlay {
             if isEnabled && !highlighted && focusTarget == option.value && selection != option.value {
                 Capsule(style: .circular)
-                    .strokeBorder(NotchPalette.focusRing, lineWidth: 1)
+                    .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 1)
             }
         }
     }

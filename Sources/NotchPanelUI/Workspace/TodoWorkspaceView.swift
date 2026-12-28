@@ -351,7 +351,7 @@ private struct TodoQuadrantCard: View {
         .background(isInputFocused ? NotchPalette.inset : NotchPalette.inset.opacity(0.64), in: Capsule(style: .circular))
         .overlay {
             Capsule(style: .circular).strokeBorder(
-                isInputFocused ? NotchPalette.focusRing : NotchPalette.borderColor(for: contrast, strong: isInputHovered),
+                isInputFocused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast, strong: isInputHovered),
                 lineWidth: isInputFocused ? 1.25 : 0.75
             )
             .animation(reduceMotion ? nil : NotchMotion.fast, value: isInputHovered)

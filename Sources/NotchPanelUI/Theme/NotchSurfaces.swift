@@ -2,19 +2,20 @@ import SwiftUI
 
 extension NotchPalette {
     static let ink = rgb(0x090909)
-    static let porcelain = rgb(0xFAFAFA)
-    static let selectionEdge = rgb(0xECECEC)
-    static let switchOn = rgb(0xF7F7F7)
+    static let porcelain = rgb(0xC1C1C1)
+    static let selectionTop = rgb(0x464646)
+    static let selectionEdge = rgb(0x393939)
+    static let switchOn = rgb(0xBDBDBD)
     static let switchOff = rgb(0x545454)
-    static let buttonBlue = rgb(0xE8E8E8)
-    static let buttonHover = rgb(0xFFFFFF)
-    static let buttonPressed = rgb(0xC9C9C9)
-    static let cardTop = rgb(0x1B1B1B)
+    static let buttonBlue = rgb(0xB8B8B8)
+    static let buttonHover = rgb(0xD1D1D1)
+    static let buttonPressed = rgb(0xA6A6A6)
+    static let cardTop = rgb(0x1D1D1D)
     static let raised = rgb(0x353535)
     static let rowSelection = rgb(0x242424)
 
     static var selectionFill: LinearGradient {
-        LinearGradient(colors: [porcelain, selectionEdge], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [selectionTop, selectionEdge], startPoint: .top, endPoint: .bottom)
     }
 
     static var cardFill: LinearGradient {
@@ -43,7 +44,7 @@ struct NotchMedallion: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        NotchSymbol(name: symbol, color: isSelected ? NotchPalette.ink : tint)
+        NotchSymbol(name: symbol, color: isSelected ? NotchPalette.actionText : tint)
             .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
             .frame(width: size, height: size)
             .background {

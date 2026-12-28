@@ -154,6 +154,31 @@ struct WorkspacePresentationTests {
         }
     }
 
+    @Test("剪贴板与各页使用同一灰阶，选中项浅字深底，键盘焦点可辨")
+    func graphiteContrast() throws {
+        let palette = NotchPalette.self
+        let tones: [(Color, Int)] = [
+            (palette.canvas, 0x0C), (palette.surface1, 0x19), (palette.cardTop, 0x1D),
+            (palette.textPrimary, 0xC1), (palette.textSecondary, 0xA4), (palette.textTertiary, 0x93),
+            (palette.selectionTop, 0x46), (palette.selectionEdge, 0x39), (palette.actionText, 0xE1),
+            (palette.accent, 0xAE), (palette.focusColor(for: .standard), 0x74)
+        ]
+        for (color, expected) in tones {
+            let channels = try components(color).map { Int(($0 * 255).rounded()) }
+            #expect(channels == [expected, expected, expected])
+        }
+        for fill in [palette.selectionTop, palette.selectionEdge] {
+            let value = try ratio(palette.actionText, over: components(fill))
+            #expect(value >= 4.5)
+        }
+        for base in [palette.canvas, palette.surface1, palette.surface3] {
+            let bg = try components(base)
+            let normal = try ratio(palette.focusColor(for: .standard), over: bg)
+            let enhanced = try ratio(palette.focusColor(for: .increased), over: bg)
+            #expect(normal >= 3 && enhanced > normal)
+        }
+    }
+
     @Test("减少动态效果时禁用几何动画，内容在外壳展开结束前出现")
     func motionPolicy() {
         #expect(NotchMotion.resolve(NotchMotion.base, reduceMotion: true, allowFade: false) == nil)

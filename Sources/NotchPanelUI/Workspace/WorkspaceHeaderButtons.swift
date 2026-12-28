@@ -77,7 +77,7 @@ struct SettingsHeaderButton: View {
     var body: some View {
         let shape = Capsule(style: .circular)
         let fgColor = isSelected
-            ? NotchPalette.ink
+            ? NotchPalette.actionText
             : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
 
         let angle: Double = reduceMotion ? 0 : (isHovered ? 4 : 0)
@@ -108,7 +108,7 @@ struct SettingsHeaderButton: View {
             .overlay {
                 if focused && isEnabled {
                     shape.inset(by: isSelected ? 1.5 : 0)
-                        .strokeBorder(isSelected ? NotchPalette.ink : NotchPalette.focusRing, lineWidth: 1.5)
+                        .strokeBorder(isSelected ? NotchPalette.actionText : NotchPalette.focusColor(for: contrast), lineWidth: 1.5)
                 } else {
                     shape.strokeBorder(NotchPalette.borderColor(for: contrast, strong: isHovered),
                                        lineWidth: contrast == .increased ? 1 : 0.75)

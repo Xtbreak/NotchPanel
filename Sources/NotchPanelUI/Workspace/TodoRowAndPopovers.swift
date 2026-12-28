@@ -145,7 +145,7 @@ struct TodoRowView: View {
             .background {
                 Capsule(style: .circular)
                     .fill(NotchPalette.inset)
-                    .strokeBorder(NotchPalette.focusRing, lineWidth: 1)
+                    .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 1)
                     .padding(.horizontal, -6)
             }
             .iBeamCursor()

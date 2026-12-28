@@ -3,16 +3,16 @@ import NotchPanelCore
 import QuartzCore
 import SwiftUI
 
-/// 纯黑工作台、灰阶表面、亮色主操作。状态同时使用图形或文字标识。
+/// 近黑工作台、深灰选中底、柔和灰白正文。状态同时使用图形或文字标识。
 public enum NotchPalette {
     static func rgb(_ value: UInt32) -> Color {
         Color(.sRGB, red: Double(value >> 16 & 255) / 255,
               green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
     }
 
-    public static let canvas = rgb(0x000000)
+    public static let canvas = rgb(0x0C0C0C)
     public static let inset = rgb(0x101010)
-    public static let surface1 = rgb(0x161616)
+    public static let surface1 = rgb(0x191919)
     public static let surface2 = rgb(0x242424)
     public static let surface3 = rgb(0x292929)
 
@@ -27,29 +27,33 @@ public enum NotchPalette {
     public static let borderStrong = highlight.opacity(0.25)
     public static let borderContrast = highlight.opacity(0.46)
     public static let separator = highlight.opacity(0.11)
-    public static let focusRing = rgb(0xF4F4F4)
+    public static let focusRing = rgb(0x747474)
 
-    public static let textPrimary = rgb(0xF4F4F4)
-    public static let textSecondary = rgb(0xCCCCCC)
-    public static let textTertiary = rgb(0xADADAD)
-    public static let textDisabled = rgb(0x9C9C9C)
+    public static let textPrimary = rgb(0xC1C1C1)
+    public static let textSecondary = rgb(0xA4A4A4)
+    public static let textTertiary = rgb(0x939393)
+    public static let textDisabled = rgb(0x909090)
 
-    public static let accent = rgb(0xFFFFFF)
-    public static let actionText = rgb(0xF9F9F9)
-    public static let destructiveText = rgb(0xFFFFFF)
-    public static let recording = rgb(0xFFFFFF)
-    public static let recordingAmber = rgb(0xD6D6D6)
-    public static let success = rgb(0xCCCCCC)
-    public static let warning = rgb(0xE0E0E0)
-    public static let danger = rgb(0xF6F6F6)
+    public static let accent = rgb(0xAEAEAE)
+    public static let actionText = rgb(0xE1E1E1)
+    public static let destructiveText = actionText
+    public static let recording = rgb(0xCECECE)
+    public static let recordingAmber = textPrimary
+    public static let success = rgb(0xB3B3B3)
+    public static let warning = rgb(0xCACACA)
+    public static let danger = rgb(0xDCDCDC)
     public static let claudeLavender = rgb(0xB3B3B3)
-    public static let completionPulse = rgb(0xF0F0F0)
+    public static let completionPulse = rgb(0xD8D8D8)
 
     // 保留额度等级语义，以环长和数值辅助区分。
-    public static let quotaFull = rgb(0xFEFEFE)
-    public static let quotaSufficient = success
-    public static let quotaModerate = rgb(0xB8B8B8)
+    public static let quotaFull = rgb(0xD2D2D2)
+    public static let quotaSufficient = textPrimary
+    public static let quotaModerate = success
     public static let quotaLow = rgb(0xA2A2A2)
+
+    static func focusColor(for contrast: ColorSchemeContrast) -> Color {
+        contrast == .increased ? actionText : focusRing
+    }
 
     public static func borderColor(for contrast: ColorSchemeContrast, strong: Bool = false) -> Color {
         if contrast == .increased {
@@ -179,6 +183,7 @@ public struct NotchFloatingSurfaceModifier: ViewModifier {
 
 /// 仅焦点出现时读取尺寸。接近半高的圆角用正圆端部，避免连续圆角在短边留下方形突起。
 public struct NotchFocusRingModifier: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
     let isFocused: Bool
     let cornerRadius: CGFloat
     var outset: CGFloat = 2
@@ -190,10 +195,10 @@ public struct NotchFocusRingModifier: ViewModifier {
                     let radius = cornerRadius + outset
                     if radius >= min(geometry.size.width, geometry.size.height) / 2 - 1 {
                         Capsule(style: .circular)
-                            .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
+                            .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 2)
                     } else {
                         RoundedRectangle(cornerRadius: radius, style: .continuous)
-                            .strokeBorder(NotchPalette.focusRing, lineWidth: 2)
+                            .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 2)
                     }
                 }
                 .padding(-outset)
@@ -233,7 +238,7 @@ public struct NotchSwitchToggleStyle: ToggleStyle {
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
 
                 Circle()
-                    .fill(isOn ? NotchPalette.ink : Color.white)
+                    .fill(isOn ? NotchPalette.ink : NotchPalette.porcelain)
                     .frame(width: 14, height: 14)
                     .shadow(color: Color.black.opacity(0.24), radius: 1.5, y: 1)
                     .offset(x: isOn ? 7 : -7)

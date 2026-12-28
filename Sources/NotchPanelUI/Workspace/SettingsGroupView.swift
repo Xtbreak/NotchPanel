@@ -129,7 +129,7 @@ struct SettingsInsetControl: ViewModifier {
     func body(content: Content) -> some View {
         let shape = Capsule(style: .circular)
         let border = disabled ? NotchPalette.separatorColor(for: contrast)
-            : (focused ? NotchPalette.focusRing : NotchPalette.borderColor(for: contrast, strong: hovered))
+            : (focused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast, strong: hovered))
         content
             .frame(height: NotchTheme.controlHeight)
             .background(

@@ -103,7 +103,7 @@ struct RecordingPlaybackDeck: View {
             RecordingTransportGlyph(isPlay: !isPlaying, diameter: layout.discSize)
                 .foregroundStyle(NotchPalette.ink)
                 .frame(width: layout.discSize, height: layout.discSize)
-                .background(hoveringPlay ? Color.white : NotchPalette.textPrimary, in: Circle())
+                .background(hoveringPlay ? NotchPalette.buttonHover : NotchPalette.porcelain, in: Circle())
                 .overlay {
                     Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 3)
                         .padding(-3)

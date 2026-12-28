@@ -37,7 +37,7 @@ struct RecordingHistoryColumn: View {
                 }
                 .overlay(alignment: .top) {
                     Capsule().strokeBorder(
-                        searchFocused ? NotchPalette.focusRing : NotchPalette.borderColor(for: contrast),
+                        searchFocused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast),
                         lineWidth: searchFocused ? 1 : 0.75
                     )
                     .frame(height: 32)

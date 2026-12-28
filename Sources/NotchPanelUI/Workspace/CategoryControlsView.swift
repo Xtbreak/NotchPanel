@@ -206,10 +206,11 @@ private struct CategoryFilterChipButton: View {
                 .frame(minWidth: recordingWidth, maxWidth: recordingWidth == nil ? nil : 120)
                 .frame(height: 24)
                 .background {
-                    let selectedFill = recordingWidth == nil ? NotchPalette.rowSelection : NotchPalette.raised
-                    shape.fill(isSelected ? selectedFill : NotchPalette.hoverOverlay)
+                    shape.fill(isSelected ? NotchPalette.selectionFill : LinearGradient(
+                        colors: [NotchPalette.hoverOverlay], startPoint: .top, endPoint: .bottom
+                    ))
                         .opacity(isSelected || isHovered ? 1 : 0)
-                    let strong = recordingWidth == nil || contrast == .increased
+                    let strong = contrast == .increased
                     shape.strokeBorder(NotchPalette.accent.opacity(isHovered ? 0.88 : strong ? 0.60 : 0.10), lineWidth: 1)
                         .opacity(isSelected ? 1 : 0)
                 }
