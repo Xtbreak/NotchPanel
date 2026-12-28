@@ -20,35 +20,31 @@ struct RecordingHistoryColumn: View {
                     || item.transcript.localizedStandardContains(term))
         }
         VStack(spacing: layout.gap) {
-            header
             RecorderControlDeckView(store: store)
-            CategoryFilterBar(store: store, scope: .recording, selection: $selectedCategory)
-                .padding(.horizontal, 3)
-                .padding(.vertical, 2)
-                .disabled(isSearching)
-                .opacity(isSearching ? 0 : 1)
-                .accessibilityHidden(isSearching)
-                .allowsHitTesting(!isSearching)
-                .overlay(alignment: .top) {
-                    if isSearching { searchField.frame(height: 32) }
+            HStack(spacing: 4) {
+                if isSearching {
+                    searchField
+                        .background(NotchPalette.inset, in: RoundedRectangle(cornerRadius: NotchRadius.s))
+                        .notchFocusRing(searchFocused, cornerRadius: NotchRadius.s)
+                } else {
+                    CategoryFilterBar(store: store, scope: .recording, selection: $selectedCategory)
+                    NotchIconButton(systemName: "magnifyingglass", size: 22, helpText: "搜索录音") {
+                        selectedCategory = .all
+                        isSearching = true
+                    }
                 }
-                .background(alignment: .top) {
-                    Capsule().fill(NotchPalette.inset).frame(height: 32)
-                }
-                .overlay(alignment: .top) {
-                    Capsule().strokeBorder(
-                        searchFocused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast),
-                        lineWidth: searchFocused ? 1 : 0.75
-                    )
-                    .frame(height: 32)
-                    .allowsHitTesting(false)
-                }
+            }
+            .frame(height: 26)
+            Rectangle()
+                .fill(NotchPalette.separatorColor(for: contrast))
+                .frame(height: 0.5)
+                .padding(.horizontal, -layout.padding)
             recordingsList(visible, hasQuery: !term.isEmpty)
-                .padding(.horizontal, layout.isCompact ? -3 : -5)
+                .padding(.horizontal, NotchSpace.xs - layout.padding)
         }
         .padding(.horizontal, layout.padding)
         .padding(.top, layout.topInset)
-        .padding(.bottom, layout.padding)
+        .padding(.bottom, NotchSpace.xs)
         .onChange(of: visible.map(\.id), initial: true) { _, ids in
             if let selected = store.selectedRecordingID, ids.contains(selected) { return }
             if store.selectedRecordingID != ids.first { store.selectedRecordingID = ids.first }
@@ -59,32 +55,6 @@ struct RecordingHistoryColumn: View {
                 resetFilter()
             }
         }
-    }
-
-    private var header: some View {
-        HStack(spacing: 6) {
-            Text("录音")
-                .font(.system(size: layout.isCompact ? 16 : 18, weight: .semibold))
-                .foregroundStyle(NotchPalette.textPrimary)
-                .fixedSize()
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            NotchIconButton(
-                systemName: "magnifyingglass",
-                isSelected: isSearching,
-                tint: NotchPalette.textSecondary,
-                size: layout.isCompact ? 27 : 30,
-                helpText: isSearching ? "结束搜索" : "搜索录音"
-            ) {
-                if isSearching {
-                    endSearch()
-                } else {
-                    selectedCategory = .all
-                    isSearching = true
-                }
-            }
-        }
-        .frame(height: layout.isCompact ? 27 : 30)
     }
 
     private var searchField: some View {
@@ -121,7 +91,9 @@ struct RecordingHistoryColumn: View {
     private func recordingsList(_ recordings: [RecordingItem], hasQuery: Bool) -> some View {
         let categories = store.recordingCategories
         if recordings.isEmpty && selectedCategory == .all && !hasQuery {
-            Spacer(minLength: 0)
+            NotchEmptyStateView(symbolName: "waveform", message: "还没有录音",
+                                actionTitle: "开始录音", action: { Task { await store.startRecording() } })
+                .disabled(store.isRecording || store.isStartingRecording || store.isSavingRecording)
         } else if recordings.isEmpty {
             VStack(spacing: NotchSpace.xs) {
                 Text(hasQuery ? "未找到匹配的录音" : emptyRecordingsMessage)
@@ -155,7 +127,7 @@ struct RecordingHistoryColumn: View {
                             }
                         }
                     }
-                    .notchScroll(trailingGutter: layout.isCompact ? 6 : 12)
+                    .notchScroll()
                     .onChange(of: store.selectedRecordingID, initial: true) { _, selectedID in
                         guard let selectedID else { return }
                         proxy.scrollTo(selectedID, anchor: selectedID == recordings.first?.id ? .top : nil)
@@ -194,31 +166,14 @@ private struct RecordingRowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isHovering = false
 
-    private var sourceSymbol: String {
-        switch item.sourceMode {
-        case .dual: return "waveform"
-        case .systemAudio: return "speaker.wave.2.fill"
-        case .microphone: return "mic.fill"
-        }
-    }
-
     var body: some View {
         let activeCategory = ContentCategoryScope.normalizedCategoryName(item.groupName)
         let duration = NotchFormatters.clockDuration(item.durationSeconds)
         HStack(spacing: 2) {
             Button(action: onSelect) {
-                HStack(spacing: layout.isCompact ? 5 : 8) {
-                    if !layout.isSmall {
-                        NotchMedallion(
-                            symbol: sourceSymbol,
-                            isSelected: isSelected,
-                            tint: NotchPalette.textTertiary,
-                            size: layout.isCompact ? 26 : 30
-                        )
-                    }
-                    VStack(alignment: .leading, spacing: layout.isCompact ? 2 : 4) {
+                VStack(alignment: .leading, spacing: NotchTheme.sidebarLineSpacing) {
                         Text(item.title)
-                            .font(isSelected ? NotchType.bodySemibold : NotchType.bodyMedium)
+                            .font(isSelected ? NotchType.bodySemibold : NotchType.body)
                             .foregroundStyle(NotchPalette.textPrimary)
                             .lineLimit(1)
                         HStack(spacing: 5) {
@@ -233,15 +188,14 @@ private struct RecordingRowView: View {
                                 category: showCategoryBadge && item.processingStatus == .ready ? activeCategory : nil,
                                 date: item.createdAt
                             )
-                        }
+                        Text("·").foregroundStyle(NotchPalette.textTertiary)
+                        Text(duration)
+                            .font(NotchType.captionMono)
+                            .foregroundStyle(NotchPalette.textTertiary)
+                            .fixedSize()
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(duration)
-                        .font(NotchType.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .fixedSize()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: height)
                 .contentShape(Rectangle())
             }
@@ -252,10 +206,10 @@ private struct RecordingRowView: View {
             .help([item.title, activeCategory, duration].compactMap { $0 }.joined(separator: " · "))
 
             // 预留原有删除入口的位置，悬停和 Tab 导航均不会挤动标题或时长。
-            if isHovering || isSelected {
+            if isHovering {
                 NotchIconButton(
                     systemName: "trash",
-                    tint: isHovering ? NotchPalette.danger : NotchPalette.textTertiary,
+                    tint: NotchPalette.danger,
                     size: 24,
                     helpText: "删除录音",
                     action: onDelete
@@ -267,7 +221,8 @@ private struct RecordingRowView: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, layout.isCompact ? 7 : 10)
+        .padding(.leading, 14)
+        .padding(.trailing, layout.isCompact ? 4 : 8)
         .notchSelectionRow(selected: isSelected, hovered: isHovering)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
         .onHover { isHovering = $0 }

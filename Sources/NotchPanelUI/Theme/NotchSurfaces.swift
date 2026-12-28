@@ -1,26 +1,16 @@
 import SwiftUI
 
 extension NotchPalette {
-    static let ink = rgb(0x090909)
-    static let porcelain = rgb(0xC1C1C1)
-    static let selectionTop = rgb(0x464646)
-    static let selectionEdge = rgb(0x393939)
-    static let switchOn = rgb(0xBDBDBD)
-    static let switchOff = rgb(0x545454)
-    static let buttonBlue = rgb(0xB8B8B8)
-    static let buttonHover = rgb(0xD1D1D1)
-    static let buttonPressed = rgb(0xA6A6A6)
-    static let cardTop = rgb(0x1D1D1D)
-    static let raised = rgb(0x353535)
-    static let rowSelection = rgb(0x242424)
+    static let ink = rgb(0x080D15)
+    static let switchOn = accent
+    static let switchOff = Color.white.opacity(0.14)
+    static let buttonBlue = accent
+    static let cardTop = surface1
+    static let raised = surface2
+    static let rowSelection = surface2
 
-    static var selectionFill: LinearGradient {
-        LinearGradient(colors: [selectionTop, selectionEdge], startPoint: .top, endPoint: .bottom)
-    }
-
-    static var cardFill: LinearGradient {
-        LinearGradient(colors: [cardTop, surface1], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
+    static let selectionFill = surface2
+    static let cardFill = surface1
 }
 
 /// Mask SF Symbols with a solid ink color so multicolor variants keep contrast on light controls.
@@ -38,17 +28,16 @@ struct NotchSymbol: View {
 /// A single aligned symbol well. The enclosing control owns its label and action.
 struct NotchMedallion: View {
     let symbol: String
-    var isSelected: Bool = false
     var tint: Color = NotchPalette.accent
     var size: CGFloat = 24
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        NotchSymbol(name: symbol, color: isSelected ? NotchPalette.actionText : tint)
+        NotchSymbol(name: symbol, color: tint)
             .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
             .frame(width: size, height: size)
             .background {
-                Circle().fill(isSelected ? NotchPalette.selectionFill : LinearGradient(
+                Circle().fill(LinearGradient(
                     colors: [NotchPalette.raised, NotchPalette.surface3],
                     startPoint: .top, endPoint: .bottom
                 ))
@@ -63,11 +52,10 @@ struct NotchMedallion: View {
 private struct SelectionRow: ViewModifier {
     let selected: Bool
     let hovered: Bool
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .circular)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         content
             .background {
                 shape.fill(NotchPalette.rowSelection)
@@ -77,15 +65,14 @@ private struct SelectionRow: ViewModifier {
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
             }
             .overlay {
-                shape.strokeBorder(
-                    selected ? NotchPalette.accent.opacity(contrast == .increased ? 1 : 0.10)
-                        : NotchPalette.borderColor(for: contrast),
-                    lineWidth: 1
-                )
-                .opacity(selected || hovered ? 1 : 0)
-                .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
-                .animation(reduceMotion ? nil : NotchMotion.fast, value: selected)
-                .allowsHitTesting(false)
+                if selected {
+                    RoundedRectangle(cornerRadius: 1)
+                        .fill(NotchPalette.accent)
+                        .frame(width: 2, height: 22)
+                        .padding(.leading, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(shape)
     }
@@ -97,6 +84,6 @@ extension View {
     }
 
     func notchSidebarSurface() -> some View {
-        background(NotchPalette.canvas)
+        background(Color.clear)
     }
 }

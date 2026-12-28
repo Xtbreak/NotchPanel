@@ -42,21 +42,28 @@ struct SettingsAgentSourceRow: View {
             return rawStatus.summary
         }()
         HStack(spacing: NotchSpace.xs) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(source.displayName)
-                    .font(NotchType.bodyMedium)
-                    .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Circle()
-                        .fill(color)
-                        .frame(width: 6, height: 6)
-                        .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
-                        .accessibilityHidden(true)
-                    Text(displaySummary)
-                        .font(NotchType.captionMedium)
-                        .monospacedDigit()
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: NotchSpace.xs) {
+                    Text(source.displayName).font(NotchType.bodyMedium)
+                    NotchStatusBadge(label: displaySummary, color: color, textColor: color)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(source.displayName)
+                        .font(NotchType.bodyMedium)
+                        .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Circle()
+                            .fill(color)
+                            .frame(width: 6, height: 6)
+                            .alignmentGuide(.firstTextBaseline) { $0.height + 1 }
+                            .accessibilityHidden(true)
+                        Text(displaySummary)
+                            .font(NotchType.captionMedium)
+                            .monospacedDigit()
+                            .foregroundStyle(NotchPalette.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .accessibilityElement(children: .combine)

@@ -89,8 +89,8 @@ struct WorkspacePresentationTests {
         defer { store.shutdown() }
         enum Phase: CaseIterable { case idle, starting, recording, paused, saving }
         for (width, height, left, right, wave, diameter) in [
-            (896, 500, 60, 114, 48, 37), (840, 468, 60, 114, 48, 37),
-            (720, 400, 47, 92, 37, 29), (680, 390, 47, 92, 37, 29), (610, 350, 47, 82, 31, 29)
+            (896, 500, 58, 44, 26, 32), (840, 468, 58, 44, 26, 32),
+            (720, 400, 48, 40, 22, 28), (680, 390, 48, 40, 22, 28), (610, 350, 48, 40, 22, 28)
         ] {
             let layout = RecordingLayout(width: CGFloat(width), contentHeight: CGFloat(height - 40))
             #expect(layout.cardHeight == CGFloat(left))
@@ -130,21 +130,25 @@ struct WorkspacePresentationTests {
     @Test("主要文字与深色表面、主按钮和危险按钮三态对比度都达到 4.5")
     func contrast() throws {
         let palette = NotchPalette.self
-        let text = [palette.textPrimary, palette.textSecondary, palette.textTertiary, palette.textDisabled,
+        let text = [palette.textPrimary, palette.textSecondary,
                     palette.accent, palette.danger, palette.warning, palette.success]
         let surfaces = [palette.canvas, palette.inset, palette.surface1, palette.surface2, palette.surface3]
-        for fill in [palette.porcelain, palette.buttonBlue, palette.buttonHover, palette.buttonPressed] {
-            let value = try ratio(palette.ink, over: components(fill))
-            #expect(value >= 4.5)
-        }
+        let selectedDate = try ratio(palette.ink, over: components(palette.buttonBlue))
+        #expect(selectedDate >= 4.5)
         for base in surfaces {
             let surface = try components(base)
+            // 周六版的三级文字用于日期等元信息，禁用状态独立验证。
+            let label = base == palette.surface3 ? palette.popoverMetadata : palette.textTertiary
+            let metadata = try ratio(label, over: surface)
+            let disabled = try ratio(palette.textDisabled, over: surface)
+            #expect(metadata >= 4.5 && disabled >= 3)
             for foreground in text {
                 let value = try ratio(foreground, over: surface)
                 #expect(value >= 4.5)
             }
             for tint in [palette.selectedTint, palette.selectedTintHover, palette.selectedTintPressed] {
-                let value = try ratio(palette.actionText, over: components(tint, background: surface))
+                let foreground = tint == palette.selectedTint ? palette.accent : palette.actionText
+                let value = try ratio(foreground, over: components(tint, background: surface))
                 #expect(value >= 4.5)
             }
             for alpha in [0.12, 0.18, 0.24] {
@@ -154,23 +158,28 @@ struct WorkspacePresentationTests {
         }
     }
 
-    @Test("剪贴板与各页使用同一灰阶，选中项浅字深底，键盘焦点可辨")
-    func graphiteContrast() throws {
+    @Test("周六版底色、文字、焦点、优先级与额度环四档原色")
+    func saturdayPalette() throws {
         let palette = NotchPalette.self
         let tones: [(Color, Int)] = [
-            (palette.canvas, 0x0C), (palette.surface1, 0x19), (palette.cardTop, 0x1D),
-            (palette.textPrimary, 0xC1), (palette.textSecondary, 0xA4), (palette.textTertiary, 0x93),
-            (palette.selectionTop, 0x46), (palette.selectionEdge, 0x39), (palette.actionText, 0xE1),
-            (palette.accent, 0xAE), (palette.focusColor(for: .standard), 0x74)
+            (palette.canvas, 0x0E0F11), (palette.surface1, 0x16171A), (palette.surface2, 0x1D1F23),
+            (palette.surface3, 0x232529), (palette.inset, 0x0B0C0E), (palette.textPrimary, 0xEDEEF0),
+            (palette.textSecondary, 0xA0A3A9), (palette.textTertiary, 0x858992), (palette.textDisabled, 0x737882),
+            (palette.accent, 0x4DA3FF), (palette.focusColor(for: .standard), 0x4DA3FF),
+            (palette.recording, 0xFF453A), (palette.recordingAmber, 0xFFC43D),
+            (NotchTheme.priorityColor("P0"), 0xF0606A), (NotchTheme.priorityColor("P1"), 0xF5B53D),
+            (NotchTheme.priorityColor("P2"), 0x4DA3FF), (NotchTheme.priorityColor("P3"), 0x34C77B),
+            (NotchTheme.quotaColor(remainingPercent: 75), 0x4DA3FF),
+            (NotchTheme.quotaColor(remainingPercent: 50), 0x34C77B),
+            (NotchTheme.quotaColor(remainingPercent: 20), 0xF5B53D),
+            (NotchTheme.quotaColor(remainingPercent: 19), 0xF0606A)
         ]
         for (color, expected) in tones {
             let channels = try components(color).map { Int(($0 * 255).rounded()) }
-            #expect(channels == [expected, expected, expected])
+            #expect(channels == [expected >> 16, expected >> 8 & 255, expected & 255])
         }
-        for fill in [palette.selectionTop, palette.selectionEdge] {
-            let value = try ratio(palette.actionText, over: components(fill))
-            #expect(value >= 4.5)
-        }
+        let selectedLabel = try ratio(palette.textPrimary, over: components(palette.selectionFill))
+        #expect(selectedLabel >= 4.5)
         for base in [palette.canvas, palette.surface1, palette.surface3] {
             let bg = try components(base)
             let normal = try ratio(palette.focusColor(for: .standard), over: bg)

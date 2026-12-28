@@ -35,9 +35,9 @@ public struct APIConfigSheetView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
             headerBar
-            // 高度随提醒、窗口和系统滚动条变化时保持同一组原生输入框与编辑光标。
+            // 高度随提醒和窗口变化时保持同一组原生输入框与编辑光标。
             ScrollView(.vertical) { columns }
-                .notchScroll(trailingGutter: NotchSpace.xs)
+                .notchScroll()
                 .frame(maxHeight: stacked ? .infinity : compact ? 162 : 220)
             SettingsRowDivider()
             footerBar
@@ -86,7 +86,7 @@ public struct APIConfigSheetView: View {
 
     private var asrSection: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-            sectionHeader(title: "通义百炼实时转写", symbol: "waveform", isOn: $asrConfig.enabled)
+            sectionHeader(title: "通义百炼实时转写", isOn: $asrConfig.enabled)
 
             VStack(alignment: .leading, spacing: compact ? 5 : NotchSpace.xs) {
                 labeledField(
@@ -103,16 +103,6 @@ public struct APIConfigSheetView: View {
                     )
                     .accessibilityLabel("服务区域")
                     .accessibilityValue(asrConfig.region.displayName)
-                }
-
-                labeledField(label: "工作空间 ID", badge: nil, isOptional: true) {
-                    ObsidianAPITextField(
-                        placeholder: "选填",
-                        text: $asrConfig.workspaceID,
-                        disabled: !asrConfig.enabled
-                    )
-                    .accessibilityLabel("工作空间 ID")
-                    .accessibilityHint("选填")
                 }
 
                 labeledField(
@@ -139,6 +129,16 @@ public struct APIConfigSheetView: View {
                         }
                     }
                 }
+
+                labeledField(label: "工作空间 ID", badge: nil, isOptional: true) {
+                    ObsidianAPITextField(
+                        placeholder: "选填",
+                        text: $asrConfig.workspaceID,
+                        disabled: !asrConfig.enabled
+                    )
+                    .accessibilityLabel("工作空间 ID")
+                    .accessibilityHint("选填")
+                }
             }
             .disabled(!asrConfig.enabled)
         }
@@ -149,7 +149,7 @@ public struct APIConfigSheetView: View {
 
     private var namingSection: some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-            sectionHeader(title: "智能命名与总结模型", symbol: "sparkles", isOn: $namingConfig.enabled)
+            sectionHeader(title: "智能命名与总结模型", isOn: $namingConfig.enabled)
 
             VStack(alignment: .leading, spacing: compact ? 5 : NotchSpace.xs) {
                 labeledField(label: compact ? "接口地址" : "接口 Base URL", badge: nil, isOptional: false) {
@@ -256,13 +256,8 @@ public struct APIConfigSheetView: View {
         }
     }
 
-    private func sectionHeader(title: String, symbol: String, isOn: Binding<Bool>) -> some View {
+    private func sectionHeader(title: String, isOn: Binding<Bool>) -> some View {
         HStack(alignment: .center, spacing: NotchSpace.xs) {
-            NotchMedallion(
-                symbol: symbol,
-                tint: isOn.wrappedValue ? NotchPalette.accent : NotchPalette.textTertiary,
-                size: 24
-            )
             Text(title)
                 .font(NotchType.bodySemibold)
                 .foregroundStyle(NotchPalette.textPrimary)

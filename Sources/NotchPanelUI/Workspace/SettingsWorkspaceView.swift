@@ -51,12 +51,12 @@ public struct SettingsWorkspaceView: View {
         var id: String { rawValue }
         var symbol: String {
             switch self {
-            case .general: return "gearshape.fill"
-            case .audio: return "mic.fill"
-            case .clipboard: return "doc.on.clipboard.fill"
+            case .general: return "slider.horizontal.3"
+            case .audio: return "mic"
+            case .clipboard: return "doc.on.clipboard"
             case .agentMonitor: return "sparkles"
-            case .permissions: return "lock.shield.fill"
-            case .files: return "folder.fill"
+            case .permissions: return "lock.shield"
+            case .files: return "folder"
             }
         }
     }
@@ -65,11 +65,10 @@ public struct SettingsWorkspaceView: View {
         HStack(spacing: 0) {
             ScrollView(.vertical) {
                 sidebar
-                    .padding(.horizontal, NotchSpace.xs)
-                    .padding(.vertical, compact ? NotchSpace.xs : NotchSpace.md)
+                    .padding(compact ? NotchSpace.xs : NotchSpace.sm)
             }
             .notchScroll()
-            .frame(width: 156)
+            .frame(width: compact ? 156 : 176)
             .frame(maxHeight: .infinity, alignment: .top)
             .notchSidebarSurface()
             .overlay(alignment: .trailing) {
@@ -146,24 +145,34 @@ public struct SettingsWorkspaceView: View {
     private func sidebarRow(_ section: SettingsSection) -> some View {
         let selected = selectedSection == section
         let hovered = isEnabled && hoveredSection == section
-        let rowShape = Capsule(style: .circular)
-        let emphasized = selected || hovered || contrast == .increased
+        let rowShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         let focused = isEnabled && (focusedSection == section || (focusedSection == nil && sidebarFocused && selected))
 
         Button {
             if !selected { selectedSection = section }
         } label: {
-            HStack(spacing: 10) {
-                NotchMedallion(symbol: section.symbol, isSelected: selected, tint: NotchPalette.textPrimary)
+            HStack(spacing: NotchSpace.xs) {
+                Capsule(style: .continuous)
+                    .fill(selected ? NotchPalette.accent : Color.clear)
+                    .frame(width: 2, height: 16)
+
+                Image(systemName: section.symbol)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? NotchPalette.accent : (hovered ? NotchPalette.textPrimary : NotchPalette.textSecondary))
+                    .frame(width: 16)
+
                 Text(section.rawValue)
-                    .font(selected ? NotchType.bodySemibold : NotchType.bodyMedium)
-                    .foregroundStyle(emphasized ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                    .font(selected ? NotchType.bodySemibold : NotchType.body)
+                    .foregroundStyle(selected || hovered || contrast == .increased ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, NotchSpace.xs)
+            .padding(.leading, NotchSpace.xxs)
+            .padding(.trailing, NotchSpace.xs)
+            .frame(height: compact ? 31 : 32)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: compact ? 31 : 38)
             .background {
-                rowShape.fill(selected ? NotchPalette.selectedTint : NotchPalette.hoverOverlay)
+                rowShape.fill(selected ? NotchPalette.surface2 : NotchPalette.hoverOverlay)
                     .opacity(selected || hovered ? 1 : 0)
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: selected)
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: hovered)
@@ -173,7 +182,7 @@ public struct SettingsWorkspaceView: View {
         .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
         .focused($focusedSection, equals: section)
         .focusEffectDisabled()
-        .notchFocusRing(focused, cornerRadius: NotchRadius.l)
+        .notchFocusRing(focused, cornerRadius: NotchRadius.s)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { inside in
             hoveredSection = inside ? section : (hoveredSection == section ? nil : hoveredSection)
@@ -197,7 +206,7 @@ public struct SettingsWorkspaceView: View {
 
             SettingsGroupCard("快捷键", spacing: compact ? NotchSpace.xxs : NotchSpace.xs) {
                 HotkeyRecorderControl(
-                    title: "唤出面板",
+                    title: "面板唤出快捷键",
                     binding: store.settings.summonShortcut,
                     allowFnModes: false,
                     status: store.settings.summonShortcut == nil ? .disabled : store.hotkeyStatus,
@@ -213,7 +222,7 @@ public struct SettingsWorkspaceView: View {
                 SettingsRowDivider()
 
                 HotkeyRecorderControl(
-                    title: "开始或停止录音",
+                    title: "后台录音快捷键",
                     binding: store.settings.recordingShortcut,
                     allowFnModes: true,
                     status: store.settings.recordingShortcut == nil ? .disabled : store.hotkeyStatus,
@@ -257,7 +266,7 @@ public struct SettingsWorkspaceView: View {
 
                 SettingsRowDivider()
 
-                SettingsFormRow("在程序坞中显示", subtitle: "点击程序坞图标展开工作台，菜单栏入口始终保留。") {
+                SettingsFormRow("在程序坞中显示", hint: "点击程序坞图标展开工作台，菜单栏入口始终保留。") {
                     SettingsSwitch(title: "在程序坞中显示", isOn: Binding(
                         get: { store.settings.showInDock },
                         set: { show in
@@ -302,7 +311,7 @@ public struct SettingsWorkspaceView: View {
                         ),
                         equalWidth: true
                     )
-                    .frame(width: 216)
+                    .frame(width: 196)
                 }
 
                 SettingsRowDivider()
@@ -318,7 +327,7 @@ public struct SettingsWorkspaceView: View {
                                 store.saveSettings(next)
                             }
                         ),
-                        width: 216
+                        width: NotchTheme.settingsDropdownWidth
                     )
                     .accessibilityLabel("麦克风输入设备")
                     .accessibilityValue(deviceLabel)

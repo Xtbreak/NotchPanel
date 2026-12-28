@@ -27,7 +27,8 @@ struct RecordingMeter: NSViewRepresentable {
         private static let ease = CAMediaTimingFunction(name: .easeOut)
         private let bar = CALayer()
         private let trace = CAShapeLayer()
-        private var history = [Float](repeating: 0, count: RecordingWaveGeometry.count)
+        private static let liveBarCount = 7
+        private var history = [Float](repeating: 0, count: Strip.liveBarCount)
         private var cursor = 0
         private var sessionID: UUID?
         private var observation: NotchPanelObservation<Sample?>?
@@ -108,7 +109,7 @@ struct RecordingMeter: NSViewRepresentable {
             }
             if source == .combined {
                 if sessionID != sample.session {
-                    history = [Float](repeating: 0, count: RecordingWaveGeometry.count)
+                    history = [Float](repeating: 0, count: Strip.liveBarCount)
                     cursor = 0
                     sessionID = sample.session
                 }
@@ -127,7 +128,7 @@ struct RecordingMeter: NSViewRepresentable {
         private func drawWaveform() {
             guard bounds.width > 0, bounds.height > 0 else { return }
             let paused = previous?.paused == true
-            let color = paused && !highContrast ? NotchPalette.textTertiary : NotchPalette.textPrimary
+            let color = highContrast ? Color.white : (paused ? NotchPalette.warning : NotchPalette.recording)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             trace.frame = bounds

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 按钮语义层级：
-/// - primary：青色实底与深色文字，突出主动作
+/// - primary：蓝色浅底与信号蓝文字，突出主动作
 /// - secondary：抬高一层的深色表面和细描边
 /// - ghost：透明底，悬停浮现 hoverOverlay
 /// - danger：危险红底色和高对比度红字
@@ -12,7 +12,7 @@ public enum NotchButtonRole {
     case danger
 }
 
-/// 墨岩设计体系统一按钮样式：固定 28pt 高度、胶囊轮廓，完整覆盖默认/悬停/按下/禁用/加载态。
+/// 墨岩设计体系统一按钮样式：固定 28pt 高度、连续圆角，完整覆盖默认/悬停/按下/禁用/加载态。
 public struct NotchButtonStyle: ButtonStyle {
     public let role: NotchButtonRole
     public let isLoading: Bool
@@ -33,7 +33,7 @@ public struct NotchButtonStyle: ButtonStyle {
         let active = isEnabled && !isLoading
         let pressed = configuration.isPressed && active
         let hovered = isHovered && active
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         let feedback = reduceMotion ? nil : (pressed ? NotchMotion.press : NotchMotion.fast)
 
         HStack(spacing: NotchSpace.xxs) {
@@ -46,7 +46,7 @@ public struct NotchButtonStyle: ButtonStyle {
             configuration.label
         }
         .font(role == .primary ? NotchType.calloutSemibold : NotchType.callout)
-        .foregroundStyle(foregroundColor(active: active))
+        .foregroundStyle(foregroundColor(active: active, highlighted: hovered || pressed))
         .padding(.horizontal, compact ? NotchSpace.xs : NotchSpace.sm)
         .frame(height: NotchTheme.controlHeight)
         .background {
@@ -69,10 +69,10 @@ public struct NotchButtonStyle: ButtonStyle {
         .onHover { isHovered = $0 }
     }
 
-    private func foregroundColor(active: Bool) -> Color {
+    private func foregroundColor(active: Bool, highlighted: Bool) -> Color {
         guard active else { return NotchPalette.textDisabled }
         switch role {
-        case .primary: return NotchPalette.ink
+        case .primary: return highlighted ? NotchPalette.actionText : NotchPalette.accent
         case .secondary, .ghost: return NotchPalette.textPrimary
         case .danger: return NotchPalette.destructiveText
         }
@@ -81,13 +81,13 @@ public struct NotchButtonStyle: ButtonStyle {
     private func backgroundColor(hovered: Bool, pressed: Bool) -> Color {
         switch role {
         case .primary:
-            if pressed { return NotchPalette.buttonPressed }
-            if hovered { return NotchPalette.buttonHover }
-            return NotchPalette.buttonBlue
+            if pressed { return NotchPalette.selectedTintPressed }
+            if hovered { return NotchPalette.selectedTintHover }
+            return NotchPalette.selectedTint
         case .secondary:
             if pressed { return NotchPalette.surface2 }
-            if hovered { return NotchPalette.raised }
-            return NotchPalette.surface3
+            if hovered { return NotchPalette.surface1.opacity(0.95) }
+            return NotchPalette.surface1
         case .ghost:
             if pressed { return NotchPalette.pressedOverlay }
             if hovered { return NotchPalette.hoverOverlay }
@@ -102,7 +102,7 @@ public struct NotchButtonStyle: ButtonStyle {
     private func borderColor(hovered: Bool, pressed: Bool) -> Color? {
         switch role {
         case .primary:
-            return Color.white.opacity(pressed || hovered ? 0.45 : 0.28)
+            return NotchPalette.accent.opacity(pressed || hovered ? 0.48 : 0.30)
         case .secondary:
             return NotchPalette.borderColor(for: contrast, strong: hovered || pressed)
         case .ghost:
@@ -248,7 +248,10 @@ public struct NotchEmptyStateView: View {
 
     public var body: some View {
         VStack(spacing: NotchSpace.sm) {
-            NotchMedallion(symbol: symbolName, tint: NotchPalette.textSecondary, size: 36)
+            Image(systemName: symbolName)
+                .font(.system(size: 18))
+                .foregroundStyle(NotchPalette.textSecondary)
+                .accessibilityHidden(true)
 
             Text(message)
                 .font(NotchType.body)

@@ -10,6 +10,7 @@ public struct WorkspaceRootView: View {
     let shadowHorizontalPadding: CGFloat
     let shadowBottomPadding: CGFloat
 
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -103,7 +104,19 @@ public struct WorkspaceRootView: View {
                 .padding(.bottom, reminderInset)
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
-        .background(NotchPalette.canvas)
+        .background {
+            ZStack(alignment: .top) {
+                if !reduceTransparency {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                        .padding(.top, 12)
+                }
+                NotchTheme.graphitePanelTint(
+                    notchHeight: headerHeight,
+                    totalHeight: panelFrame.height,
+                    reduceTransparency: reduceTransparency
+                )
+            }
+        }
         .tint(NotchPalette.accent)
         .disabled(hasSheet)
         .accessibilityHidden(hasSheet)
@@ -353,7 +366,7 @@ private struct WorkspaceRecordingPill: View {
     var body: some View {
         let paused = store.isRecordingPaused
         let time = NotchFormatters.clockDuration(store.recordingElapsed)
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         Button(action: action) {
             HStack(spacing: 5) {
                 if paused {
@@ -361,7 +374,7 @@ private struct WorkspaceRecordingPill: View {
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(NotchPalette.warning)
                 } else {
-                    Circle().fill(NotchPalette.ink).frame(width: 6, height: 6)
+                    Circle().fill(NotchPalette.recording).frame(width: 6, height: 6)
                 }
                 ViewThatFits(in: .horizontal) {
                     if paused { Text("已暂停 \(time)").fixedSize() }
@@ -373,10 +386,10 @@ private struct WorkspaceRecordingPill: View {
                 .monospacedDigit()
                 .lineLimit(1)
             }
-            .foregroundStyle(paused ? NotchPalette.textPrimary : NotchPalette.ink)
+            .foregroundStyle(NotchPalette.textPrimary)
             .padding(.horizontal, 9)
             .frame(minWidth: NotchTheme.controlHeight, minHeight: NotchTheme.controlHeight)
-            .background(paused ? NotchPalette.surface1 : NotchPalette.porcelain, in: shape)
+            .background(paused ? NotchPalette.surface1 : NotchPalette.recording.opacity(0.14), in: shape)
             .overlay {
                 shape.strokeBorder(
                     paused ? NotchPalette.borderColor(for: contrast) : NotchPalette.recording.opacity(0.35),

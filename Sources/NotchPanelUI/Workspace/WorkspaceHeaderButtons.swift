@@ -15,10 +15,6 @@ enum HeaderTabLayout {
     }
 }
 
-private extension WorkspaceTab {
-    var navigationSymbol: String { self == .recordings ? "mic.fill" : symbolName }
-}
-
 struct HeaderTabs: View {
     let selection: WorkspaceTab
     let layout: HeaderTabLayout
@@ -29,7 +25,7 @@ struct HeaderTabs: View {
             NotchSegmentedOption(
                 value: tab,
                 title: tab.title,
-                symbolName: layout == .titles ? nil : tab.navigationSymbol,
+                symbolName: layout == .titles ? nil : tab.symbolName,
                 help: tab.title + "  ⌘" + String(index + 1)
             )
         }
@@ -37,18 +33,18 @@ struct HeaderTabs: View {
             Menu {
                 ForEach(options) { option in
                     Button { action(option.value) } label: {
-                        Label(option.title, systemImage: selection == option.value ? "checkmark" : option.value.navigationSymbol)
+                        Label(option.title, systemImage: selection == option.value ? "checkmark" : option.value.symbolName)
                     }
                 }
             } label: {
-                Image(systemName: selection == .settings ? "square.grid.2x2" : selection.navigationSymbol)
+                Image(systemName: selection == .settings ? "square.grid.2x2" : selection.symbolName)
                     .font(.system(size: 12, weight: .medium))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.visible)
             .fixedSize()
             .frame(width: 46, height: NotchTheme.controlHeight)
-            .background(NotchPalette.surface2, in: Capsule(style: .circular))
+            .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
             .accessibilityLabel("切换页面")
             .accessibilityValue(selection.title)
             .help("切换页面 · " + selection.title)
@@ -75,16 +71,16 @@ struct SettingsHeaderButton: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         let fgColor = isSelected
-            ? NotchPalette.actionText
+            ? NotchPalette.accent
             : (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
 
         let angle: Double = reduceMotion ? 0 : (isHovered ? 4 : 0)
 
         Button(action: action) {
             HStack(spacing: 5) {
-                NotchSymbol(name: "slider.horizontal.3", color: fgColor)
+                NotchSymbol(name: WorkspaceTab.settings.symbolName, color: fgColor)
                     .font(.system(size: 11.5, weight: .medium))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.18)) { glyph in
                         glyph.rotationEffect(.degrees(angle))
@@ -99,7 +95,7 @@ struct SettingsHeaderButton: View {
             .frame(height: NotchTheme.controlHeight)
             .background {
                 if isSelected {
-                    shape.fill(NotchPalette.selectionFill)
+                    shape.fill(NotchPalette.selectedTint)
                 } else {
                     shape.fill(isHovered ? NotchPalette.surface3 : NotchPalette.surface1)
                         .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
@@ -108,7 +104,7 @@ struct SettingsHeaderButton: View {
             .overlay {
                 if focused && isEnabled {
                     shape.inset(by: isSelected ? 1.5 : 0)
-                        .strokeBorder(isSelected ? NotchPalette.actionText : NotchPalette.focusColor(for: contrast), lineWidth: 1.5)
+                        .strokeBorder(isSelected ? NotchPalette.accent : NotchPalette.focusColor(for: contrast), lineWidth: 1.5)
                 } else {
                     shape.strokeBorder(NotchPalette.borderColor(for: contrast, strong: isHovered),
                                        lineWidth: contrast == .increased ? 1 : 0.75)

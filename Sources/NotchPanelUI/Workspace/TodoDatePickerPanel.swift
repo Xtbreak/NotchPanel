@@ -139,7 +139,7 @@ struct TodoObsidianCalendarView: View {
             ForEach(Self.weekdays, id: \.self) { symbol in
                 Text(symbol)
                     .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.textTertiary)
+                    .foregroundStyle(NotchPalette.popoverMetadata)
                     .frame(height: 16)
                     .accessibilityHidden(true)
             }

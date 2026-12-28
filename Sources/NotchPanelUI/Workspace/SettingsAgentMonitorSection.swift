@@ -3,39 +3,21 @@ import SwiftUI
 
 struct SettingsAgentMonitorSection: View {
     @Bindable var store: AppStore
-    @ViewState private var page: MonitorPage = .sources
-
-    private enum MonitorPage: Hashable {
-        case sources, display
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: NotchSpace.sm) {
-            HStack(spacing: NotchSpace.xs) {
-                SettingsPageHeader(title: "AI 监控")
-                Spacer()
-                SettingsSwitch(title: "启用 AI 监控", isOn: setting(\.enabled), showsStatus: true)
-            }
-            HStack(spacing: NotchSpace.xs) {
-                NotchSegmentedControl(
-                    options: [
-                        NotchSegmentedOption(value: MonitorPage.sources, title: "监控来源"),
-                        NotchSegmentedOption(value: MonitorPage.display, title: "刘海显示")
-                    ],
-                    selection: $page,
-                    equalWidth: true
-                )
-                .frame(width: 176)
-                Spacer()
-                if page == .sources { refreshButton }
-            }
-            Group {
-                switch page {
-                case .sources: sources
-                case .display: display
+            SettingsPageHeader(title: "AI 监控")
+            SettingsGroupCard("基础") {
+                SettingsFormRow("启用 AI 监控") {
+                    SettingsSwitch(title: "启用 AI 监控", isOn: setting(\.enabled))
+                }
+                SettingsRowDivider()
+                SettingsFormRow("悬停在额度环上显示详情") {
+                    SettingsSwitch(title: "悬停在额度环上显示详情", isOn: setting(\.hoverPopoverEnabled))
                 }
             }
-            .notchPageChange(id: page, index: page == .sources ? 0 : 1)
+            sources
+            display
         }
     }
 
@@ -70,7 +52,9 @@ struct SettingsAgentMonitorSection: View {
     }
 
     private var sources: some View {
-        SettingsGroupCard("本地连接与刷新间隔", isDisabled: !store.settings.agentMonitor.enabled) {
+        SettingsGroupCard("监控来源", isDisabled: !store.settings.agentMonitor.enabled) {
+            SettingsFormRow("本地连接状态") { refreshButton }
+            SettingsRowDivider()
             SettingsAgentSourceRow(store: store, source: .codex, isOn: setting(\.codexEnabled))
             SettingsRowDivider()
             SettingsAgentSourceRow(store: store, source: .claude, isOn: setting(\.claudeEnabled))
@@ -79,7 +63,7 @@ struct SettingsAgentMonitorSection: View {
             SettingsRowDivider()
             SettingsFormRow(
                 "随机延后刷新",
-                subtitle: "每 3 分钟刷新时，随机延后 0 至 60 秒。对话期间刷新间隔缩短至 2 分钟。"
+                hint: "每 3 分钟刷新时，随机延后 0 至 60 秒。对话期间刷新间隔缩短至 2 分钟。"
             ) {
                 SettingsSwitch(title: "随机延后刷新", isOn: Binding(
                     get: { store.settings.agentMonitor.isPaceSpreadEnabled },
@@ -99,10 +83,6 @@ struct SettingsAgentMonitorSection: View {
         let slots = store.quotaBarSlots
 
         return SettingsGroupCard("刘海额度环") {
-            SettingsFormRow("悬停在额度环上显示详情") {
-                SettingsSwitch(title: "悬停在额度环上显示详情", isOn: setting(\.hoverPopoverEnabled))
-            }
-            SettingsRowDivider()
             if enabledQuota.count >= 2 {
                 SettingsFormRow("双环同时显示") {
                     SettingsSwitch(title: "双环同时显示", isOn: setting(\.showDualBars))

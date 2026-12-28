@@ -76,40 +76,44 @@ struct ClipboardGridTile: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
-        VStack(spacing: 0) {
+        ZStack {
             if item.kind == .image {
                 ClipboardImagePreview(url: imageURL, full: false)
             } else {
                 Text(verbatim: Self.readablePreviewText(item.textContent ?? ""))
                     .font(NotchType.calloutRegular)
-                    .lineSpacing(2.5)
+                    .lineSpacing(3.5)
                     .foregroundStyle(NotchPalette.textPrimary)
                     .lineLimit(4)
+                    .allowsTightening(true)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(.horizontal, 11)
+                    .padding(.horizontal, 10)
                     .padding(.top, 10)
-                    .padding(.bottom, 5)
+                    .padding(.bottom, 28)
             }
-            Color.clear.frame(height: 30)
         }
-        .frame(height: 116)
+        .frame(height: 112)
         .background {
-            shape.fill(NotchPalette.cardFill)
+            shape.fill(NotchPalette.surface1)
             shape.fill(NotchPalette.hoverOverlay)
                 .opacity(isHovering ? 1 : 0)
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
         }
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(
-                isKeyboardFocused ? NotchPalette.accent :
-                    NotchPalette.borderColor(for: contrast, strong: isHovering || item.isPinned),
-                lineWidth: isKeyboardFocused ? 1.5 : 0.75
-            )
-            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
-            .allowsHitTesting(false)
+            if isKeyboardFocused {
+                shape.strokeBorder(NotchPalette.accent, lineWidth: 1.5)
+            } else if item.isPinned {
+                shape.strokeBorder(NotchPalette.warning.opacity(isHovering ? 0.46 : 0.26), lineWidth: 0.75)
+            } else {
+                shape.strokeBorder(
+                    NotchPalette.borderColor(for: contrast, strong: isHovering),
+                    lineWidth: contrast == .increased ? 1.0 : 0.75
+                )
+            }
         }
+        .notchFocusRing(isKeyboardFocused, cornerRadius: NotchRadius.m)
         .contentShape(shape)
         .onTapGesture(perform: onSelect)
         .overlay(alignment: .bottom) {
@@ -153,7 +157,8 @@ struct ClipboardGridTile: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 5) {
+        let isImage = item.kind == .image
+        return HStack(spacing: 5) {
             if isHovering {
                 tileButton("eye", title: "预览（空格）", action: onPreview)
                 tileButton(item.isPinned ? "pin.slash" : "pin", title: pinTitle,
@@ -161,32 +166,45 @@ struct ClipboardGridTile: View {
                 Spacer(minLength: 0)
                 tileButton("trash", title: "删除记录", tint: NotchPalette.danger, action: onDelete)
             } else {
-                NotchMedallion(
-                    symbol: item.isPinned ? "pin.fill" : (item.kind == .image ? "photo" : "text.alignleft"),
-                    tint: item.isPinned ? NotchPalette.warning : NotchPalette.textSecondary,
-                    size: 20
-                )
+                if item.isPinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NotchPalette.warning)
+                }
                 Text(sourceName)
-                    .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.textSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                        .font(NotchType.caption)
+                        .foregroundStyle(isImage ? NotchPalette.textPrimary.opacity(0.92) : NotchPalette.textTertiary)
+                        .lineLimit(1)
+                Spacer()
                 Text(NotchFormatters.timeOnly(item.createdAt))
                     .font(NotchType.caption)
                     .monospacedDigit()
-                    .foregroundStyle(NotchPalette.textTertiary)
-                    .fixedSize()
+                    .foregroundStyle(isImage ? NotchPalette.textPrimary.opacity(0.88) : NotchPalette.textTertiary)
             }
         }
-        .padding(.horizontal, isHovering ? 5 : 8)
-        .frame(height: 29)
-        .background(NotchPalette.surface1.opacity(isHovering ? 1 : 0.85))
-        .overlay(alignment: .top) {
-            Rectangle().fill(NotchPalette.separatorColor(for: contrast)).frame(height: 0.5)
+        .padding(.horizontal, 10)
+        .padding(.top, isImage ? 18 : 4)
+        .padding(.bottom, isImage ? 8 : 7)
+        .background {
+            if isImage {
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.0),
+                        Color.black.opacity(isHovering ? 0.62 : 0.42),
+                        Color.black.opacity(isHovering ? 0.88 : 0.72),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            } else if isHovering {
+                LinearGradient(
+                    colors: [NotchPalette.surface2.opacity(0.0), NotchPalette.surface2.opacity(0.96)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
         }
-        .animation(reduceMotion ? nil : NotchMotion.fast) { footer in
-            footer.opacity(isHovering ? 1 : 0.95)
-        }
+        .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
     }
 
     private func tileButton(_ symbol: String, title: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {

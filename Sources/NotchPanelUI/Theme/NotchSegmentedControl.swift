@@ -54,7 +54,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
     }
 
     public var body: some View {
-        let track = Capsule(style: .circular)
+        let track = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         let hasFocus = isEnabled && focusTarget != nil
         HStack(spacing: 2) {
             ForEach(options) { option in
@@ -150,19 +150,19 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
 
     private func label(_ option: NotchSegmentedOption<Value>, highlighted: Bool) -> some View {
         let hovered = hoveredValue == option.value
-        let foreground = !isEnabled ? NotchPalette.textDisabled : highlighted ? NotchPalette.actionText
+        let foreground = !isEnabled ? NotchPalette.textDisabled : highlighted ? NotchPalette.textPrimary
             : (hovered ? NotchPalette.textPrimary : NotchPalette.textSecondary)
         return HStack(spacing: NotchSpace.xxs) {
             if let symbol = option.symbolName {
                 Image(systemName: symbol)
                     .renderingMode(.template)
                     .symbolRenderingMode(.monochrome)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: highlighted ? .semibold : .medium))
                     .accessibilityHidden(true)
             }
             if !iconsOnly || option.symbolName == nil {
                 Text(option.title)
-                    .font(NotchType.callout)
+                    .font(highlighted ? NotchType.calloutSemibold : NotchType.callout)
                     .lineLimit(1)
             }
         }
@@ -171,7 +171,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
         .frame(maxWidth: equalWidth ? .infinity : nil, maxHeight: .infinity)
         .overlay {
             if isEnabled && !highlighted && focusTarget == option.value && selection != option.value {
-                Capsule(style: .circular)
+                RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                     .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 1)
             }
         }
@@ -216,7 +216,7 @@ private struct SlidingSelection<Labels: View, Value: Hashable>: NSViewRepresenta
         CATransaction.setDisableActions(true)
         mask.removeAllAnimations()
         mask.frame = bounds
-        mask.cornerRadius = bounds.height * 0.5
+        mask.cornerRadius = NotchRadius.s - 2
         if animate && changing && host.window != nil && !old.isEmpty {
             let movement = CABasicAnimation(keyPath: "position.x")
             movement.fromValue = old.midX

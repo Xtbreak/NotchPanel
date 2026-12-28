@@ -49,8 +49,8 @@ struct RecordingPlaybackProgress: View {
             let engaged = isEnabled && (isHovered || isFocused || scrubFraction != nil)
             Canvas { context, size in
                 let highContrast = contrast == .increased
-                let remaining = highContrast ? Color.white.opacity(0.60) : Color.white.opacity(0.42)
-                let played = highContrast ? Color.white : NotchPalette.textPrimary
+                let remaining = highContrast ? Color.white.opacity(0.60) : (samples.isEmpty ? NotchPalette.borderStrong : NotchPalette.textTertiary)
+                let played = highContrast ? Color.white : NotchPalette.accent
                 let cursor = highContrast ? Color.white : NotchPalette.actionText
                 let path: Path
                 let lineWidth: CGFloat
@@ -70,6 +70,12 @@ struct RecordingPlaybackProgress: View {
                 var elapsedLayer = context
                 elapsedLayer.clip(to: Path(CGRect(x: 0, y: 0, width: offset, height: size.height)))
                 elapsedLayer.stroke(path, with: .color(played), style: stroke)
+                guard !samples.isEmpty else {
+                    if engaged {
+                        context.fill(Path(ellipseIn: CGRect(x: offset - 3, y: size.height / 2 - 3, width: 6, height: 6)), with: .color(cursor))
+                    }
+                    return
+                }
                 let radius: CGFloat = engaged ? 3 : 2.25
                 let width: CGFloat = engaged || highContrast ? 2 : 1.5
                 let needle = CGRect(x: offset - width / 2, y: radius, width: width, height: size.height - 2 * radius)

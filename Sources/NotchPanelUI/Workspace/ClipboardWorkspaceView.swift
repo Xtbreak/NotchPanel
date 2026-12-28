@@ -61,7 +61,7 @@ public struct ClipboardWorkspaceView: View {
         let items = filteredItems
         let start = GridStart(query: searchQuery, filter: filterKind,
                               firstVisible: items.first?.id, firstStored: store.clipboardItems.first?.id)
-        VStack(spacing: NotchSpace.sm) {
+        VStack(spacing: 10) {
             toolbar(resultCount: items.count)
 
             if items.isEmpty {
@@ -96,7 +96,7 @@ public struct ClipboardWorkspaceView: View {
                                 geometry.frame(in: .scrollView(axis: .vertical)).minY >= -2
                             } action: { atGridTop = $0 }
                         }
-                        .notchScroll(trailingGutter: NotchSpace.xs)
+                        .notchScroll()
                         .onChange(of: focusedItemID) { _, nextID in
                             // 按住方向键时只保证当前项可见，避免上一段滚动追赶下一次按键。
                             if let nextID { proxy.scrollTo(nextID) }
@@ -165,13 +165,13 @@ public struct ClipboardWorkspaceView: View {
 
     private func toolbar(resultCount: Int) -> some View {
         let searchChrome = isSearchFocused || isSearchHovered || !searchQuery.isEmpty
-        let searchShape = Capsule(style: .circular)
+        let searchShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         return HStack(spacing: NotchSpace.xs) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass")
                     .font(NotchType.caption)
                     .foregroundStyle(searchChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
-                TextField("搜索内容或来源应用", text: $searchQuery)
+                TextField("搜索剪贴板...", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(NotchType.calloutRegular)
                     .foregroundStyle(NotchPalette.textPrimary)
@@ -199,7 +199,7 @@ public struct ClipboardWorkspaceView: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(minWidth: 180, maxWidth: 276, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
+            .frame(minWidth: 180, maxWidth: 216, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
                 isSearchFocused ? NotchPalette.surface2 : NotchPalette.surface1,
                 in: searchShape
@@ -212,7 +212,7 @@ public struct ClipboardWorkspaceView: View {
                     lineWidth: isSearchFocused ? 1.0 : 0.75
                 )
             )
-            .notchFocusRing(isSearchFocused, cornerRadius: NotchRadius.pill)
+            .notchFocusRing(isSearchFocused, cornerRadius: NotchRadius.s)
             .onHover { isSearchHovered = $0 }
             .iBeamCursor()
 
@@ -220,36 +220,18 @@ public struct ClipboardWorkspaceView: View {
                 options: ClipboardFilter.allCases.map {
                     NotchSegmentedOption(value: $0, title: $0.rawValue)
                 },
-                selection: $filterKind,
-                equalWidth: true
+                selection: $filterKind
             )
-            .frame(width: 240)
 
             Spacer()
 
             let total = store.clipboardItems.count
             let limit = store.settings.clipboard.maxItems
             let filtering = filterKind != .all || !searchQuery.isEmpty
-            let fraction = min(1, CGFloat(total) / CGFloat(max(1, limit)))
-            HStack(spacing: 7) {
-                if !filtering {
-                    ZStack {
-                        Circle().stroke(NotchPalette.borderContrast, lineWidth: 2)
-                        Circle().trim(from: 0, to: fraction)
-                            .stroke(NotchPalette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                    }
-                    .frame(width: 12, height: 12)
-                    .accessibilityHidden(true)
-                }
-                Text(filtering ? "\(resultCount) 条匹配" : "\(total) / \(limit)")
-                    .font(NotchType.callout)
-                    .monospacedDigit()
-            }
-            .foregroundStyle(NotchPalette.textSecondary)
-            .padding(.horizontal, NotchSpace.sm)
-            .frame(height: NotchTheme.controlHeight)
-            .background(NotchPalette.surface1, in: Capsule(style: .circular))
+            Text(filtering ? "\(resultCount) 条匹配" : "\(total)/\(limit)")
+                .font(NotchType.captionMono)
+                .monospacedDigit()
+                .foregroundStyle(NotchPalette.textTertiary)
             .fixedSize()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(filtering ? "\(resultCount) 条匹配" : "共 \(total) 条，上限 \(limit) 条")

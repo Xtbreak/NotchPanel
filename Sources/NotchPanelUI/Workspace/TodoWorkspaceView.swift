@@ -91,6 +91,7 @@ private struct TodoQuadrantCard: View {
     @ViewState private var isInputHovered = false
     @ViewState private var isDeadlineButtonHovered = false
     @ViewState private var isTargeted = false
+    @FocusState private var clearFocused: Bool
     @FocusState private var isCategoryFocused: Bool
     @FocusState private var isInputFocused: Bool
 
@@ -108,7 +109,6 @@ private struct TodoQuadrantCard: View {
             GeometryReader { viewport in
                 // 紧凑高度下优先保留两条记录和各自的截止状态。
                 let compact = viewport.size.height < 120 && items.count > 1
-                let limitTitle = compact && items.prefix(2).allSatisfy { $0.deadline != nil }
                 ScrollView(.vertical) {
                     LazyVStack(spacing: compact ? 2 : 3) {
                         if items.isEmpty {
@@ -131,7 +131,6 @@ private struct TodoQuadrantCard: View {
                                 TodoRowView(
                                     item: item,
                                     compact: compact,
-                                    limitTitle: limitTitle,
                                     accentColor: accentColor,
                                     categoryNames: categoryNames,
                                     onToggle: { onToggleDone(item.id) },
@@ -157,19 +156,18 @@ private struct TodoQuadrantCard: View {
                     }
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: itemOrder)
                 }
-                .notchScroll(trailingGutter: NotchSpace.xs)
+                .notchScroll()
             }
 
             quietAddBar
         }
         .padding(.horizontal, NotchSpace.sm)
-        .padding(.vertical, NotchSpace.xs)
+        .padding(.vertical, NotchSpace.sm)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .obsidianCard(
             cornerRadius: NotchTheme.cardCornerRadius,
             isHovered: isCardHovered || isTargeted,
-            isSelected: isTargeted,
-            accentGlow: accentColor
+            isSelected: isTargeted
         )
         .overlay {
             RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous)
@@ -197,27 +195,13 @@ private struct TodoQuadrantCard: View {
         }
     }
 
-    /// 计数、勾选、添加共用同一轴线。计数超过两位时自然扩为胶囊。
     private func header(doneCount: Int) -> some View {
         let activeCount = items.count - doneCount
-        return HStack(spacing: 6) {
-            Text("\(activeCount)")
-                .font(NotchType.captionSemibold)
-                .monospacedDigit()
-                .foregroundStyle(accentColor)
-                .padding(.horizontal, activeCount > 99 ? 6 : 0)
-                .frame(minWidth: 20, minHeight: 20)
-                .background {
-                    // 固定深色底，卡片悬停提亮时仍保留数字对比度。
-                    let badge = Capsule(style: .circular)
-                    badge.fill(NotchPalette.surface1)
-                    badge.fill(accentColor.opacity(activeCount > 0 ? 0.16 : 0.08))
-                    badge.strokeBorder(accentColor.opacity(contrast == .increased ? 0.65 : 0.24), lineWidth: 1)
-                }
-                .frame(minWidth: 24)
-                .fixedSize()
-                .accessibilityLabel("\(activeCount) 项未完成")
-                .help("\(activeCount) 项未完成")
+        return HStack(spacing: NotchSpace.xs) {
+            Circle()
+                .fill(accentColor)
+                .frame(width: 6.5, height: 6.5)
+                .padding(.trailing, 4)
 
             if isEditingCategory {
                 VStack(alignment: .leading, spacing: 2) {
@@ -273,96 +257,115 @@ private struct TodoQuadrantCard: View {
                 Button {
                     confirmClear = true
                 } label: {
-                    Text("清理已完成 \(doneCount)")
+                    Text("清理 \(doneCount)")
                         .font(NotchType.captionMedium)
                         .monospacedDigit()
                         .foregroundStyle(NotchPalette.textSecondary)
                         .padding(.horizontal, NotchSpace.xs)
                         .frame(height: 22)
-                        .background(isCardHovered ? NotchPalette.hoverOverlay : Color.clear, in: Capsule(style: .circular))
+                        .background(isCardHovered ? NotchPalette.hoverOverlay : Color.clear, in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .notchFocusRing(radius: 11)
+                .notchFocusRing(radius: NotchRadius.s)
+                .focused($clearFocused)
+                .opacity(isCardHovered || clearFocused ? 1 : 0)
                 .fixedSize()
                 .transition(.opacity)
             }
+            Text("\(activeCount)")
+                .font(NotchType.captionMono)
+                .monospacedDigit()
+                .foregroundStyle(activeCount > 0 ? NotchPalette.textSecondary : NotchPalette.textTertiary)
+                .accessibilityLabel("\(activeCount) 项未完成")
+                .help("\(activeCount) 项未完成")
         }
         .padding(.horizontal, 2)
         .frame(height: 22)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isCardHovered)
     }
 
-    /// 单一输入栏将新增和截止时间放在同一条基线上。
+    /// 融入卡片底部的 28pt 新增输入栏
     private var quietAddBar: some View {
-        HStack(spacing: 7) {
-            Button {
-                if draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { isInputFocused = true }
-                else { draft.submit(add: onAdd) }
-            } label: {
-                NotchMedallion(symbol: "plus", isSelected: showElevatedInputChrome, tint: accentColor, size: 20)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Circle())
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+        return HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                TextField(
+                    "为\(categoryName)添加待办",
+                    text: $draft.text,
+                    prompt: Text("添加待办，回车保存...")
+                        .foregroundStyle(showElevatedInputChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
+                )
+                .textFieldStyle(.plain)
+                .font(NotchType.calloutRegular)
+                .foregroundStyle(NotchPalette.textPrimary)
+                .focused($isInputFocused)
+                .onSubmit { draft.submit(add: onAdd) }
+                .iBeamCursor()
+                if !draft.text.isEmpty {
+                    NotchIconButton(systemName: "plus", tint: accentColor, size: 22,
+                                    helpText: "添加到\(categoryName)") { draft.submit(add: onAdd) }
+                }
             }
-            .buttonStyle(.plain)
-            .notchFocusRing(radius: 11, outset: 2)
-            .accessibilityLabel("添加到\(categoryName)")
-
-            TextField(
-                "为\(categoryName)添加待办",
-                text: $draft.text,
-                prompt: Text("添加待办")
-                    .foregroundStyle(showElevatedInputChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
+            .padding(.horizontal, 10)
+            .frame(height: NotchTheme.controlHeight)
+            .background(
+                isInputFocused ? NotchPalette.surface2 : (showElevatedInputChrome ? NotchPalette.hoverOverlay : NotchPalette.inset.opacity(0.65)),
+                in: shape
             )
-            .textFieldStyle(.plain)
-            .font(NotchType.calloutRegular)
-            .foregroundStyle(NotchPalette.textPrimary)
-            .focused($isInputFocused)
-            .onSubmit { draft.submit(add: onAdd) }
-            .help("按回车或点加号添加")
-            .iBeamCursor()
+            .overlay(
+                shape.strokeBorder(
+                    isInputFocused
+                        ? NotchPalette.accent.opacity(0.60)
+                        : NotchPalette.borderColor(for: contrast, strong: isInputHovered),
+                    lineWidth: isInputFocused ? 1.0 : 0.75
+                )
+            )
+            .onHover { isInputHovered = $0 }
 
             TodoDateTrigger(deadline: draft.deadline) { picked in
                 draft.chooseDeadline(picked)
             } label: { isOpen in
-                HStack(spacing: 5) {
-                    Image(systemName: "calendar")
-                    Text(composerDeadlineLabel).monospacedDigit()
-                }
-                .font(NotchType.captionMedium)
-                .foregroundStyle(
-                    draft.hasCustomDeadline ? NotchPalette.warning
-                        : ((isDeadlineButtonHovered || isOpen) ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-                )
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 9)
-                .frame(height: 22)
-                .background(
-                    isDeadlineButtonHovered || isOpen ? NotchPalette.pressedOverlay : NotchPalette.hoverOverlay,
-                    in: Capsule(style: .circular)
-                )
-                .contentShape(Capsule(style: .circular))
+                Text(composerDeadlineLabel)
+                    .font(NotchType.captionMono)
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        draft.hasCustomDeadline
+                            ? NotchPalette.warning
+                            : ((isDeadlineButtonHovered || isOpen) ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                    )
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, NotchSpace.xs)
+                    .frame(height: NotchTheme.controlHeight)
+                    .background(
+                        isDeadlineButtonHovered || isOpen ? NotchPalette.surface2 : NotchPalette.inset.opacity(0.65),
+                        in: shape
+                    )
+                    .overlay(
+                        shape.strokeBorder(
+                            draft.hasCustomDeadline
+                                ? NotchPalette.warning.opacity(0.36)
+                                : NotchPalette.borderColor(for: contrast, strong: isDeadlineButtonHovered || isOpen),
+                            lineWidth: 0.75
+                        )
+                    )
             }
             .onHover { isDeadlineButtonHovered = $0 }
             .help("设置截止时间")
         }
-        .padding(.horizontal, 3)
-        .frame(height: NotchTheme.controlHeight)
-        .background(isInputFocused ? NotchPalette.inset : NotchPalette.inset.opacity(0.64), in: Capsule(style: .circular))
-        .overlay {
-            Capsule(style: .circular).strokeBorder(
-                isInputFocused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast, strong: isInputHovered),
-                lineWidth: isInputFocused ? 1.25 : 0.75
-            )
-            .animation(reduceMotion ? nil : NotchMotion.fast, value: isInputHovered)
-            .allowsHitTesting(false)
-        }
-        .onHover { isInputHovered = $0 }
     }
 
     private var composerDeadlineLabel: String {
         guard let deadline = draft.deadline else { return "无截止" }
-        return NotchFormatters.shortRelativeDate(deadline)
+        let cal = Calendar.current
+        let day = cal.component(.day, from: deadline)
+        let hour = cal.component(.hour, from: deadline)
+        let minute = cal.component(.minute, from: deadline)
+        if cal.isDateInToday(deadline) {
+            return String(format: "%d日 %02d:%02d", day, hour, minute)
+        }
+        let month = cal.component(.month, from: deadline)
+        return String(format: "%d/%d %02d:%02d", month, day, hour, minute)
     }
 
     private func startCategoryRename() {

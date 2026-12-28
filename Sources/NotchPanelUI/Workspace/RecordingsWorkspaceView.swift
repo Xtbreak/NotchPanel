@@ -35,8 +35,6 @@ public struct RecordingsWorkspaceView: View {
             Rectangle()
                 .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(width: 0.5)
-                .padding(.top, layout.topInset)
-                .padding(.bottom, layout.padding)
             RecordingDetailStageView(
                 store: store,
                 activePlaybackRecordingID: loadedRecordingID,

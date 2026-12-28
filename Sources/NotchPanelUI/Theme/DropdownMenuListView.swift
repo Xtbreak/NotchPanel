@@ -83,7 +83,7 @@ struct DropdownMenuListView<Value: Hashable>: View {
                             if let subtitle = option.subtitle, !subtitle.isEmpty {
                                 Text(subtitle)
                                     .font(NotchType.caption)
-                                    .foregroundStyle(NotchPalette.textTertiary)
+                                    .foregroundStyle(NotchPalette.popoverMetadata)
                                     .lineLimit(1)
                             }
                         }

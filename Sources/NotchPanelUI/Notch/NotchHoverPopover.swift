@@ -55,7 +55,7 @@ public struct NotchHoverPopoverView: View {
                 if !reduceTransparency {
                     VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
                 }
-                NotchPalette.cardFill.opacity(reduceTransparency ? 1.0 : 0.98)
+                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
             }
             .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
         }
@@ -101,9 +101,10 @@ public struct NotchHoverPopoverView: View {
     }
 
     private var recordingBanner: some View {
-        let tint = isRecordingPaused ? NotchPalette.warning : NotchPalette.danger
+        let tint = isRecordingPaused ? NotchPalette.warning : NotchPalette.recording
         return HStack(spacing: NotchSpace.xs) {
-            Image(systemName: isRecordingPaused ? "pause.fill" : "record.circle")
+            Image(systemName: isRecordingPaused ? "pause.fill" : "circle.fill")
+                .font(.system(size: isRecordingPaused ? 10 : 6))
                 .foregroundStyle(tint)
             Text("\(isRecordingPaused ? "已暂停" : "录音中") · \(recordingSourceMode.shortBadge)")
                 .font(NotchType.calloutSemibold)

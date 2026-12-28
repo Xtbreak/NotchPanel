@@ -70,10 +70,10 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
             .frame(minWidth: width ?? 120, maxWidth: width ?? .infinity, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .background(
                 ZStack {
-                    Capsule(style: .circular)
+                    RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                         .fill(isOpen ? NotchPalette.surface2 : NotchPalette.surface1)
                     if isTriggerHovered && !isOpen && !unavailable {
-                        Capsule(style: .circular)
+                        RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                             .fill(NotchPalette.hoverOverlay)
                     }
                 }
@@ -81,7 +81,7 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: isTriggerHovered)
             )
             .overlay {
-                Capsule(style: .circular)
+                RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
                     .strokeBorder(
                         isOpen
                             ? NotchPalette.accent.opacity(0.45)
@@ -89,14 +89,14 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
                         lineWidth: contrast == .increased ? 1.0 : 0.75
                     )
             }
-            .contentShape(Capsule(style: .circular))
+            .contentShape(RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
             .background(AnchorViewFinder { view in
                 triggerAnchorView = view
             })
         }
         .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
         .disabled(unavailable)
-        .notchFocusRing(radius: NotchRadius.pill)
+        .notchFocusRing(radius: NotchRadius.s)
         .help(selectedTitle)
         .accessibilityLabel(selectedTitle)
         .accessibilityValue(isOpen ? "已展开" : "已折叠")
@@ -242,14 +242,8 @@ final class DropdownFloatingPanelController<Value: Hashable> {
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1512, height: 940)
         let contentWidth = measuredContentWidth()
         let height = options.reduce(CGFloat(6)) { $0 + $1.rowHeight + 2 }
-        func placedFrame(track: CGFloat) -> CGRect {
-            let requested = CGSize(width: min(max(preferredWidth, contentWidth + track), 320), height: height)
-            return DropdownPlacement.frame(for: requested, at: anchorScreenRect, visible: visible)
-        }
-        var frame = placedFrame(track: 0)
-        if frame.height < height {
-            frame = placedFrame(track: NotchScrollMetrics.trackThickness(for: NSScroller.preferredScrollerStyle))
-        }
+        let requested = CGSize(width: min(max(preferredWidth, contentWidth), 320), height: height)
+        let frame = DropdownPlacement.frame(for: requested, at: anchorScreenRect, visible: visible)
         let menuView = DropdownMenuListView(
             options: options,
             selectedValue: selectedValue,

@@ -33,7 +33,7 @@ struct SettingsMonitorAndDataSections: View {
             SettingsPageHeader(title: "剪贴板")
 
             SettingsGroupCard("历史与交互") {
-                SettingsFormRow("历史记录上限", subtitle: "超过上限时，优先保留置顶记录。") {
+                SettingsFormRow("历史记录上限", hint: "超过上限时，优先保留置顶记录。") {
                     NotchDropdownPicker(
                         options: [50, 100, 200, 500].map {
                             NotchDropdownOption(value: $0, title: "\($0) 条")
@@ -55,7 +55,7 @@ struct SettingsMonitorAndDataSections: View {
                 SettingsRowDivider()
 
                 SettingsFormRow("快捷粘贴",
-                    subtitle: "点击卡片时粘贴到原应用。关闭后只复制。"
+                    hint: "点击卡片时粘贴到原应用。关闭后只复制。"
                 ) {
                     SettingsSwitch(title: "快捷粘贴", isOn: Binding(
                         get: { store.settings.clipboard.autoPasteOnSelect },
@@ -70,7 +70,8 @@ struct SettingsMonitorAndDataSections: View {
                 SettingsRowDivider()
 
                 SettingsFormRow("忽略密码管理器内容",
-                    subtitle: passwordFilterDescription
+                    subtitle: passwordFilterPending ? passwordFilterDescription : nil,
+                    hint: passwordFilterPending ? nil : passwordFilterDescription
                 ) {
                     SettingsSwitch(title: "忽略密码管理器内容", isOn: Binding(
                         get: { store.settings.clipboard.ignoreConcealedPasswords },
@@ -85,17 +86,22 @@ struct SettingsMonitorAndDataSections: View {
         }
     }
 
+    private var passwordFilterPending: Bool {
+        guard let initial = store.initialIgnoreConcealedPasswords else { return false }
+        return initial != store.settings.clipboard.ignoreConcealedPasswords
+    }
+
     private var passwordFilterDescription: String {
-        if let initial = store.initialIgnoreConcealedPasswords,
-           initial != store.settings.clipboard.ignoreConcealedPasswords {
-            return initial ? "重启后停止过滤。当前仍会跳过密码管理器标记的内容。"
-                           : "重启后开始过滤。当前仍会记录密码管理器标记的内容。"
+        if passwordFilterPending {
+            return store.settings.clipboard.ignoreConcealedPasswords
+                ? "重启后开始过滤。当前仍会记录密码管理器标记的内容。"
+                : "重启后停止过滤。当前仍会跳过密码管理器标记的内容。"
         }
         return "跳过 1Password 等密码管理器标记为敏感的内容。"
     }
 
     private func permissionBadge(_ label: String) -> some View {
-        NotchStatusBadge(label: label, color: NotchPalette.success, textColor: NotchPalette.textSecondary)
+        NotchStatusBadge(label: label, color: NotchPalette.success, textColor: NotchPalette.success)
     }
 
     private var permissionsSection: some View {
@@ -107,7 +113,7 @@ struct SettingsMonitorAndDataSections: View {
 
             SettingsGroupCard("系统授权") {
                 SettingsFormRow("辅助功能",
-                    subtitle: "允许将剪贴板内容粘贴到原应用。"
+                    hint: "允许将剪贴板内容粘贴到原应用。"
                 ) {
                     if axGranted {
                         permissionBadge("已开启")
@@ -123,7 +129,7 @@ struct SettingsMonitorAndDataSections: View {
 
                 SettingsRowDivider()
 
-                SettingsFormRow("输入监控", subtitle: "全局快捷键可通过输入监控或辅助功能监听。") {
+                SettingsFormRow("输入监控", hint: "全局快捷键可通过输入监控或辅助功能监听。") {
                     if axGranted {
                         permissionBadge("可通过辅助功能监听")
                     } else if SystemPermissionHelper.isInputMonitoringGranted {
@@ -141,7 +147,7 @@ struct SettingsMonitorAndDataSections: View {
                 SettingsRowDivider()
 
                 SettingsFormRow("麦克风",
-                    subtitle: "用于麦克风录音和双音源录音。"
+                    hint: "用于麦克风录音和双音源录音。"
                 ) {
                     if micState == .granted {
                         permissionBadge("已开启")
@@ -166,7 +172,7 @@ struct SettingsMonitorAndDataSections: View {
                 SettingsRowDivider()
 
                 SettingsFormRow("系统音频录制",
-                    subtitle: "用于录制此 Mac 播放的声音。"
+                    hint: "用于录制此 Mac 播放的声音。"
                 ) {
                     Button("打开系统设置") {
                         SystemPermissionHelper.openSystemAudioSettings()
@@ -192,17 +198,28 @@ struct SettingsMonitorAndDataSections: View {
             SettingsPageHeader(title: "文件与数据")
 
             SettingsGroupCard("存储位置") {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: NotchSpace.xs) {
-                        Text("本地数据目录")
-                            .font(NotchType.bodyMedium)
-                            .foregroundStyle(NotchPalette.textPrimary)
-                        if isChangingDirectory {
-                            NotchStatusBadge(label: "迁移中", color: NotchPalette.warning)
-                        } else if isCustomDir {
-                            NotchStatusBadge(label: "自定义", color: NotchPalette.accent)
+                HStack(spacing: NotchSpace.xs) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: NotchSpace.xs) {
+                            Text("本地数据目录")
+                                .font(NotchType.bodyMedium)
+                                .foregroundStyle(NotchPalette.textPrimary)
+                            if isChangingDirectory {
+                                NotchStatusBadge(label: "迁移中", color: NotchPalette.warning)
+                            } else if isCustomDir {
+                                NotchStatusBadge(label: "自定义", color: NotchPalette.accent)
+                            }
                         }
-                        Spacer(minLength: 0)
+                        Text(store.settings.dataDirectoryPath)
+                            .font(NotchType.captionMono)
+                            .foregroundStyle(NotchPalette.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
+                            .help(store.settings.dataDirectoryPath)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: NotchSpace.xs) {
                         Button("打开文件夹") {
                             openFolder(URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true))
                         }
@@ -213,21 +230,15 @@ struct SettingsMonitorAndDataSections: View {
                             .disabled(store.services.dataDirectoryService == nil)
                     }
                     .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
+                    .fixedSize()
                     .disabled(isChangingDirectory)
-                    Text(store.settings.dataDirectoryPath)
-                        .font(NotchType.captionMono)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .textSelection(.enabled)
-                        .help(store.settings.dataDirectoryPath)
                 }
                 .padding(.vertical, NotchSpace.xs)
 
                 SettingsRowDivider()
 
                 SettingsFormRow("待办收件箱",
-                    subtitle: "每 2 秒从 todo-inbox 自动导入 JSON 文件并去重。"
+                    hint: "每 2 秒从 todo-inbox 自动导入 JSON 文件并去重。"
                 ) {
                     Button("打开收件箱") {
                         openFolder(URL(fileURLWithPath: inboxPath, isDirectory: true))
@@ -349,7 +360,7 @@ struct SettingsMonitorAndDataSections: View {
     private func dataStatCell(title: String, value: String) -> some View {
         VStack(spacing: 3) {
             Text(value)
-                .font(NotchType.display)
+                .font(NotchType.title)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)

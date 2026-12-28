@@ -11,9 +11,9 @@ public enum NotchTheme {
     // MARK: - 尺寸与严格同心圆角体系
     public static let panelWidth: CGFloat = 840
     public static let panelHeight: CGFloat = 468
-    public static let outerCornerRadius: CGFloat = NotchRadius.panel // 22pt
-    public static let outerPadding: CGFloat = NotchSpace.xs          // 8pt（满足同心圆角 22 - 8 = 14pt）
-    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 14pt
+    public static let outerCornerRadius: CGFloat = NotchRadius.panel // 20pt
+    public static let outerPadding: CGFloat = NotchSpace.xs          // 8pt（满足同心圆角 20 - 8 = 12pt）
+    public static let cardCornerRadius: CGFloat = outerCornerRadius - outerPadding // 12pt
     public static let cardPadding: CGFloat = NotchSpace.sm           // 12pt
     public static let controlCornerRadius: CGFloat = NotchRadius.s   // 8pt
     /// 统一交互控件标准高度（按钮、下拉框、分段控件、输入框完全对齐）
@@ -100,8 +100,8 @@ public enum NotchTheme {
         switch priority {
         case "P0": return NotchPalette.danger
         case "P1": return NotchPalette.warning
-        case "P2": return NotchPalette.textSecondary
-        default: return NotchPalette.textTertiary
+        case "P2": return NotchPalette.accent
+        default: return NotchPalette.success
         }
     }
 
@@ -152,34 +152,34 @@ public enum NotchTheme {
         contrast: ColorSchemeContrast = .standard
     ) -> LinearGradient {
         let topAlpha: Double = contrast == .increased
-            ? (highlighted ? 0.50 : 0.35)
-            : (highlighted ? 0.22 : 0.11)
+            ? (highlighted ? 0.30 : 0.20)
+            : (highlighted ? 0.14 : 0.08)
         let midAlpha: Double = contrast == .increased
-            ? (highlighted ? 0.36 : 0.28)
-            : (highlighted ? 0.11 : 0.045)
+            ? (highlighted ? 0.22 : 0.14)
+            : (highlighted ? 0.09 : 0.055)
         return LinearGradient(
             stops: [
-                .init(color: NotchPalette.highlight.opacity(topAlpha), location: 0.0),
-                .init(color: NotchPalette.highlight.opacity(midAlpha), location: 1.0),
+                .init(color: Color.white.opacity(topAlpha), location: 0.0),
+                .init(color: Color.white.opacity(midAlpha), location: 1.0),
             ],
             startPoint: .top,
             endPoint: .bottom
         )
     }
 
-    /// 保留刘海黑色，衔接下方深色主底。
+    /// 顶部纯黑刘海自然延展至 #0E0F11 墨岩主底（降低透明度偏好开启时切换为全不透明底）
     public static func graphitePanelTint(
         notchHeight: CGFloat,
         totalHeight: CGFloat,
         reduceTransparency: Bool = false
     ) -> LinearGradient {
-        let notchStop = min(0.13, max(0.02, (notchHeight - 8) / max(totalHeight, 1)))
-        let blendStop = min(0.20, notchStop + 0.043)
+        let notchStop = min(0.18, max(0.06, notchHeight / max(totalHeight, 1)))
+        let blendStop = min(0.28, notchStop + 0.07)
         let bodyAlpha: Double = reduceTransparency ? 1.0 : 0.96
         return LinearGradient(
             stops: [
                 .init(color: Color.black, location: 0.0),
-                .init(color: Color.black, location: notchStop),
+                .init(color: Color.black.opacity(reduceTransparency ? 1.0 : 0.99), location: notchStop),
                 .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: blendStop),
                 .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: 1.0),
             ],
@@ -265,7 +265,6 @@ public struct ObsidianCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let isHovered: Bool
     let isSelected: Bool
-    let accentGlow: Color?
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -283,17 +282,6 @@ public struct ObsidianCardModifier: ViewModifier {
 
                     if isHovered && !isSelected {
                         shape.fill(NotchPalette.hoverOverlay)
-                    }
-
-                    if let glow = accentGlow {
-                        RadialGradient(
-                            colors: [glow.opacity(isHovered ? 0.045 : 0.024), Color.clear],
-                            center: .topLeading,
-                            startRadius: 2,
-                            endRadius: 120
-                        )
-                        .clipShape(shape)
-                        .allowsHitTesting(false)
                     }
                 }
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)
@@ -380,14 +368,13 @@ extension View {
         cornerRadius: CGFloat = NotchTheme.cardCornerRadius,
         isHovered: Bool = false,
         isSelected: Bool = false,
-        accentGlow: Color? = nil
+        accentGlow _: Color? = nil
     ) -> some View {
         modifier(
             ObsidianCardModifier(
                 cornerRadius: cornerRadius,
                 isHovered: isHovered,
-                isSelected: isSelected,
-                accentGlow: accentGlow
+                isSelected: isSelected
             )
         )
     }

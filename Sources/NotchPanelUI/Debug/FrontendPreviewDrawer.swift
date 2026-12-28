@@ -27,7 +27,7 @@ public struct FrontendPreviewDrawer: View {
             ViewThatFits(in: .vertical) {
                 controls.fixedSize(horizontal: false, vertical: true)
                 ScrollView { controls }
-                    .notchScroll(trailingGutter: NotchSpace.sm)
+                    .notchScroll()
             }
         }
         .padding(NotchSpace.md)

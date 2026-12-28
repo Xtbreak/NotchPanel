@@ -55,7 +55,7 @@ public struct RecordingSummarySheetView: View {
 
             HStack(alignment: .top, spacing: NotchSpace.sm) {
                 presetSidebar
-                    .frame(width: 184)
+                    .frame(width: compact ? 176 : 210)
                 presetEditorPane
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -69,7 +69,7 @@ public struct RecordingSummarySheetView: View {
         }
         .padding(.horizontal, NotchSpace.md)
         .padding(.vertical, compact ? NotchSpace.xs : NotchSpace.sm)
-        .frame(maxWidth: 752, maxHeight: 360)
+        .frame(maxWidth: 752, maxHeight: 352)
         .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
         .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, 6)
@@ -78,7 +78,6 @@ public struct RecordingSummarySheetView: View {
 
     private var headerBar: some View {
         HStack(alignment: .center, spacing: NotchSpace.xs) {
-            NotchMedallion(symbol: "sparkles", size: 28)
             Text("总结录音到笔记")
                 .font(NotchType.title)
                 .fixedSize()
@@ -126,7 +125,7 @@ public struct RecordingSummarySheetView: View {
                     }
                     .padding(.vertical, 2)
                 }
-                .notchScroll(trailingGutter: NotchSpace.xs)
+                .notchScroll()
                 .onChange(of: selectedID, initial: true) { _, id in proxy.scrollTo(id) }
             }
         }
@@ -145,7 +144,6 @@ public struct RecordingSummarySheetView: View {
                 statusMessage = nil
             } label: {
                 HStack(spacing: NotchSpace.xs) {
-                    NotchMedallion(symbol: symbol(for: preset), isSelected: selected, size: 22)
                     Text(name)
                         .font(selected ? NotchType.calloutSemibold : NotchType.callout)
                         .foregroundStyle(selected ? NotchPalette.textPrimary : NotchPalette.textSecondary)
@@ -153,7 +151,7 @@ public struct RecordingSummarySheetView: View {
                         .truncationMode(.middle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 34)
+                .frame(height: 30)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -173,19 +171,10 @@ public struct RecordingSummarySheetView: View {
                 .frame(width: 24, height: 24)
             }
         }
-        .padding(.horizontal, NotchSpace.xxs)
+        .padding(.leading, 12)
+        .padding(.trailing, NotchSpace.xxs)
         .notchSelectionRow(selected: selected, hovered: hovered)
         .onHover { hoveredPresetID = $0 ? preset.id : (hoveredPresetID == preset.id ? nil : hoveredPresetID) }
-    }
-
-    private func symbol(for preset: SummaryPromptPreset) -> String {
-        switch preset.id {
-        case "meeting-minutes": "person.2.fill"
-        case "structured-notes": "list.bullet.indent"
-        case "action-checklist": "checklist"
-        case "executive-brief": "text.alignleft"
-        default: "doc.text"
-        }
     }
 
     private var presetEditorPane: some View {
@@ -274,6 +263,13 @@ public struct RecordingSummarySheetView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .help(status.text)
+                } else if !compact {
+                    Image(systemName: "sparkles").foregroundStyle(NotchPalette.success)
+                    Text("模型：\(store.settings.naming.model)")
+                        .font(NotchType.caption)
+                        .foregroundStyle(NotchPalette.textSecondary)
+                        .lineLimit(1)
+                        .help(store.settings.naming.model)
                 }
             }
             .frame(height: 18)

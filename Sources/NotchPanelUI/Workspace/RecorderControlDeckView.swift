@@ -56,11 +56,10 @@ struct RecorderControlDeckView: View {
     }
 
     private var hitSize: CGFloat { Self.hitSize(for: layout.discSize) }
-    private var radius: CGFloat { layout.isCompact ? 13 : 18 }
-    private var leading: CGFloat { layout.isCompact ? 11 : 17 }
-    private var trailing: CGFloat {
-        (layout.isCompact ? 11 : 14) - (hitSize - layout.discSize) / 2
-    }
+    private var statusColor: Color { store.isRecordingPaused ? NotchPalette.warning : NotchPalette.recording }
+    private var radius: CGFloat { NotchRadius.m }
+    private var leading: CGFloat { layout.padding }
+    private var trailing: CGFloat { layout.padding - (hitSize - layout.discSize) / 2 }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -75,7 +74,14 @@ struct RecorderControlDeckView: View {
                 HStack(spacing: max(0, 7 - hitSize + layout.discSize)) {
                     statusInfoColumn
                     Spacer(minLength: 2)
-                    if store.isRecording { pauseResumeButton }
+                    if store.isRecording {
+                        if !layout.isSmall {
+                            RecordingMeter(store: store, source: .combined)
+                                .frame(width: layout.isCompact ? 24 : 30, height: 22)
+                                .accessibilityHidden(true)
+                        }
+                        pauseResumeButton
+                    }
                     stopButton
                 }
                 .padding(.leading, leading)
@@ -85,14 +91,15 @@ struct RecorderControlDeckView: View {
         .frame(maxWidth: .infinity)
         .frame(height: layout.cardHeight)
         .background {
-            shape.fill(LinearGradient(
-                colors: [NotchPalette.surface1, NotchPalette.surface2],
-                startPoint: .leading, endPoint: .trailing
-            ))
+            shape.fill(NotchPalette.surface1)
+            if store.isRecording { shape.fill(statusColor.opacity(0.055)) }
         }
         .overlay {
-            shape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: contrast == .increased ? 1 : 0.75)
-                .allowsHitTesting(false)
+            shape.strokeBorder(
+                store.isRecording ? statusColor.opacity(0.44) : NotchPalette.borderColor(for: contrast),
+                lineWidth: contrast == .increased ? 1 : 0.75
+            )
+            .allowsHitTesting(false)
         }
     }
 
@@ -103,16 +110,13 @@ struct RecorderControlDeckView: View {
         } label: {
             HStack(spacing: NotchSpace.xs) {
                 Text("开始录音")
-                    .font(layout.isCompact ? NotchType.bodySemibold : NotchType.headline)
+                    .font(NotchType.calloutSemibold)
                     .foregroundStyle(NotchPalette.textPrimary)
                 Spacer(minLength: 0)
-                Image(systemName: "mic.fill")
-                    .symbolRenderingMode(.monochrome)
-                    .font(.system(size: layout.isCompact ? 16 : 19))
-                    .foregroundStyle(NotchPalette.ink)
+                Circle().fill(.white)
+                    .frame(width: 10, height: 10)
                     .frame(width: layout.discSize, height: layout.discSize)
-                    .background(NotchPalette.porcelain, in: Circle())
-                    .background(NotchPalette.highlight.opacity(0.08), in: Circle().inset(by: -4))
+                    .background(NotchPalette.recording, in: Circle())
                     .frame(width: hitSize, height: hitSize)
             }
             .padding(.leading, leading)
@@ -132,17 +136,17 @@ struct RecorderControlDeckView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 Circle()
-                    .fill(store.isRecordingPaused ? NotchPalette.textSecondary : NotchPalette.recording)
+                    .fill(statusColor)
                     .frame(width: 7, height: 7)
                     .accessibilityHidden(true)
                 Text(statusTitle)
                     .font(layout.isCompact ? NotchType.captionSemibold : NotchType.bodySemibold)
-                    .foregroundStyle(NotchPalette.textPrimary)
+                    .foregroundStyle(store.isRecordingPaused ? NotchPalette.warning : NotchPalette.textPrimary)
                     .lineLimit(1)
             }
-            if store.isRecording {
+            if store.isRecording || store.isSavingRecording {
                 Text(NotchFormatters.clockDuration(store.recordingElapsed))
-                    .font(NotchType.caption)
+                    .font(NotchType.captionMono)
                     .monospacedDigit()
                     .contentTransition(.identity)
                     .foregroundStyle(NotchPalette.textSecondary)
@@ -163,9 +167,10 @@ struct RecorderControlDeckView: View {
             }
         } label: {
             RecordingTransportGlyph(isPlay: store.isRecordingPaused, diameter: layout.discSize)
-                .foregroundStyle(NotchPalette.textPrimary)
+                .foregroundStyle(store.isRecordingPaused ? NotchPalette.warning : NotchPalette.textPrimary)
                 .frame(width: layout.discSize, height: layout.discSize)
-                .background(NotchPalette.highlight.opacity(0.12), in: Circle())
+                .background(store.isRecordingPaused ? NotchPalette.warning.opacity(0.16) : NotchPalette.surface2, in: Circle())
+                .overlay(Circle().strokeBorder(store.isRecordingPaused ? NotchPalette.warning.opacity(0.40) : NotchPalette.borderStrong, lineWidth: 0.75))
                 .frame(width: hitSize, height: hitSize)
                 .contentShape(Circle())
         }
@@ -192,9 +197,9 @@ struct RecorderControlDeckView: View {
                         .frame(width: side, height: side)
                 }
             }
-            .foregroundStyle(NotchPalette.ink)
+            .foregroundStyle(Color.white)
             .frame(width: layout.discSize, height: layout.discSize)
-            .background(NotchPalette.porcelain, in: Circle())
+            .background(NotchPalette.recording, in: Circle())
             .frame(width: hitSize, height: hitSize)
             .contentShape(Circle())
         }

@@ -3,16 +3,16 @@ import SwiftUI
 
 struct RecordingLiveTranscriptView: View {
     @Bindable var store: AppStore
-    var standby = false
+    @Environment(\.colorSchemeContrast) private var contrast
 
     @Environment(\.recordingLayout) private var layout
 
     var body: some View {
-        RecordingStageLayout {
-            HStack(spacing: NotchSpace.sm) {
+        VStack(alignment: .leading, spacing: layout.isCompact ? 8 : 12) {
+            HStack(alignment: .top, spacing: NotchSpace.sm) {
                 VStack(alignment: .leading, spacing: NotchSpace.xxs) {
-                    Text("新录音")
-                        .font(.system(size: layout.isCompact ? 16 : 18, weight: .semibold))
+                    Text(store.isRecordingPaused ? "录音已暂停" : (store.asrConnectionState == .idle ? "本地录音" : "实时转写"))
+                        .font(NotchType.title)
                         .foregroundStyle(NotchPalette.textPrimary)
                         .padding(.vertical, 1)
                     Text(status)
@@ -22,31 +22,14 @@ struct RecordingLiveTranscriptView: View {
                         .help(status)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !standby {
-                    RecordingSourceMeters(store: store)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
+                RecordingSourceMeters(store: store)
+                    .frame(height: 24)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-        } transport: {
-            VStack(spacing: layout.transportSpacing) {
-                RecordingMeter(store: store, source: .combined)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: layout.waveHeight)
-                    .padding(.horizontal, 1)
-                    .accessibilityHidden(true)
-                RecordingStageClock(store: store)
-                    .frame(height: layout.transportControlsHeight)
-            }
-        } sectionHeader: {
-            if !standby {
-                Text(store.asrConnectionState == .idle ? "本地录音" : "实时转写")
-                    .font(NotchType.headline)
-                    .foregroundStyle(NotchPalette.textPrimary)
-            }
-        } transcript: {
+            Rectangle().fill(NotchPalette.separatorColor(for: contrast)).frame(height: 0.5)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: NotchSpace.xs) {
-                    if !standby && !store.isStartingRecording {
+                    if !store.isStartingRecording {
                         if let message = warning {
                             Text(message)
                                 .font(NotchType.calloutRegular)
@@ -59,17 +42,18 @@ struct RecordingLiveTranscriptView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, NotchSpace.xxs)
             }
-            .notchScroll(trailingGutter: NotchSpace.sm)
+            .notchScroll()
         }
+        .padding(.horizontal, layout.isCompact ? NotchSpace.sm : NotchSpace.md)
+        .padding(.vertical, layout.topInset)
     }
 
     private var status: String {
-        if standby { return store.recordings.isEmpty ? "还没有录音" : "未选择录音" }
         if store.isStartingRecording { return "正在准备录音…" }
         if store.isSavingRecording { return "正在保存录音…" }
         if store.isRecordingPaused {
-            if let subtitle = liveTranscriptSubtitle, warning == nil { return "已暂停 · " + subtitle }
-            return "录音已暂停"
+            if let subtitle = liveTranscriptSubtitle, warning == nil { return subtitle }
+            return store.recordingSourceMode.displayName
         }
         if warning != nil { return "录音中 · 转写异常" }
         return liveTranscriptSubtitle ?? "录音中"
@@ -90,14 +74,14 @@ struct RecordingLiveTranscriptView: View {
         if !store.liveTranscriptFinal.isEmpty {
             Text(verbatim: store.liveTranscriptFinal)
                 .font(NotchType.reading)
-                .lineSpacing(NotchType.readingSpacing)
+                .lineSpacing(6)
                 .foregroundStyle(NotchPalette.textPrimary)
                 .textSelection(.enabled)
         }
         if !store.liveTranscriptInterim.isEmpty {
             Text(verbatim: store.liveTranscriptInterim)
                 .font(NotchType.reading)
-                .lineSpacing(NotchType.readingSpacing)
+                .lineSpacing(6)
                 .foregroundStyle(NotchPalette.textSecondary)
         }
     }
@@ -136,27 +120,12 @@ struct RecordingLiveTranscriptView: View {
     }
 }
 
-private struct RecordingStageClock: View {
-    let store: AppStore
-    @Environment(\.recordingLayout) private var layout
-
-    var body: some View {
-        let elapsed = NotchFormatters.clockDuration(store.isRecording || store.isSavingRecording ? store.recordingElapsed : 0)
-        Text(elapsed)
-            .font(.system(size: layout.isCompact ? 20 : 24, weight: .semibold))
-            .monospacedDigit()
-            .foregroundStyle(store.isRecordingPaused ? NotchPalette.textSecondary : NotchPalette.textPrimary)
-            .accessibilityLabel("录音时长")
-            .accessibilityValue(Text(elapsed))
-    }
-}
-
 private struct RecordingSourceMeters: View {
     let store: AppStore
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        VStack(alignment: .leading, spacing: NotchSpace.xs) {
+        HStack(spacing: NotchSpace.sm) {
             if store.recordingSourceMode != .systemAudio {
                 stageLevelBar(label: "麦克风", source: .microphone)
             }
@@ -173,7 +142,7 @@ private struct RecordingSourceMeters: View {
                 .foregroundStyle(NotchPalette.textSecondary)
                 .accessibilityHidden(true)
             RecordingMeter(store: store, source: source)
-                .frame(width: 64, height: 6)
+                .frame(width: 56, height: 5)
                 .background(contrast == .increased ? NotchPalette.inset : NotchPalette.borderStrong, in: Capsule(style: .circular))
                 .overlay {
                     if contrast == .increased {

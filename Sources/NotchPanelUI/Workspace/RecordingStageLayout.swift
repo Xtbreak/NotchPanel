@@ -1,47 +1,36 @@
 import SwiftUI
 
-/// 回放、采集与保存状态共用同一个垂直布局，时钟、音量和转写内容都不参与卡片定高。
-struct RecordingStageLayout<Header: View, Transport: View, SectionHeader: View, Transcript: View>: View {
+/// 回放工具栏保持单行，时钟和转写内容不参与卡片定高。
+struct RecordingStageLayout<Header: View, Transport: View, Transcript: View>: View {
     @Environment(\.recordingLayout) private var layout
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewBuilder let header: Header
     @ViewBuilder let transport: Transport
-    @ViewBuilder let sectionHeader: SectionHeader
     @ViewBuilder let transcript: Transcript
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: layout.isCompact ? 17 : 22, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
             header
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: layout.headerHeight)
                 .zIndex(1)
-                .padding(.bottom, layout.gap)
+                .padding(.bottom, layout.isCompact ? 6 : 10)
             transport
-                .padding(.horizontal, layout.isSmall ? 10 : layout.isCompact ? 13 : 18)
-                .padding(.top, layout.isSmall ? 7 : layout.isCompact ? 8 : 11)
-                .padding(.bottom, layout.isSmall ? 6 : 8)
+                .padding(.horizontal, layout.padding)
                 .frame(maxWidth: .infinity)
                 .frame(height: layout.playerHeight)
-                .background(NotchPalette.cardFill, in: shape)
+                .background(NotchPalette.surface1, in: shape)
                 .overlay {
-                    shape.strokeBorder(
-                        contrast == .increased ? NotchPalette.borderContrast : Color.white.opacity(0.065),
-                        lineWidth: 1
-                    )
-                    .allowsHitTesting(false)
+                    shape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75)
+                        .allowsHitTesting(false)
                 }
-                .padding(.bottom, layout.gap + (layout.isCompact ? 0 : 3))
-            sectionHeader
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: layout.isCompact ? 29 : 32)
-                .padding(.bottom, layout.gap / 2)
+                .padding(.bottom, layout.isCompact ? 8 : 12)
             transcript
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(.leading, layout.padding * 1.1)
-        .padding(.trailing, layout.padding)
-        .padding(.top, layout.topInset + 3)
+        .padding(.horizontal, layout.isCompact ? NotchSpace.sm : NotchSpace.md)
+        .padding(.top, layout.topInset)
         .padding(.bottom, layout.padding)
     }
 }

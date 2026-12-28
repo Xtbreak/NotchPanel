@@ -9,7 +9,6 @@ public struct NotesWorkspaceView: View {
     @ViewState private var selectedCategory: CategoryFilterSelection = .all
     @ViewState private var isSourceMode = false
     @ViewState private var isSearchHovered = false
-    @ViewState private var isNewNoteHovered = false
     @FocusState private var isTitleFocused: Bool
     @FocusState private var isSearchFocused: Bool
 
@@ -52,7 +51,7 @@ public struct NotesWorkspaceView: View {
         let categories = store.noteCategories
         HStack(spacing: 0) {
             sidebar(notes: visibleNotes, categories: categories)
-                .frame(width: 260)
+                .frame(width: 244)
                 .notchSidebarSurface()
             Rectangle()
                 .fill(NotchPalette.separatorColor(for: contrast))
@@ -90,7 +89,7 @@ public struct NotesWorkspaceView: View {
 
     private func sidebar(notes: [NoteItem], categories: [String]) -> some View {
         let searchChrome = isSearchFocused || isSearchHovered || !searchQuery.isEmpty
-        let searchShape = Capsule(style: .circular)
+        let searchShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         return VStack(spacing: 0) {
             VStack(spacing: NotchSpace.xs) {
                 HStack(spacing: NotchSpace.xs) {
@@ -125,9 +124,9 @@ public struct NotesWorkspaceView: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .frame(height: 30)
+                    .frame(height: NotchTheme.controlHeight)
                     .background(
-                        isSearchFocused ? NotchPalette.inset : NotchPalette.inset.opacity(0.65),
+                        isSearchFocused ? NotchPalette.surface2 : NotchPalette.surface1,
                         in: searchShape
                     )
                     .overlay(
@@ -141,19 +140,19 @@ public struct NotesWorkspaceView: View {
                     .onHover { isSearchHovered = $0 }
                     .iBeamCursor()
 
-                    Button(action: createNote) {
-                        NotchMedallion(symbol: "square.and.pencil", isSelected: true, size: 30)
-                            .overlay {
-                                if isNewNoteHovered { Circle().fill(NotchPalette.accent.opacity(0.23)) }
-                            }
-                            .contentShape(Circle())
+                    NotchIconButton(
+                        systemName: "square.and.pencil",
+                        tint: NotchPalette.textPrimary,
+                        size: NotchTheme.controlHeight,
+                        helpText: newNoteHelpText
+                    ) {
+                        createNote()
                     }
-                    .buttonStyle(NotchPressStyle(scale: NotchMotion.iconPressScale))
-                    .notchFocusRing(radius: 15, outset: 4)
+                    .background(NotchPalette.surface1, in: searchShape)
+                    .overlay(searchShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
                     .keyboardShortcut("n", modifiers: .command)
                     .accessibilityLabel(newNoteHelpText)
                     .help(newNoteHelpText + " (⌘N)")
-                    .onHover { isNewNoteHovered = $0 }
                 }
 
                 CategoryFilterBar(
@@ -243,7 +242,7 @@ public struct NotesWorkspaceView: View {
         if let note = selectedNote {
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: NotchSpace.xs) {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 2) {
                         TextField("笔记标题", text: titleBinding(for: note.id, fallback: note.title))
                             .textFieldStyle(.plain)
                             .focused($isTitleFocused)
@@ -296,7 +295,7 @@ public struct NotesWorkspaceView: View {
                         }
                     }
                 }
-                .padding(.leading, NotchSpace.lg)
+                .padding(.leading, NotchSpace.md)
                 .padding(.trailing, NotchSpace.sm)
                 .padding(.vertical, 11)
 
@@ -339,7 +338,6 @@ private struct NoteListRow: View {
         HStack(spacing: 2) {
             Button(action: onSelect) {
                 HStack(spacing: NotchSpace.xs) {
-                    NotchMedallion(symbol: "doc.text", isSelected: isSelected)
                     VStack(alignment: .leading, spacing: NotchTheme.sidebarLineSpacing) {
                         Text(note.title.isEmpty ? "未命名笔记" : note.title)
                             .font(isSelected ? NotchType.bodySemibold : NotchType.body)
@@ -359,10 +357,10 @@ private struct NoteListRow: View {
             .help([note.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
 
             ZStack {
-                if isHovering || isSelected {
+                if isHovering {
                     NotchIconButton(
                         systemName: "trash",
-                        tint: isHovering ? NotchPalette.danger : NotchPalette.textTertiary,
+                        tint: NotchPalette.danger,
                         size: 24,
                         helpText: "删除笔记",
                         action: onDelete
@@ -371,10 +369,11 @@ private struct NoteListRow: View {
                 }
             }
             .frame(width: 24, height: 24)
-            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering || isSelected)
-            .allowsHitTesting(isHovering || isSelected)
+            .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
+            .allowsHitTesting(isHovering)
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, 14)
+        .padding(.trailing, NotchSpace.xs)
         .notchSelectionRow(selected: isSelected, hovered: isHovering)
         .onHover { isHovering = $0 }
         .contextMenu {

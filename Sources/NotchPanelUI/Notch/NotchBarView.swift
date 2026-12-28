@@ -191,16 +191,13 @@ public struct NotchBarView: View {
         let strokeColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
         let ringOpacity: Double = isNotifying ? (0.16 + 0.84 * brightness) : 1.0
         let glowColor: Color = isNotifying ? NotchTheme.quotaFull : tierColor
-        // 每圈六段，环径、通知与录音指示位置保持不变。
-        let showEmpty = isExhausted && !isNotifying
-        let dash = CGFloat.pi * pathDiameter / 12
-        let trackColor: Color = showEmpty
-            ? NotchTheme.quotaLow.opacity(0.72)
+        let trackColor: Color = isExhausted && !isNotifying
+            ? NotchTheme.quotaLow.opacity(0.32)
             : Color.white.opacity(remaining == nil ? 0.14 : 0.18)
 
         ZStack {
             Circle()
-                .stroke(trackColor, style: StrokeStyle(lineWidth: lineWidth, dash: showEmpty ? [dash, dash] : []))
+                .stroke(trackColor, lineWidth: lineWidth)
 
             // 保留同一条弧，耗尽时也能从原位置收回。消息拉满和回落沿用通知本身的时序。
             Circle()

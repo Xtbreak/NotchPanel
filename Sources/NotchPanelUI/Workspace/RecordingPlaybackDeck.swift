@@ -21,7 +21,10 @@ struct RecordingPlaybackDeck: View {
     @ViewState private var previewFraction: Double?
 
     var body: some View {
-        VStack(spacing: layout.transportSpacing) {
+        HStack(spacing: layout.isCompact ? 3 : 6) {
+            playButton
+            skipButton(forward: false)
+            clock(current)
             RecordingPlaybackProgress(
                 playbackCurrentTime: $playbackCurrentTime,
                 isLoaded: isLoaded,
@@ -31,9 +34,10 @@ struct RecordingPlaybackDeck: View {
                 samples: samples,
                 onPreview: { previewFraction = $0 }
             )
-            .padding(.horizontal, 1)
-            controls
-                .frame(height: layout.transportControlsHeight)
+            clock(totalDuration)
+            skipButton(forward: true)
+            rateButton
+            volumeButton
         }
         .task(id: audioURL) {
             let peaks = await RecordingWaveformLoader.samples(for: audioURL, count: RecordingWaveGeometry.count)
@@ -50,32 +54,12 @@ struct RecordingPlaybackDeck: View {
         previewFraction.map { $0 * totalDuration } ?? (isLoaded ? playbackCurrentTime : 0)
     }
 
-    private var controls: some View {
-        HStack(spacing: layout.isCompact ? 4 : 8) {
-            HStack(spacing: 3) {
-                Text(NotchFormatters.clockDuration(current))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(NotchPalette.textPrimary)
-                Text("/ " + NotchFormatters.clockDuration(totalDuration))
-                    .foregroundStyle(NotchPalette.textSecondary)
-            }
-            .font(.system(size: layout.isCompact ? 10 : 11))
+    private func clock(_ seconds: TimeInterval) -> some View {
+        Text(NotchFormatters.clockDuration(seconds))
+            .font(NotchType.captionMono)
+            .foregroundStyle(NotchPalette.textSecondary)
             .monospacedDigit()
-            .lineLimit(1)
-            .minimumScaleFactor(0.78)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: layout.isCompact ? 3 : 9) {
-                skipButton(forward: false)
-                playButton
-                skipButton(forward: true)
-            }
             .fixedSize()
-            HStack(spacing: layout.isCompact ? 2 : 7) {
-                rateButton
-                volumeButton
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
     }
 
     private func skipButton(forward: Bool) -> some View {
@@ -86,8 +70,8 @@ struct RecordingPlaybackDeck: View {
             onSeek(min(1, max(0, seconds / totalDuration)))
         } label: {
             Image(systemName: forward ? "goforward.10" : "gobackward.10")
-                .font(.system(size: layout.isCompact ? 15 : 17, weight: .medium))
-                .frame(width: layout.isCompact ? 26 : 30, height: layout.isCompact ? 26 : 30)
+                .font(.system(size: layout.isCompact ? 12 : 13, weight: .medium))
+                .frame(width: layout.isCompact ? 24 : 26, height: layout.isCompact ? 24 : 26)
                 .contentShape(Circle())
         }
         .buttonStyle(RecordingAccessoryStyle())
@@ -101,19 +85,12 @@ struct RecordingPlaybackDeck: View {
         let label = isPlaying ? "暂停播放" : "播放录音"
         return Button(action: onToggle) {
             RecordingTransportGlyph(isPlay: !isPlaying, diameter: layout.discSize)
-                .foregroundStyle(NotchPalette.ink)
-                .frame(width: layout.discSize, height: layout.discSize)
-                .background(hoveringPlay ? NotchPalette.buttonHover : NotchPalette.porcelain, in: Circle())
-                .overlay {
-                    Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 3)
-                        .padding(-3)
-                        .opacity(hoveringPlay ? 1 : 0)
-                        .allowsHitTesting(false)
-                }
+                .foregroundStyle(hoveringPlay ? NotchPalette.accent : NotchPalette.textSecondary)
+                .frame(width: NotchTheme.controlHeight, height: NotchTheme.controlHeight)
                 .contentShape(Circle())
         }
         .buttonStyle(NotchPressStyle(scale: 1))
-        .notchFocusRing(radius: layout.discSize / 2, outset: 2)
+        .notchFocusRing(radius: NotchTheme.controlHeight / 2, outset: 2)
         .help(label)
         .accessibilityLabel(label)
         .onHover { hoveringPlay = $0 }
@@ -127,8 +104,8 @@ struct RecordingPlaybackDeck: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .padding(.horizontal, 7)
-                .frame(minWidth: 32, minHeight: 23)
-                .background(NotchPalette.raised, in: Capsule())
+                .frame(minWidth: 38, minHeight: 26)
+                .overlay(RoundedRectangle(cornerRadius: NotchRadius.s).strokeBorder(NotchPalette.borderHairline))
                 .contentShape(Capsule())
         }
         .buttonStyle(RecordingAccessoryStyle())
@@ -142,7 +119,7 @@ struct RecordingPlaybackDeck: View {
         Button { showVolume.toggle() } label: {
             Image(systemName: playbackVolume <= 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: layout.isCompact ? 12 : 13))
-                .frame(width: layout.isCompact ? 26 : 30, height: layout.isCompact ? 26 : 30)
+                .frame(width: layout.isCompact ? 24 : 26, height: layout.isCompact ? 24 : 26)
                 .contentShape(Circle())
         }
         .buttonStyle(RecordingAccessoryStyle())
@@ -173,7 +150,7 @@ private struct RecordingAccessoryStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textDisabled)
+            .foregroundStyle(isEnabled ? NotchPalette.textSecondary : NotchPalette.textDisabled)
             .background(hovering && isEnabled ? NotchPalette.hoverOverlay : .clear, in: Capsule())
             .opacity(configuration.isPressed ? 0.7 : 1)
             .onHover { hovering = $0 }

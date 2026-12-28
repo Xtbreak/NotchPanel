@@ -21,8 +21,6 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
     public func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSScrollView()
         scrollView.configureNotchEditorScrolling()
-        // 只缩短轨道，避开工作台右下圆角，正文仍使用完整视口。
-        scrollView.scrollerInsets = NSEdgeInsets(top: 0, left: 0, bottom: NotchSpace.sm, right: 0)
 
         let textStorage = NSTextStorage()
         let layoutManager = LiveMarkdownLayoutManager()

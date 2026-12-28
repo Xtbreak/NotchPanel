@@ -25,7 +25,7 @@ public enum CategoryFilterSelection: Hashable {
     }
 }
 
-/// 类别按钮保持 24pt，仅在超宽时为原生轨道留出空间，复用分隔线上方的留白。
+/// 分类较多时横向滚动，管理按钮保留在右侧。
 struct CategoryFilterBar: View {
     @Bindable var store: AppStore
     let scope: ContentCategoryScope
@@ -33,7 +33,7 @@ struct CategoryFilterBar: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.recordingLayout) private var recordingLayout
-    @ViewState private var scrollerStyle = NSScroller.preferredScrollerStyle
+    @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var isManagerOpen = false
     @ViewState private var isManagerHovered = false
     @ViewState private var anchorView: NSView?
@@ -47,13 +47,9 @@ struct CategoryFilterBar: View {
             ViewThatFits(in: .horizontal) {
                 chips.fixedSize(horizontal: true, vertical: false)
                 ScrollViewReader { proxy in
-                    let track = NSScroller.scrollerWidth(for: .regular, scrollerStyle: scrollerStyle)
-                    let lowerInset = scrollerStyle == .overlay ? track : 0
                     ScrollView(.horizontal) { chips }
                         .notchScroll(.horizontal)
-                        .contentMargins(.bottom, lowerInset, for: .scrollContent)
-                        .frame(height: NotchTheme.controlHeight + track)
-                        .padding(.bottom, -NotchSpace.xs)
+                        .frame(height: 26)
                         .onChange(of: selection, initial: true) { _, current in
                             proxy.scrollTo(current, anchor: current == .all ? .leading : nil)
                         }
@@ -64,12 +60,21 @@ struct CategoryFilterBar: View {
             Button {
                 if isManagerOpen { closeManager() } else { openManager() }
             } label: {
-                NotchMedallion(
-                    symbol: "slider.horizontal.3",
-                    isSelected: isManagerOpen,
-                    tint: isManagerHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary,
-                    size: 24
-                )
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(isManagerOpen ? NotchPalette.accent : NotchPalette.textSecondary)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        isManagerOpen ? NotchPalette.selectedTint : (isManagerHovered ? NotchPalette.surface2 : NotchPalette.surface1),
+                        in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
+                            .strokeBorder(
+                                isManagerOpen ? NotchPalette.accent.opacity(0.35) : NotchPalette.borderColor(for: contrast),
+                                lineWidth: 0.65
+                            )
+                    )
                 .background(EditorPanelAnchor { anchorView = $0 })
                 .contentShape(Circle())
             }
@@ -78,10 +83,7 @@ struct CategoryFilterBar: View {
             .onHover { isManagerHovered = $0 }
             .accessibilityLabel("筛选与管理类别")
             .help("筛选与管理类别")
-            .frame(height: NotchTheme.controlHeight)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
-            scrollerStyle = NSScroller.preferredScrollerStyle
+            .frame(height: 26)
         }
         .onDisappear { closeManager() }
         .onReceive(NotificationCenter.default.publisher(for: .notchClosePopovers)) { _ in
@@ -98,8 +100,9 @@ struct CategoryFilterBar: View {
     private var recordingChipWidth: CGFloat? {
         guard scope == .recording else { return nil }
         let width = recordingLayout.sidebarWidth - 2 * recordingLayout.padding
-        let available = width - 2 * 3 - 24 - NotchSpace.xxs
-        return max(28, floor((available - 4 * 2) / 5))
+        // 分类管理与搜索各占 22 点，各自与分类列表相距 4 点。
+        let available = width - 2 * (22 + NotchSpace.xxs)
+        return max(25, floor((available - 4 * 2) / 5))
     }
 
     private var chips: some View {
@@ -195,23 +198,21 @@ private struct CategoryFilterChipButton: View {
     @ViewState private var isHovered = false
 
     var body: some View {
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Button(action: action) {
             Text(title)
-                .font(NotchType.captionSemibold)
-                .foregroundStyle(isSelected ? NotchPalette.actionText :
+                .font(isSelected ? NotchType.captionSemibold : NotchType.captionMedium)
+                .foregroundStyle(isSelected ? NotchPalette.accent :
                                     (isHovered ? NotchPalette.textPrimary : NotchPalette.textSecondary))
                 .lineLimit(1)
                 .padding(.horizontal, recordingWidth == nil ? NotchSpace.xs : 2)
                 .frame(minWidth: recordingWidth, maxWidth: recordingWidth == nil ? nil : 120)
-                .frame(height: 24)
+                .frame(height: 22)
                 .background {
-                    shape.fill(isSelected ? NotchPalette.selectionFill : LinearGradient(
-                        colors: [NotchPalette.hoverOverlay], startPoint: .top, endPoint: .bottom
-                    ))
+                    shape.fill(isSelected ? NotchPalette.selectedTint : NotchPalette.hoverOverlay)
                         .opacity(isSelected || isHovered ? 1 : 0)
                     let strong = contrast == .increased
-                    shape.strokeBorder(NotchPalette.accent.opacity(isHovered ? 0.88 : strong ? 0.60 : 0.10), lineWidth: 1)
+                    shape.strokeBorder(NotchPalette.accent.opacity(isHovered ? 0.88 : strong ? 0.60 : 0.26), lineWidth: 1)
                         .opacity(isSelected ? 1 : 0)
                 }
                 .contentShape(shape)
@@ -248,7 +249,7 @@ struct CategoryPickerButton: View {
     }
 
     var body: some View {
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         Button {
             if isOpen { closePicker() } else { openPicker() }
         } label: {
@@ -267,12 +268,12 @@ struct CategoryPickerButton: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(isOpen ? NotchPalette.textPrimary : NotchPalette.textTertiary)
             }
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 9)
             .frame(maxWidth: 132, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .fixedSize(horizontal: true, vertical: false)
             .background(
                 ZStack {
-                    shape.fill(isOpen ? NotchPalette.rowSelection : NotchPalette.surface2)
+                    shape.fill(isOpen ? NotchPalette.rowSelection : NotchPalette.surface1)
                     if isHovered && !isOpen {
                         shape.fill(NotchPalette.hoverOverlay)
                     }

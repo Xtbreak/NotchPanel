@@ -27,8 +27,12 @@ struct RecordingDetailStageView: View {
         } else if let selected = store.recordings.first(where: { $0.id == store.selectedRecordingID }) {
             selectedRecordingStage(selected)
         } else {
-            // 首次录音及空筛选也保持同一张卡片，不展示上次的转写或计时。
-            RecordingLiveTranscriptView(store: store, standby: true)
+            NotchEmptyStateView(
+                symbolName: "waveform",
+                message: store.recordings.isEmpty ? "点击左侧按钮开始录制第一条录音" : "选择一条录音查看转写详情",
+                actionTitle: store.recordings.isEmpty ? "开始录音" : nil,
+                action: store.recordings.isEmpty ? { Task { await store.startRecording() } } : nil
+            )
         }
     }
 
@@ -36,7 +40,6 @@ struct RecordingDetailStageView: View {
         let isLoaded = activePlaybackRecordingID == item.id
         let totalDuration = isLoaded && playbackDuration > 0 ? playbackDuration : max(item.durationSeconds, 0)
         let hasTranscript = item.transcript.contains { !$0.isWhitespace }
-        let canSummarize = hasTranscript && item.processingStatus != .transcribing
         let emptyMessage = item.processingStatus == .transcribing ? "正在完成转写…" : "暂无转写内容"
 
         return RecordingStageLayout {
@@ -55,37 +58,18 @@ struct RecordingDetailStageView: View {
                 onCycleRate: onCyclePlaybackRate
             )
             .id(item.id)
-        } sectionHeader: {
-            HStack(spacing: NotchSpace.xs) {
-                Text("转写正文")
-                    .font(NotchType.headline)
-                    .foregroundStyle(NotchPalette.textPrimary)
-                Spacer(minLength: 0)
-                Button {
-                    store.openRecordingSummarySheet(for: item.id)
-                } label: {
-                    HStack(spacing: 6) {
-                        NotchSymbol(name: "sparkles", color: canSummarize ? NotchPalette.ink : NotchPalette.textDisabled)
-                            .accessibilityHidden(true)
-                        Text("总结到笔记").lineLimit(1)
-                    }
-                }
-                .buttonStyle(NotchButtonStyle(role: .primary))
-                .fixedSize()
-                .disabled(!canSummarize)
-                .help(canSummarize ? "选择总结样式并生成笔记" : emptyMessage)
-            }
         } transcript: {
             ScrollView(.vertical) {
                 Text(verbatim: hasTranscript ? item.transcript : emptyMessage)
                     .font(NotchType.reading)
-                    .lineSpacing(NotchType.readingSpacing)
+                    .lineSpacing(6)
                     .foregroundStyle(hasTranscript ? NotchPalette.textPrimary : NotchPalette.textTertiary)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, NotchSpace.xxs)
                     .padding(.bottom, NotchSpace.md)
             }
-            .notchScroll(trailingGutter: NotchSpace.sm)
+            .notchScroll()
             .id(item.id)
         }
         .onChange(of: item.id) { _, _ in
@@ -94,13 +78,15 @@ struct RecordingDetailStageView: View {
     }
 
     private func headerSection(for item: RecordingItem, hasTranscript: Bool) -> some View {
-        HStack(alignment: .center, spacing: NotchSpace.xs) {
+        let canSummarize = hasTranscript && item.processingStatus != .transcribing
+        let emptyMessage = item.processingStatus == .transcribing ? "正在完成转写…" : "暂无转写内容"
+        return HStack(alignment: .top, spacing: NotchSpace.xs) {
             VStack(alignment: .leading, spacing: NotchSpace.xxs) {
                 if editingTitleRecordingID == item.id {
                     TextField("录音标题", text: $draftTitle)
                         .lineLimit(1)
                         .textFieldStyle(.plain)
-                        .font(.system(size: layout.isCompact ? 16 : 18, weight: .semibold))
+                        .font(NotchType.title)
                         .foregroundStyle(NotchPalette.textPrimary)
                         .focused($isTitleFieldFocused)
                         .padding(.horizontal, NotchSpace.xxs)
@@ -124,7 +110,7 @@ struct RecordingDetailStageView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text(item.title)
-                                .font(.system(size: layout.isCompact ? 16 : 18, weight: .semibold))
+                                .font(NotchType.title)
                                 .minimumScaleFactor(0.89)
                                 .foregroundStyle(NotchPalette.textPrimary)
                                 .lineLimit(1)
@@ -163,7 +149,6 @@ struct RecordingDetailStageView: View {
                 .foregroundStyle(NotchPalette.textSecondary)
                 .padding(.leading, NotchSpace.xxs)
             }
-            .padding(.leading, -NotchSpace.xxs)
 
             Spacer(minLength: NotchSpace.xs)
 
@@ -175,6 +160,20 @@ struct RecordingDetailStageView: View {
                 ) { chosen in
                     store.assignRecordingCategory(id: item.id, category: chosen)
                 }
+
+                Button {
+                    store.openRecordingSummarySheet(for: item.id)
+                } label: {
+                    HStack(spacing: 6) {
+                        NotchSymbol(name: "doc.text", color: canSummarize ? NotchPalette.accent : NotchPalette.textDisabled)
+                            .accessibilityHidden(true)
+                        Text("总结到笔记").lineLimit(1)
+                    }
+                }
+                .buttonStyle(NotchButtonStyle(role: .primary))
+                .fixedSize()
+                .disabled(!canSummarize)
+                .help(canSummarize ? "选择总结样式并生成笔记" : emptyMessage)
 
                 Menu {
                     Button("智能命名", systemImage: "sparkles") {
@@ -202,7 +201,7 @@ struct RecordingDetailStageView: View {
                 .menuIndicator(.hidden)
                 .frame(width: NotchTheme.controlHeight, height: NotchTheme.controlHeight)
                 .contentShape(Circle())
-                .background(isMenuHovered ? NotchPalette.surface3 : NotchPalette.surface1, in: Circle())
+                .background(isMenuHovered ? NotchPalette.hoverOverlay : Color.clear, in: RoundedRectangle(cornerRadius: NotchRadius.s))
                 .onHover { isMenuHovered = $0 }
                 .help("更多操作")
                 .accessibilityLabel("更多录音操作")

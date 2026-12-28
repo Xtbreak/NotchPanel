@@ -160,7 +160,7 @@ private struct CategoryInlineCreatorField: View {
     var body: some View {
         let length = text.trimmingCharacters(in: .whitespacesAndNewlines).count
         let overLimit = length > 16
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         HStack(spacing: 6) {
             Image(systemName: "plus")
                 .font(NotchType.captionSemibold)
@@ -219,7 +219,7 @@ struct CategoryPickerPopoverView: View {
                         }
                     }
                 }
-                .notchScroll(trailingGutter: NotchSpace.xxs)
+                .notchScroll()
                 .onAppear {
                     if let selectedCategory { proxy.scrollTo(selectedCategory) }
                 }
@@ -288,7 +288,7 @@ struct CategoryManagerPopoverView: View {
                 Spacer()
                 Text("\(categories.count) 个")
                     .font(NotchType.captionMono)
-                    .foregroundStyle(NotchPalette.textTertiary)
+                    .foregroundStyle(NotchPalette.popoverMetadata)
             }
             .padding(.horizontal, NotchSpace.xxs)
 
@@ -310,7 +310,7 @@ struct CategoryManagerPopoverView: View {
                         .id(CategoryFilterSelection.unassigned)
                     }
                 }
-                .notchScroll(trailingGutter: NotchSpace.xxs)
+                .notchScroll()
                 .onAppear { proxy.scrollTo(selection) }
                 .onChange(of: categories) { previous, current in
                     guard current.count > previous.count else { return }
@@ -340,7 +340,7 @@ struct CategoryManagerPopoverView: View {
                 Spacer()
                 Text("\(count)")
                     .font(NotchType.captionMono)
-                    .foregroundStyle(NotchPalette.textTertiary)
+                    .foregroundStyle(NotchPalette.popoverMetadata)
                     .padding(.trailing, 60)
             }
             .padding(.horizontal, NotchSpace.xs)
@@ -385,8 +385,8 @@ struct CategoryManagerPopoverView: View {
             }
             .padding(.horizontal, NotchSpace.xs)
             .frame(height: NotchTheme.controlHeight)
-            .background(NotchPalette.inset, in: Capsule(style: .circular))
-            .overlay(Capsule(style: .circular).strokeBorder(issue == nil ? NotchPalette.focusColor(for: contrast) : NotchPalette.danger, lineWidth: 1))
+            .background(NotchPalette.inset, in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous).strokeBorder(issue == nil ? NotchPalette.focusColor(for: contrast) : NotchPalette.danger, lineWidth: 1))
         } else {
             HStack(spacing: 6) {
                 Button {
@@ -407,13 +407,13 @@ struct CategoryManagerPopoverView: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .help(category)
 
-                Text("\(count)").font(NotchType.captionMono).foregroundStyle(NotchPalette.textTertiary)
+                Text("\(count)").font(NotchType.captionMono).foregroundStyle(NotchPalette.popoverMetadata)
                 NotchIconButton(systemName: "pencil", size: 24, helpText: "重命名「\(category)」") {
                     renameDraft = category
                     editingCategory = category
                     DispatchQueue.main.async { isRenameFocused = true }
                 }
-                NotchIconButton(systemName: "trash", tint: hovered ? NotchPalette.danger : NotchPalette.textTertiary,
+                NotchIconButton(systemName: "trash", tint: hovered ? NotchPalette.danger : NotchPalette.popoverMetadata,
                                 size: 24, helpText: "删除「\(category)」，保留内容") {
                     if selection == .named(category) { selection = .all }
                     store.deleteCategory(category, scope: scope)

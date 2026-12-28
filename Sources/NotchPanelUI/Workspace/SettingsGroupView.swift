@@ -20,7 +20,7 @@ struct SettingsGroupCard<Content: View>: View {
     init(
         _ title: String,
         isDisabled: Bool = false,
-        spacing: CGFloat = NotchSpace.xs,
+        spacing: CGFloat = 6,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.title = title
@@ -32,16 +32,17 @@ struct SettingsGroupCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
             Text(title)
-                .font(NotchType.calloutSemibold)
-                .foregroundStyle(NotchPalette.textSecondary)
+                .font(NotchType.captionMedium)
+                .foregroundStyle(NotchPalette.textTertiary)
+                .padding(.leading, NotchSpace.xxs)
                 .accessibilityAddTraits(.isHeader)
 
             VStack(alignment: .leading, spacing: 0) {
                 content()
             }
-            .padding(.horizontal, NotchSpace.md)
+            .padding(.horizontal, NotchSpace.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .obsidianCard(cornerRadius: NotchRadius.l)
+            .obsidianCard(cornerRadius: NotchRadius.m)
             .disabled(isDisabled)
             .accessibilityElement(children: .contain)
         }
@@ -63,21 +64,32 @@ struct SettingsRowDivider: View {
 struct SettingsFormRow<Trailing: View>: View {
     let title: String
     let subtitle: String?
+    let hint: String?
     @ViewBuilder let trailing: () -> Trailing
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(_ title: String, subtitle: String? = nil, hint: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
+        self.hint = hint
         self.trailing = trailing
     }
 
     var body: some View {
         HStack(spacing: NotchSpace.sm) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(NotchType.bodyMedium)
-                    .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                HStack(spacing: 5) {
+                    Text(title)
+                        .font(NotchType.bodyMedium)
+                        .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
+                    if let hint {
+                        Image(systemName: "info.circle")
+                            .font(NotchType.callout)
+                            .foregroundStyle(NotchPalette.textTertiary)
+                            .help(hint)
+                            .accessibilityHidden(true)
+                    }
+                }
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(NotchType.calloutRegular)
@@ -88,6 +100,7 @@ struct SettingsFormRow<Trailing: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            .accessibilityHint(hint ?? "")
             trailing()
                 .fixedSize(horizontal: true, vertical: false)
         }
@@ -105,9 +118,12 @@ struct SettingsSwitch: View {
     var body: some View {
         HStack(spacing: NotchSpace.xs) {
             if showsStatus {
+                Circle().fill(isOn ? NotchPalette.success : NotchPalette.textTertiary)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
                 Text(isOn ? "已开启" : "已关闭")
                     .font(NotchType.callout)
-                    .foregroundStyle(NotchPalette.textSecondary)
+                    .foregroundStyle(isOn ? NotchPalette.success : NotchPalette.textSecondary)
                     .accessibilityHidden(true)
             }
             Toggle(title, isOn: $isOn)
@@ -127,7 +143,7 @@ struct SettingsInsetControl: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
-        let shape = Capsule(style: .circular)
+        let shape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         let border = disabled ? NotchPalette.separatorColor(for: contrast)
             : (focused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast, strong: hovered))
         content

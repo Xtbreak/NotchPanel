@@ -75,7 +75,10 @@ public struct HotkeyRecorderControl: View {
 
     public var body: some View {
         HStack(spacing: NotchSpace.xs) {
-            VStack(alignment: .leading, spacing: 3) {
+            let labelLayout = status == .listening && subtitle == nil
+                ? AnyLayout(HStackLayout(spacing: NotchSpace.xs))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+            labelLayout {
                 Text(title)
                     .font(NotchType.bodyMedium)
                     .foregroundStyle(NotchPalette.textPrimary)
@@ -168,7 +171,8 @@ public struct HotkeyRecorderControl: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.86)
                     .padding(.horizontal, NotchSpace.xs)
-                    .frame(width: allowFnModes ? 86 : 132)
+                    .frame(minWidth: 42, maxWidth: allowFnModes ? 86 : 132)
+                    .fixedSize(horizontal: true, vertical: false)
                     .modifier(SettingsInsetControl())
                     .help(label)
             }
