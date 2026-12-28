@@ -4,7 +4,6 @@ import SwiftUI
 
 public struct SettingsWorkspaceView: View {
     @Bindable public var store: AppStore
-    public let onOpenAPIConfig: () -> Void
     private let compact: Bool
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -15,10 +14,10 @@ public struct SettingsWorkspaceView: View {
     @FocusState private var focusedSection: SettingsSection?
     @FocusState private var sidebarFocused: Bool
 
-    public init(store: AppStore, compact: Bool = false, onOpenAPIConfig: @escaping () -> Void) {
+    public init(store: AppStore, compact: Bool = false) {
         self.store = store
         self.compact = compact
-        self.onOpenAPIConfig = onOpenAPIConfig
+        _selectedSection = ViewState(initialValue: store.openAudioSettings ? .audio : .general)
     }
 
     private enum SettingsGroup: CaseIterable {
@@ -78,31 +77,39 @@ public struct SettingsWorkspaceView: View {
                     .accessibilityHidden(true)
             }
 
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: NotchSpace.md) {
-                    switch selectedSection {
-                    case .general:
-                        generalSection
-                    case .audio:
-                        audioSection
-                    case .clipboard:
-                        SettingsMonitorAndDataSections(store: store, page: .clipboard)
-                    case .agentMonitor:
-                        SettingsAgentMonitorSection(store: store)
-                    case .permissions:
-                        SettingsMonitorAndDataSections(store: store, page: .permissions)
-                    case .files:
-                        SettingsMonitorAndDataSections(store: store, page: .files)
+            ScrollViewReader { reader in
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: NotchSpace.md) {
+                        switch selectedSection {
+                        case .general:
+                            generalSection
+                        case .audio:
+                            audioSection
+                        case .clipboard:
+                            SettingsMonitorAndDataSections(store: store, page: .clipboard)
+                        case .agentMonitor:
+                            SettingsAgentMonitorSection(store: store)
+                        case .permissions:
+                            SettingsMonitorAndDataSections(store: store, page: .permissions)
+                        case .files:
+                            SettingsMonitorAndDataSections(store: store, page: .files)
+                        }
+                    }
+                    .padding(.horizontal, NotchSpace.md)
+                    .padding(.vertical, compact ? 6 : NotchSpace.md)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .notchScroll()
+                .notchPageChange(id: selectedSection, index: SettingsSection.allCases.firstIndex(of: selectedSection), axis: .vertical)
+                .clipped()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear {
+                    if store.openAudioSettings {
+                        store.openAudioSettings = false
+                        reader.scrollTo("cloud-services", anchor: .top)
                     }
                 }
-                .padding(.horizontal, NotchSpace.md)
-                .padding(.vertical, compact ? 6 : NotchSpace.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .notchScroll()
-            .notchPageChange(id: selectedSection, index: SettingsSection.allCases.firstIndex(of: selectedSection), axis: .vertical)
-            .clipped()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: store.isWorkspaceExpanded) { _, expanded in
             if !expanded { HotkeyRecorderControl.cancelCapture() }
@@ -335,14 +342,8 @@ public struct SettingsWorkspaceView: View {
                 }
             }
 
-            SettingsGroupCard("云端服务") {
-                SettingsFormRow("语音转写与命名 API", subtitle: apiConfigSummaryText) {
-                    Button("配置 API…") {
-                        onOpenAPIConfig()
-                    }
-                    .buttonStyle(NotchButtonStyle(role: .secondary))
-                }
-            }
+            InlineAPISettings(store: store)
+                .id("cloud-services")
         }
     }
 
@@ -366,15 +367,5 @@ public struct SettingsWorkspaceView: View {
     private var deviceLabel: String {
         let uid = store.settings.audio.preferredInputDeviceUID ?? ""
         return deviceOptions.first { $0.value == uid }?.title ?? "设备不可用"
-    }
-
-    private var apiConfigSummaryText: String {
-        let asrPart = store.settings.asr.enabled
-            ? (store.hasASRKey ? "转写已开启" : "转写未填密钥")
-            : "转写已关闭"
-        let namingPart = store.settings.naming.enabled
-            ? (store.hasNamingKey ? "命名已开启" : "命名未填密钥")
-            : "命名已关闭"
-        return "\(asrPart) · \(namingPart)"
     }
 }

@@ -95,9 +95,12 @@ struct StorageTests {
             try await store.upsert(b)
             try await store.upsert(a)
             a.transcript = "转写"
+            a.transcriptSegments = [.init(text: "转", start: 0.08, end: 0.65), .init(text: "写", start: 0.74)]
             a.processingStatus = .failed("超时")
             try await store.upsert(a)
             #expect(try await store.loadAll() == [b, a])
+            let reopened = SQLiteRecordingStore(database: try SQLiteDatabase(baseDir: root))
+            #expect(try await reopened.loadAll() == [b, a])
             try await store.delete(id: a.id)
             #expect(!FileManager.default.fileExists(atPath: url.path))
             #expect(try await store.loadAll() == [b])
@@ -200,7 +203,7 @@ struct StorageTests {
     }
 }
 
-private final class KeychainSpy: KeychainIO {
+final class KeychainSpy: KeychainIO {
     struct State {
         var items: [String: (data: Data, comment: String)] = [:]
         var attributeReads: [String] = []

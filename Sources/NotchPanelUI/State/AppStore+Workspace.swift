@@ -158,6 +158,14 @@ extension AppStore {
         persistClipboard { try await $0.setPinned(pinned, id: id) }
     }
 
+    public func setClipboardFavorite(id: UUID, note: String?) {
+        guard acceptsEdits, let index = clipboardItems.firstIndex(where: { $0.id == id }) else { return }
+        let value = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clipboardItems[index].favoriteNote != value else { return }
+        clipboardItems[index].favoriteNote = value
+        persistClipboard { try await $0.setFavoriteNote(value, id: id) }
+    }
+
     public func deleteClipboardItem(id: UUID) {
         guard acceptsEdits else { return }
         clipboardItems.removeAll { $0.id == id }
@@ -167,8 +175,8 @@ extension AppStore {
     public func clearUnpinnedClipboard() {
         guard acceptsEdits else { return }
         let cutoff = Date()
-        clipboardItems.removeAll { !$0.isPinned && $0.createdAt <= cutoff }
-        persistClipboard(success: "已清空未置顶剪贴板历史") {
+        clipboardItems.removeAll { !$0.isProtected && $0.createdAt <= cutoff }
+        persistClipboard(success: "已清空普通历史，已保留置顶和收藏") {
             try await $0.clearUnpinned(through: cutoff)
         }
     }
@@ -183,7 +191,9 @@ extension AppStore {
             return
         }
         if normalized.naming != settings.naming || normalized.asr != settings.asr {
-            guard normalized.naming.baseURL == settings.naming.baseURL, normalized.asr.region == settings.asr.region else {
+            guard normalized.naming.baseURL == settings.naming.baseURL,
+                  normalized.asr.provider == settings.asr.provider, normalized.asr.region == settings.asr.region,
+                  normalized.asr.profileID == settings.asr.profileID, normalized.asr.profiles == settings.asr.profiles else {
                 showNotice("请在 API 配置中更新服务地址和密钥")
                 return
             }

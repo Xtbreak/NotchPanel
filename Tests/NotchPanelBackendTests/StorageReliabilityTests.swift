@@ -117,6 +117,55 @@ struct StorageReliabilityTests {
         #expect(try await store.loadRecent(limit: 50).count == pins.count)
     }
 
+    @Test("收藏独立于置顶，备注不改原文，重启、清理和迁移都保留图文收藏")
+    func clipboardFavoritesSurviveRetentionAndMigration() async throws {
+        let root = try temporaryRoot()
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appendingPathComponent("source")
+        let target = root.appendingPathComponent("target")
+        let store = SQLiteClipboardStore(database: try SQLiteDatabase(baseDir: source))
+        var image = ClipboardItem(kind: .image, imageRelativePath: "clipboard-images/a.png", createdAt: .distantPast)
+        let url = store.imageFileURL(for: "clipboard-images/a.png")
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data([2, 4, 8])
+        try bytes.write(to: url)
+        try await store.save(image, maxItems: 1)
+        try await store.setFavoriteNote("", id: image.id)
+        try await store.setPinned(true, id: image.id)
+        try await store.setFavoriteNote("设计参考📐", id: image.id)
+        try await store.setPinned(false, id: image.id)
+        image.favoriteNote = "设计参考📐"
+        var text = ClipboardItem(kind: .text, textContent: "原始\n内容", createdAt: .init(timeIntervalSince1970: 10),
+                                 isPinned: true, favoriteNote: "备注")
+        try await store.save(text, maxItems: 1)
+        try await store.setFavoriteNote(nil, id: text.id)
+        text.favoriteNote = nil
+        #expect(try await store.lookup(id: text.id) == text)
+        let latest = ClipboardItem(kind: .text, textContent: "最新", createdAt: .init(timeIntervalSince1970: 30))
+        let older = ClipboardItem(kind: .text, textContent: "旧", createdAt: .init(timeIntervalSince1970: 20))
+        try await store.save(older, maxItems: 1)
+        try await store.save(latest, maxItems: 1)
+        #expect(try await store.lookup(id: older.id) == nil)
+        let reopened = SQLiteClipboardStore(database: try SQLiteDatabase(baseDir: source))
+        #expect(try await reopened.loadRecent(limit: 1) == [text, latest, image])
+        #expect(try await reopened.loadRecent(limit: 0) == [text, image])
+        try await reopened.clearUnpinned(through: .distantFuture)
+        #expect(try await reopened.loadRecent(limit: 10) == [text, image])
+        let directory = LiveDataDirectoryService(currentDirectoryURL: source, defaults: EphemeralPreferences())
+        _ = try await directory.switchDirectory(to: target, migrateExisting: true)
+        let moved = SQLiteClipboardStore(database: try SQLiteDatabase(baseDir: target))
+        #expect(try await moved.loadRecent(limit: 10) == [text, image])
+        try await moved.clearAll()
+        let movedURL = moved.imageFileURL(for: "clipboard-images/a.png")
+        #expect(try Data(contentsOf: movedURL) == bytes)
+        try await moved.setFavoriteNote(nil, id: image.id)
+        #expect(try Data(contentsOf: movedURL) == bytes)
+        try await moved.clearAll()
+        #expect(!fm.fileExists(atPath: movedURL.path))
+        await #expect(throws: StorageError.self) { try await moved.setFavoriteNote("迟到编辑", id: image.id) }
+        #expect(try await moved.loadRecent(limit: 10) == [text])
+    }
+
     @Test func unpinAndRepinAtCapacityKeepMediaAndNeverRestoreDeletedRow() async throws {
         let root = try temporaryRoot()
         defer { try? fm.removeItem(at: root) }

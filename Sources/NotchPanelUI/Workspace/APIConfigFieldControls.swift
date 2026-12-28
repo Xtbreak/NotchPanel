@@ -2,7 +2,7 @@ import AppKit
 import NotchPanelCore
 import SwiftUI
 
-/// API 弹窗专用暗色凹槽普通文本输入框（28pt 统一高度，聚焦态使用工作台强调色）。
+/// API 高级设置的普通文本输入框。
 struct ObsidianAPITextField: View {
     let placeholder: String
     @Binding var text: String
@@ -27,6 +27,39 @@ struct ObsidianAPITextField: View {
     }
 }
 
+struct APIServiceDisclosure: View {
+    let title: String
+    @Binding var expanded: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var hovered = false
+
+    var body: some View {
+        Button {
+            withAnimation(reduceMotion ? nil : NotchMotion.fast) { expanded.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .frame(width: 12)
+                    .foregroundStyle(hovered ? NotchPalette.accent : NotchPalette.textSecondary)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(NotchType.bodyMedium)
+                    .foregroundStyle(NotchPalette.textPrimary)
+            }
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .fixedSize()
+        .buttonStyle(NotchPressStyle(scale: 1))
+        .notchFocusRing(radius: NotchRadius.xs)
+        .onHover { hovered = $0 }
+        .accessibilityValue(expanded ? "已展开" : "已折叠")
+        .help(expanded ? "收起高级设置" : "展开高级设置")
+    }
+}
+
 /// API 密钥输入框：已存 Keychain 且未编辑时以圆点占位符占满，聚焦清空待替换，留空失焦还原占位，绝不回显明文。
 struct ObsidianAPISecretField: View {
     let emptyPlaceholder: String
@@ -34,6 +67,7 @@ struct ObsidianAPISecretField: View {
     let hasSavedSecret: Bool
     let disabled: Bool
 
+    @Environment(\.isEnabled) private var isEnabled
     @FocusState private var isFocused: Bool
     @ViewState private var isHovered = false
 
@@ -65,10 +99,9 @@ struct ObsidianAPISecretField: View {
                         .foregroundStyle(NotchPalette.textSecondary)
                         .lineLimit(1)
                     Spacer(minLength: NotchSpace.xxs)
-                    Text(disabled ? "已停用" : "点击替换")
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textTertiary)
-                        .lineLimit(1)
+                    Image(systemName: "pencil")
+                        .font(NotchType.callout)
+                        .foregroundStyle(isHovered ? NotchPalette.accent : NotchPalette.textTertiary)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -77,10 +110,11 @@ struct ObsidianAPISecretField: View {
         .padding(.horizontal, NotchSpace.sm)
         .modifier(SettingsInsetControl(focused: isFocused, hovered: isHovered, disabled: disabled))
         .onTapGesture {
-            if !disabled { isFocused = true }
+            if isEnabled && !disabled { isFocused = true }
         }
-        .onHover { isHovered = $0 && !disabled }
-        .iBeamCursor(enabled: !disabled)
+        .onHover { isHovered = $0 && isEnabled && !disabled }
+        .iBeamCursor(enabled: isEnabled && !disabled)
+        .opacity(isEnabled && !disabled ? 1 : 0.55)
     }
 }
 

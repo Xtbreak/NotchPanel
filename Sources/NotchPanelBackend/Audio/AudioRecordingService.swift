@@ -86,6 +86,7 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
             active.timer?.cancel()
             active.paused = true
             active.recorder.pause()
+            active.markPCMPause()
             events.yield(.paused(sessionID: active.id))
         }
     }
@@ -125,7 +126,7 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
         }
     }
 
-    public func pcmStream(for sessionID: UUID) -> AsyncStream<Data> {
+    public func pcmStream(for sessionID: UUID) -> AsyncStream<RecordingPCMChunk> {
         control.sync {
             guard let active, active.id == sessionID, let pcm = active.pcm else {
                 return AsyncStream { $0.finish() }
@@ -139,7 +140,8 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
         let recorder: M4AAssetRecorder
         let mic: AVEngineMicCapture?
         let system: (any SystemCapture)?
-        let pcm: (stream: AsyncStream<Data>, continuation: AsyncStream<Data>.Continuation)?
+        let pcm: (stream: AsyncStream<RecordingPCMChunk>, continuation: AsyncStream<RecordingPCMChunk>.Continuation)?
+        private var pcmByteOffset = 0
         var mixer: DualTrackAudioMixer
         private var meter = AudioMeterWindow()
         var timer: DispatchSourceTimer?
@@ -167,13 +169,21 @@ public final class LiveAudioRecordingService: AudioRecordingServiceProtocol, @un
             system?.ring.discard()
         }
 
+        func markPCMPause() {
+            pcm?.continuation.yield(.init(pauseAt: pcmByteOffset))
+        }
+
         func drain(events: AsyncStream<AudioRecorderEvent>.Continuation, flush: Bool = false) throws {
             let output = mixer.mix(microphone: mic?.ring.read() ?? [],
                                    systemAudio: system?.ring.read() ?? [],
                                    emitPCM: pcm != nil, flush: flush)
             guard !output.stereo.isEmpty || flush else { return }
             try recorder.append(output.stereo)
-            if !output.pcm.isEmpty { pcm?.continuation.yield(output.pcm) }
+            // 先标记在文件中的位置，再进有界队列。暂停时没有 drain，丢包也不会压缩下一段的时间。
+            if !output.pcm.isEmpty, let pcm {
+                pcm.continuation.yield(.init(data: output.pcm, byteOffset: pcmByteOffset))
+                pcmByteOffset += output.pcm.count
+            }
             if let level = meter.consume(mic: output.mic.peak, system: output.system.peak,
                                          mixed: output.mixed.peak, flush: flush, sessionID: id) {
                 events.yield(level)

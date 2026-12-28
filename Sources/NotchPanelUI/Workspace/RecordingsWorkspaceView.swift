@@ -43,7 +43,7 @@ public struct RecordingsWorkspaceView: View {
                 playbackDuration: playbackDuration,
                 playbackRate: playbackRate,
                 onTogglePlayback: { togglePlayback(for: $0) },
-                onSeekPlayback: { item, fraction in seekPlayback(for: item, toFraction: fraction) },
+                onSeekPlayback: { item, target in seekPlayback(for: item, to: target) },
                 onCyclePlaybackRate: { cyclePlaybackRate() },
                 playbackVolume: $playbackVolume
             )
@@ -118,14 +118,14 @@ public struct RecordingsWorkspaceView: View {
         startPlaybackProgressLoop()
     }
 
-    private func seekPlayback(for item: RecordingItem, toFraction fraction: Double) {
-        guard let player = loadPlayerIfNeeded(for: item) else { return }
-        let clamped = min(1, max(0, fraction))
+    private func seekPlayback(for item: RecordingItem, to destination: RecordingSeekTarget) -> Bool {
+        guard let player = loadPlayerIfNeeded(for: item) else { return false }
         let total = player.duration > 0 ? player.duration : item.durationSeconds
-        let target = total * clamped
+        let target = destination.time(duration: total)
         player.currentTime = target
         playbackCurrentTime = target
         playbackDuration = total
+        return true
     }
 
     private func cyclePlaybackRate() {

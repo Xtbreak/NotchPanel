@@ -1,0 +1,213 @@
+import AppKit
+import NotchPanelCore
+import SwiftUI
+
+struct RecordingTranscriptView: View {
+    let timeline: RecordingTranscriptTimeline
+    let playbackCurrentTime: Binding<TimeInterval>
+    let seekRevision: Int
+    let seek: (TimeInterval) -> Void
+    @ViewState private var position = RecordingTranscriptTimeline.Position(row: 0, active: nil)
+    @ViewState private var appliedSeek = 0
+
+    var body: some View {
+        TranscriptScroll(target: position.row, seekRevision: appliedSeek) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(timeline.segments.indices, id: \.self) { index in
+                    TranscriptRow(
+                        text: timeline.segments[index].text,
+                        time: timeline.seekTime(at: index),
+                        showsHours: timeline.showsHours,
+                        active: index == position.active,
+                        seek: seek
+                    )
+                    .id(index)
+                }
+            }
+        }
+        .background {
+            // 只有这个小视图订阅播放器时钟。段落不变时不重建列表，也不安排滚动。
+            TranscriptPlayhead(timeline: timeline, current: playbackCurrentTime, seekRevision: seekRevision) {
+                position = $0
+                appliedSeek = seekRevision
+            }
+        }
+    }
+}
+
+private struct TranscriptPlayhead: View {
+    let timeline: RecordingTranscriptTimeline
+    @Binding var current: TimeInterval
+    let seekRevision: Int
+    let update: (RecordingTranscriptTimeline.Position) -> Void
+
+    var body: some View {
+        Color.clear
+            .onChange(of: timeline.position(at: current), initial: true) { _, next in update(next) }
+            .onChange(of: seekRevision) { _, _ in update(timeline.position(at: current)) }
+            .allowsHitTesting(false)
+    }
+}
+
+struct TranscriptRow: View {
+    let text: String
+    let time: TimeInterval?
+    let showsHours: Bool
+    var active = false
+    var seek: ((TimeInterval) -> Void)?
+    @ViewState private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: NotchSpace.sm) {
+            Group {
+                if let time, let seek {
+                    Button { seek(time) } label: {
+                        timestamp(time)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .notchFocusRing()
+                    .accessibilityLabel("跳转到 \(NotchFormatters.clockDuration(time))，\(text)")
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                } else if let time {
+                    timestamp(time)
+                } else {
+                    Color.clear.frame(width: Self.clockWidth(showsHours), height: 1).accessibilityHidden(true)
+                }
+            }
+            if let time, let seek {
+                paragraph
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { seek(time) })
+                    .accessibilityAction(named: "跳转到此段") { seek(time) }
+            } else {
+                paragraph
+            }
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, NotchSpace.xs)
+        .background {
+            RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
+                .fill(active ? NotchPalette.surface2 : (hovered ? NotchPalette.hoverOverlay : Color.clear))
+        }
+        .overlay(alignment: .leading) {
+            if active {
+                Capsule().fill(NotchPalette.accent).frame(width: 2, height: 15)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: active)
+        .onHover { hovered = $0 && time != nil && seek != nil }
+    }
+
+    static func textInset(showsHours: Bool) -> CGFloat {
+        NotchSpace.xs + NotchSpace.sm + clockWidth(showsHours)
+    }
+
+    private static func clockWidth(_ hours: Bool) -> CGFloat { hours ? 58 : 36 }
+
+    private func timestamp(_ seconds: TimeInterval) -> some View {
+        Text(NotchFormatters.clockDuration(seconds))
+            .font(NotchType.captionMono)
+            .lineLimit(1)
+            .minimumScaleFactor(0.82)
+            .foregroundStyle(active || hovered ? NotchPalette.accent : NotchPalette.textSecondary)
+            .frame(width: Self.clockWidth(showsHours), alignment: .leading)
+    }
+
+    private var paragraph: some View {
+        Text(verbatim: text)
+            .font(NotchType.reading)
+            .lineSpacing(NotchType.readingSpacing)
+            .foregroundStyle(NotchPalette.textPrimary)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct TranscriptScroll<Content: View>: View {
+    let target: Int
+    var seekRevision = 0
+    var live = false
+    @ViewBuilder let content: () -> Content
+    @ViewState private var following = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                content()
+                    // 固定预留末行下方的阅读空间，不随跟随按钮的显隐改变内容高度。
+                    .padding(.top, NotchSpace.xxs)
+                    .padding(.bottom, 34)
+                    .background(LiveScrollObserver { if following { following = false } })
+            }
+            .notchScroll()
+            .overlay(alignment: .bottomTrailing) {
+                if !following {
+                    Button {
+                        following = true
+                        reveal(target, using: proxy)
+                    } label: {
+                        Label(live ? "回到最新" : "跟随播放", systemImage: live ? "arrow.down" : "waveform")
+                            .font(NotchType.captionMedium)
+                            .foregroundStyle(NotchPalette.textPrimary)
+                            .padding(.horizontal, 10)
+                            .frame(height: 26)
+                            .background(NotchPalette.surface3, in: Capsule())
+                            .overlay(Capsule().strokeBorder(NotchPalette.borderStrong, lineWidth: 0.75))
+                    }
+                    .buttonStyle(.plain)
+                    .notchFocusRing(radius: 13)
+                    .padding(4)
+                }
+            }
+            .onChange(of: Destination(row: target, revision: seekRevision), initial: true) { old, next in
+                if old.revision != next.revision { following = true }
+                if following { reveal(next.row, using: proxy) }
+            }
+        }
+    }
+
+    private struct Destination: Equatable {
+        let row: Int
+        let revision: Int
+    }
+
+    private func reveal(_ index: Int, using proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+            proxy.scrollTo(index, anchor: live ? .bottom : .center)
+        }
+    }
+}
+
+/// 仅观察当前正文所在的原生滚动区，程序定位和左侧历史列表的滚动不会关闭跟随。
+private struct LiveScrollObserver: NSViewRepresentable {
+    let manualScroll: () -> Void
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+
+    func updateNSView(_ view: Marker, context: Context) { view.manualScroll = manualScroll }
+
+    final class Marker: NSView {
+        var manualScroll: (() -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard window != nil else { return }
+            for name in [NSScrollView.willStartLiveScrollNotification, NSScrollView.didLiveScrollNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: name, object: nil)
+            }
+        }
+
+        @objc private func didScroll(_ note: Notification) {
+            guard let scroll = note.object as? NSScrollView, scroll === enclosingScrollView else { return }
+            manualScroll?()
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}

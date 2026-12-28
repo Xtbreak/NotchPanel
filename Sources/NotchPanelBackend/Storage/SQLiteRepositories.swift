@@ -209,16 +209,26 @@ public actor SQLiteClipboardStore: ClipboardStoreProtocol {
     }
 
     public func loadRecent(limit: Int) async throws -> [ClipboardItem] {
-        // 置顶与普通历史使用独立额度，取消置顶时不再挤掉唯一的普通记录。
+        // 沿用原表的 pinned 索引表示「免清理」，避免每次采集都扫描所有大文本。
+        // 实际置顶与收藏独立保存在 payload 中，展示顺序只由置顶和时间决定。
         try await database.access {
-            try $0.models(ClipboardItem.self, """
+            let items = try $0.models(ClipboardItem.self, """
                 SELECT payload FROM clipboard_items ORDER BY pinned DESC,createdAt DESC,rowid DESC
                 LIMIT CAST(? + (SELECT COUNT(*) FROM clipboard_items WHERE pinned=1) AS INTEGER)
                 """, [.integer(max(0, limit))])
+            return ClipboardItem.recent(items, limit: limit)
         }
     }
 
     public func setPinned(_ pinned: Bool, id: UUID) async throws {
+        try await updateMetadata(id: id) { $0.isPinned = pinned }
+    }
+
+    public func setFavoriteNote(_ note: String?, id: UUID) async throws {
+        try await updateMetadata(id: id) { $0.favoriteNote = note }
+    }
+
+    private func updateMetadata(id: UUID, change: @escaping @Sendable (inout ClipboardItem) -> Void) async throws {
         try await database.access { [database] db in
             try db.transaction {
                 let key = SQLValue.text(id.uuidString)
@@ -230,9 +240,9 @@ public actor SQLiteClipboardStore: ClipboardStoreProtocol {
                     guard let path = item.imageRelativePath, let file = database.mediaURL(path),
                           try storageKind(file) == .typeRegular else { throw StorageError.missingClipboardItem }
                 }
-                item.isPinned = pinned
+                change(&item)
                 try db.execute("UPDATE clipboard_items SET pinned=?,payload=? WHERE id=?",
-                               [.integer(pinned ? 1 : 0), try .json(item), key])
+                               [.integer(item.isProtected ? 1 : 0), try .json(item), key])
             }
         }
     }
@@ -245,7 +255,7 @@ public actor SQLiteClipboardStore: ClipboardStoreProtocol {
                 let old = try db.strings("SELECT path FROM clipboard_items WHERE id=? AND path IS NOT NULL", [id])
                 try db.execute("""
                     INSERT OR REPLACE INTO clipboard_items(id,createdAt,pinned,path,payload) VALUES(?,?,?,?,?)
-                    """, [id, .real(item.createdAt.timeIntervalSinceReferenceDate), .integer(item.isPinned ? 1 : 0),
+                    """, [id, .real(item.createdAt.timeIntervalSinceReferenceDate), .integer(item.isProtected ? 1 : 0),
                           item.imageRelativePath.map(SQLValue.text) ?? .null, try .json(item)])
                 let removed = try db.strings("""
                     DELETE FROM clipboard_items WHERE pinned=0 AND rowid IN (

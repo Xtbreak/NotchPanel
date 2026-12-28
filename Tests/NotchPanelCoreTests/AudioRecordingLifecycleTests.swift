@@ -50,7 +50,7 @@ private actor DelayedCapture: AudioRecordingServiceProtocol {
         return CompletedRecordingFile(sessionID: id, relativeAudioPath: id.uuidString + ".m4a",
                                       durationSeconds: 1, sourceMode: .dual, isPartial: partial)
     }
-    nonisolated func pcmStream(for sessionID: UUID) -> AsyncStream<Data> { AsyncStream { $0.finish() } }
+    nonisolated func pcmStream(for sessionID: UUID) -> AsyncStream<RecordingPCMChunk> { AsyncStream { $0.finish() } }
 }
 
 private actor RetryRecordingStore: RecordingStoreProtocol {
@@ -75,7 +75,7 @@ private actor NamingProbe: CloudAIServiceProtocol {
     var calls = 0
     var pending: CheckedContinuation<Void, Never>?
     func release() { pending?.resume(); pending = nil }
-    nonisolated func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>, config: ASRConfig) -> AsyncStream<ASREvent> {
+    nonisolated func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<RecordingPCMChunk>, config: ASRConfig) -> AsyncStream<ASREvent> {
         AsyncStream { $0.finish() }
     }
     func generateSmartMetadata(text: String, kind: SmartMetadataKind, config: NamingAPIConfig) async throws -> SmartMetadataResult {
@@ -114,6 +114,46 @@ struct AudioRecordingLifecycleTests {
             try await Task.sleep(for: .milliseconds(5))
         }
         throw RecordingFixtureError.timeout
+    }
+
+    @Test("停止后只补回时间也要保存，前一条的迟到回包不影响新录音")
+    func lateTiming() async throws {
+        let store = RetryRecordingStore()
+        let app = make(store: store)
+        await app.startRecording()
+        let a = try #require(app.activeRecordingSessionID)
+        let gate = AsyncStream<Void>.makeStream()
+        app.activeASRTasks[a] = Task { for await _ in gate.stream {} }
+        app.handleASREvent(.transcript(finalText: "原文", interimText: ""), for: a)
+        await app.stopRecording()
+        let finalizer = try #require(app.recordingJobs.finalizers[a])
+        #expect(app.recordings.first?.transcriptSegments == nil)
+
+        await app.startRecording()
+        let b = try #require(app.activeRecordingSessionID)
+        let old = [TranscriptSegment(text: "原文", start: 0.103, end: 0.5)]
+        let new = [TranscriptSegment(text: "新录音", start: 0.25)]
+        app.handleASREvent(.timedTranscript(new, interimText: "待确认"), for: b)
+        await app.toggleRecordingPause()
+        app.handleASREvent(.timedTranscript(old, interimText: ""), for: a)
+        app.handleASREvent(.finished(finalText: "原文"), for: a)
+        gate.continuation.finish()
+        await finalizer.value
+        await app.writes.drain()
+        #expect(app.liveTranscriptFinal == "新录音")
+        #expect(app.liveTranscriptInterim == "待确认")
+        #expect(app.activeTranscriptSegments[b] == new)
+        #expect(app.activeTranscriptSegments[a] == nil)
+        #expect(await store.items[a]?.transcriptSegments == old)
+        await app.toggleRecordingPause()
+        await app.stopRecording()
+        #expect(await app.finishRecordingsForExit())
+        #expect(app.activeTranscriptSegments.isEmpty)
+        let saved = try #require(await store.items[b])
+        #expect(saved.transcript == "新录音 待确认")
+        #expect(saved.transcriptSegments == new + [.init(text: " 待确认", start: nil)])
+        app.handleASREvent(.timedTranscript(old, interimText: ""), for: a)
+        #expect(app.activeTranscriptSegments.isEmpty)
     }
 
     @Test("A 延迟完成或失败均不能重置 B", arguments: [true, false])
@@ -289,7 +329,8 @@ struct AudioRecordingLifecycleTests {
         app.activeTranscripts[id] = "草稿"
         await app.stopRecording()
         let finalizer = try #require(app.recordingJobs.finalizers[id])
-        app.activeTranscripts[id] = "最终文字"
+        let segments = [TranscriptSegment(text: "最终文字", start: 0.1, end: 0.9)]
+        app.handleASREvent(.timedTranscript(segments, interimText: ""), for: id)
         app.deleteRecording(id: id)
         if action == "delete" {
             app.commitPendingDeletion()
@@ -311,6 +352,7 @@ struct AudioRecordingLifecycleTests {
             #expect(saved.isEmpty)
         } else {
             #expect(saved.first?.transcript == "最终文字")
+            #expect(saved.first?.transcriptSegments == segments)
             #expect(saved.first?.processingStatus == (partial ? .failed("仅保存部分音频") : .ready))
         }
         #expect(app.recordings == saved)

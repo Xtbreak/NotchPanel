@@ -136,7 +136,7 @@ public actor MockAudioRecordingService: AudioRecordingServiceProtocol {
         }
     }
 
-    public nonisolated func pcmStream(for sessionID: UUID) -> AsyncStream<Data> {
+    public nonisolated func pcmStream(for sessionID: UUID) -> AsyncStream<RecordingPCMChunk> {
         AsyncStream { continuation in
             continuation.finish()
         }
@@ -148,7 +148,7 @@ public actor MockCloudAIService: CloudAIServiceProtocol {
 
     public nonisolated func startRealtimeASR(
         sessionID: UUID,
-        pcmStream: AsyncStream<Data>,
+        pcmStream: AsyncStream<RecordingPCMChunk>,
         config: ASRConfig
     ) -> AsyncStream<ASREvent> {
         AsyncStream { continuation in
@@ -218,7 +218,7 @@ public actor MockCloudAIService: CloudAIServiceProtocol {
     public func testASRConnection(overrideKey: String?, config: ASRConfig) async -> APIConnectionTestResult {
         guard config.enabled else { return .failure(.disabled) }
         try? await Task.sleep(for: .milliseconds(350))
-        return .success("百炼实时转写握手正常（模拟）")
+        return .success("\(config.displayName)实时转写握手正常（模拟）")
     }
 
     public func testNamingConnection(overrideKey: String?, config: NamingAPIConfig) async -> APIConnectionTestResult {

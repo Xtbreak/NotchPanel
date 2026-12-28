@@ -8,7 +8,7 @@ private final class DelayedNamingCloudAI: CloudAIServiceProtocol, @unchecked Sen
     var returnedTitle = "AI 标题"
     var returnedGroup = "工作"
 
-    func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>, config: ASRConfig) -> AsyncStream<ASREvent> {
+    func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<RecordingPCMChunk>, config: ASRConfig) -> AsyncStream<ASREvent> {
         AsyncStream { $0.finish() }
     }
 

@@ -155,17 +155,32 @@ extension AppStore {
         mergeDeliveredTranscript(id: id, persist: persistTranscript)
     }
 
+    /// 用户在收到最后一句定稿前退出时，临时尾句仍保存为正文，不为它虚构时间。
+    func deliveredSegments(id: UUID, text: String) -> [TranscriptSegment]? {
+        guard var segments = activeTranscriptSegments[id], !segments.isEmpty else { return nil }
+        let final = segments.map(\.text).joined()
+        guard text.hasPrefix(final) else { return nil }
+        if final != text {
+            segments.append(.init(text: String(text.dropFirst(final.count)), start: nil))
+        }
+        return segments
+    }
+
     /// 转写服务可能已经交付最终文本，但连接尚未关闭。正常收尾、退出和删除都先合并，
     /// 删除只更新将用于撤销的内存副本，是否写入由撤销或确认删除决定。
     @discardableResult
     func mergeDeliveredTranscript(id: UUID, persist: Bool) -> Int? {
+        defer { activeTranscriptSegments[id] = nil }
         let text = activeTranscripts.removeValue(forKey: id)
         guard let index = recordings.firstIndex(where: { $0.id == id }) else { return nil }
         if recordings[index].processingStatus == .transcribing {
             recordings[index].processingStatus = .ready
         }
-        if let text, !text.isEmpty, text != recordings[index].transcript {
+        guard let text, !text.isEmpty else { return index }
+        let segments = deliveredSegments(id: id, text: text)
+        if text != recordings[index].transcript || segments != recordings[index].transcriptSegments {
             recordings[index].transcript = text
+            recordings[index].transcriptSegments = segments
             if persist { persistRecording(recordings[index]) }
         }
         return index

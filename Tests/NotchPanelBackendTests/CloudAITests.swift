@@ -19,7 +19,10 @@ private final class Socket: ASRSocket {
     let welcome: String?
     let replies: [String]
 
-    init(_ welcome: String? = #"{"type":"session.updated"}"#, replies: [String] = []) {
+    private let failureOffset: Int?
+
+    init(_ welcome: String? = #"{"type":"session.updated"}"#, replies: [String] = [], failAppend: Int? = nil) {
+        failureOffset = failAppend
         self.welcome = welcome
         self.replies = replies
     }
@@ -31,6 +34,8 @@ private final class Socket: ASRSocket {
         case "session.update":
             if let welcome { pipe.continuation.yield(welcome) }
             else { pipe.continuation.finish(throwing: URLError(.networkConnectionLost)) }
+        case "input_audio_buffer.append":
+            if let failureOffset, messages.count == failureOffset + 1 { throw URLError(.networkConnectionLost) }
         case "session.finish":
             for reply in replies { pipe.continuation.yield(reply) }
             pipe.continuation.yield(#"{"type":"session.finished"}"#)
@@ -51,7 +56,7 @@ private final class Socket: ASRSocket {
     }
 }
 
-private func offline(_ asr: DashScopeRealtimeASRClient = .init(open: { _ in Socket() }),
+private func offline(_ asr: RealtimeASRClient = .init(open: { _ in Socket() }),
                      http: @escaping SmartNamingClient.Transport = { _ in throw URLError(.badURL) })
     -> LiveCloudAIService {
     LiveCloudAIService(readSecret: { _ in UUID().uuidString }, asr: asr, naming: .init(transport: http))
@@ -98,7 +103,7 @@ struct CloudAITests {
             #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"b","transcript":"！"}"#
         ])
         let service = offline(.init(open: { _ in socket }))
-        let pcm = AsyncStream<Data> { $0.yield(Data([1, 2])); $0.finish() }
+        let pcm = AsyncStream<RecordingPCMChunk> { $0.yield(.init(data: Data([1, 2]), byteOffset: 0)); $0.finish() }
         let events = service.startRealtimeASR(sessionID: UUID(), pcmStream: pcm, config: .init())
         let results = await events.reduce(into: [ASREvent]()) { $0.append($1) }
         #expect(results == [.status(.connecting), .status(.connected),
@@ -114,14 +119,106 @@ struct CloudAITests {
         #expect(messages.compactMap { $0["audio"] as? String } == ["AQI="])
     }
 
+    @Test("按 item_id 配对，迟到、乱序和重复的定稿不会打乱原文")
+    func timedTranscript() async throws {
+        let first = #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","transcript":"甲。"}"#
+        let socket = Socket(replies: [
+            #"{"type":"input_audio_buffer.speech_started","item_id":"a","audio_start_ms":64}"#,
+            #"{"type":"input_audio_buffer.speech_stopped","item_id":"a","audio_end_ms":800}"#,
+            #"{"type":"input_audio_buffer.speech_started","item_id":"b","audio_start_ms":1100}"#,
+            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"b","transcript":"乙。"}"#,
+            first, first,
+            #"{"type":"input_audio_buffer.speech_stopped","item_id":"b","audio_end_ms":1500}"#,
+            #"{"type":"input_audio_buffer.speech_started","item_id":"c","audio_start_ms":"bad"}"#,
+            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"c","transcript":"未定时"}"#
+        ])
+        let pcm = AsyncStream<RecordingPCMChunk> {
+            $0.yield(.init(data: Data(count: 64_000), byteOffset: 0))
+            $0.finish()
+        }
+        let events = offline(.init(open: { _ in socket })).startRealtimeASR(sessionID: UUID(), pcmStream: pcm, config: .init())
+        let results = await events.reduce(into: [ASREvent]()) { $0.append($1) }
+        #expect(results.suffix(2) == [
+            .timedTranscript([.init(text: "甲。", start: 0.064, end: 0.8),
+                              .init(text: "乙。", start: 1.1, end: 1.5),
+                              .init(text: "未定时", start: nil)], interimText: ""),
+            .finished(finalText: "甲。乙。未定时")])
+        #expect(results.count == 7)
+    }
+
+    @Test("重连使用首个未发音频的文件位置，连接内的 item_id 可以重用")
+    func timedReconnect() async {
+        let start = #"{"type":"input_audio_buffer.speech_started","item_id":"a","audio_start_ms":100}"#
+        let end = #"{"type":"input_audio_buffer.speech_stopped","item_id":"a","audio_end_ms":480}"#
+        let first = Socket()
+        let second = Socket(replies: [start, end,
+            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","transcript":"续录"}"#])
+        let count = Box(0)
+        let client = RealtimeASRClient(open: { _ in
+            count.change { $0 += 1; return $0 == 1 ? first : second }
+        }, delay: { _ in })
+        let pcm = AsyncStream<RecordingPCMChunk>.makeStream()
+        let events = offline(client).startRealtimeASR(sessionID: UUID(), pcmStream: pcm.stream, config: .init())
+        var results: [ASREvent] = []
+        for await event in events {
+            results.append(event)
+            switch event {
+            case .status(.connected) where count.current == 1:
+                pcm.continuation.yield(.init(data: Data(count: 32_000), byteOffset: 0))
+                for _ in 0..<300 where first.messages.count < 2 { try? await Task.sleep(for: .milliseconds(2)) }
+                first.pipe.continuation.yield(start)
+                first.pipe.continuation.yield(end)
+                first.pipe.continuation.yield(
+                    #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","transcript":"之前"}"#)
+                first.pipe.continuation.finish(throwing: URLError(.networkConnectionLost))
+            case .status(.reconnecting(attempt: 1)):
+                // 恢复后缓冲区只容纳末 30 秒，这里另有 2 秒被挤出。
+                pcm.continuation.yield(.init(data: Data(count: 32_000 * 32), byteOffset: 32_000))
+                pcm.continuation.finish()
+            default: break
+            }
+        }
+        #expect(results.contains(.audioGap))
+        #expect(results.suffix(2) == [
+            .timedTranscript([.init(text: "之前", start: 0.1, end: 0.48),
+                              .init(text: "续录", start: 3.1, end: 3.48)], interimText: ""),
+            .finished(finalText: "之前续录")])
+        #expect(count.current == 2)
+    }
+
+    @Test("发送失败的队头在新连接重试，偏移既不回零也不重复累加")
+    func sendFailureClock() async {
+        let first = Socket(failAppend: 2)
+        let second = Socket(replies: [
+            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","transcript":"继续"}"#,
+            #"{"type":"input_audio_buffer.speech_started","item_id":"a","audio_start_ms":65}"#,
+            #"{"type":"input_audio_buffer.speech_stopped","item_id":"a","audio_end_ms":401}"#
+        ])
+        let opens = Box(0)
+        let service = offline(.init(open: { _ in
+            opens.change { $0 += 1; return $0 == 1 ? first : second }
+        }, delay: { _ in }))
+        let pcm = AsyncStream<RecordingPCMChunk> {
+            $0.yield(.init(data: Data(count: 32_000), byteOffset: 0))
+            $0.yield(.init(data: Data(count: 16_000), byteOffset: 32_000))
+            $0.finish()
+        }
+        let events = service.startRealtimeASR(sessionID: UUID(), pcmStream: pcm, config: .init())
+        let results = await events.reduce(into: [ASREvent]()) { $0.append($1) }
+        #expect(opens.current == 2)
+        #expect(results.suffix(2) == [
+            .timedTranscript([.init(text: "继续", start: 1.065, end: 1.401)], interimText: ""),
+            .finished(finalText: "继续")])
+    }
+
     @Test func reconnectBuffer() async {
         let first = Socket(), second = Socket()
         let count = Box(0)
         let gate = AsyncStream<Void>.makeStream()
-        let client = DashScopeRealtimeASRClient(open: { _ in
+        let client = RealtimeASRClient(open: { _ in
             count.change { $0 += 1; return $0 == 1 ? first : second }
         }, delay: { _ in for await _ in gate.stream {} })
-        let pcm = AsyncStream<Data>.makeStream()
+        let pcm = AsyncStream<RecordingPCMChunk>.makeStream()
         let events = offline(client).startRealtimeASR(sessionID: UUID(), pcmStream: pcm.stream, config: .init())
         var results: [ASREvent] = []
         let retained = Data(repeating: 7, count: 960_000)
@@ -132,8 +229,8 @@ struct CloudAITests {
                 first.pipe.continuation.yield(#"{"type":"conversation.item.input_audio_transcription.text","text":"未完"}"#)
                 first.pipe.continuation.finish(throwing: URLError(.networkConnectionLost))
             case .status(.reconnecting(attempt: 1)):
-                pcm.continuation.yield(Data([1, 2]))
-                pcm.continuation.yield(retained)
+                pcm.continuation.yield(.init(data: Data([1, 2]), byteOffset: 0))
+                pcm.continuation.yield(.init(data: retained, byteOffset: 2))
                 pcm.continuation.finish()
             case .audioGap: gate.continuation.finish()
             default: break
@@ -149,7 +246,7 @@ struct CloudAITests {
     @Test func retryLimit() async {
         let delays = Box<[Int]>([])
         let attempts = Box(0)
-        let client = DashScopeRealtimeASRClient(open: { _ in
+        let client = RealtimeASRClient(open: { _ in
             attempts.change { $0 += 1 }
             return Socket(nil)
         }, delay: { seconds in delays.change { $0.append(seconds) } })
@@ -163,7 +260,7 @@ struct CloudAITests {
     @Test func handshakeOnly() async {
         let socket = Socket()
         let token = UUID().uuidString
-        let client = DashScopeRealtimeASRClient(open: { request in
+        let client = RealtimeASRClient(open: { request in
             #expect(request.timeoutInterval == 10)
             #expect(request.url?.absoluteString ==
                     "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime&heartbeat=true")

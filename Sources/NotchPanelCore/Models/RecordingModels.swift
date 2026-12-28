@@ -77,6 +77,39 @@ public enum ASRConnectionState: Codable, Sendable, Equatable {
     }
 }
 
+/// 混音后的 16 kHz 单声道 Int16 数据。偏移相对于整条录音，WebSocket 重连时不清零。
+public struct RecordingPCMChunk: Sendable {
+    public let data: Data
+    public let byteOffset: Int
+    public let isPauseBoundary: Bool
+
+    public init(data: Data, byteOffset: Int) {
+        self.data = data
+        self.byteOffset = byteOffset
+        isPauseBoundary = false
+    }
+
+    /// 排在暂停前最后一个音频块之后，不计入录音时长。
+    public init(pauseAt byteOffset: Int) {
+        data = Data()
+        self.byteOffset = byteOffset
+        isPauseBoundary = true
+    }
+}
+
+/// 以音频文件开头为零点。没有可靠起点的文字仍保留，只是不提供跳转。
+public struct TranscriptSegment: Codable, Sendable, Equatable {
+    public let text: String
+    public let start: TimeInterval?
+    public let end: TimeInterval?
+
+    public init(text: String, start: TimeInterval?, end: TimeInterval? = nil) {
+        self.text = text
+        self.start = start
+        self.end = end
+    }
+}
+
 public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
     public var id: UUID
     public var title: String
@@ -85,6 +118,7 @@ public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
     public var durationSeconds: TimeInterval
     public var sourceMode: AudioSourceMode
     public var transcript: String
+    public var transcriptSegments: [TranscriptSegment]?
     public var createdAt: Date
     public var processingStatus: RecordingProcessingStatus
 
@@ -96,6 +130,7 @@ public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
         durationSeconds: TimeInterval,
         sourceMode: AudioSourceMode,
         transcript: String = "",
+        transcriptSegments: [TranscriptSegment]? = nil,
         createdAt: Date = Date(),
         processingStatus: RecordingProcessingStatus = .ready
     ) {
@@ -106,6 +141,7 @@ public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
         self.durationSeconds = durationSeconds
         self.sourceMode = sourceMode
         self.transcript = transcript
+        self.transcriptSegments = transcriptSegments
         self.createdAt = createdAt
         self.processingStatus = processingStatus
     }
@@ -149,6 +185,7 @@ public enum AudioRecorderEvent: Sendable, Equatable {
 public enum ASREvent: Sendable, Equatable {
     case status(ASRConnectionState)
     case transcript(finalText: String, interimText: String)
+    case timedTranscript([TranscriptSegment], interimText: String)
     case audioGap
     case finished(finalText: String)
     case failed(String)

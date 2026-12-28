@@ -27,25 +27,45 @@ struct RecordingLiveTranscriptView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
             Rectangle().fill(NotchPalette.separatorColor(for: contrast)).frame(height: 0.5)
-            ScrollView(.vertical) {
-                VStack(alignment: .leading, spacing: NotchSpace.xs) {
-                    if !store.isStartingRecording {
-                        if let message = warning {
-                            Text(message)
-                                .font(NotchType.calloutRegular)
-                                .foregroundStyle(liveStatusColor)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        transcript
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, NotchSpace.xxs)
+            let segments = store.activeRecordingSessionID.flatMap { store.activeTranscriptSegments[$0] } ?? []
+            if !store.isStartingRecording, let message = warning {
+                Text(message)
+                    .font(NotchType.calloutRegular)
+                    .foregroundStyle(liveStatusColor)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .notchScroll()
+            if segments.isEmpty {
+                ScrollView(.vertical) {
+                    VStack(alignment: .leading, spacing: NotchSpace.xs) {
+                        if !store.isStartingRecording { transcript }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, NotchSpace.xxs)
+                }
+                .notchScroll()
+            } else {
+                liveSegments(segments)
+            }
         }
         .padding(.horizontal, layout.isCompact ? NotchSpace.sm : NotchSpace.md)
         .padding(.vertical, layout.topInset)
+    }
+
+    private func liveSegments(_ segments: [TranscriptSegment]) -> some View {
+        let hours = store.recordingElapsed >= 3600
+        return TranscriptScroll(target: segments.count, live: true) {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(segments.indices, id: \.self) { i in
+                    TranscriptRow(text: segments[i].text, time: segments[i].start, showsHours: hours)
+                }
+                Text(verbatim: store.liveTranscriptInterim)
+                    .font(NotchType.reading)
+                    .foregroundStyle(NotchPalette.textSecondary)
+                    .padding(.leading, TranscriptRow.textInset(showsHours: hours))
+                    .frame(minHeight: 1)
+                    .id(segments.count)
+            }
+        }
     }
 
     private var status: String {

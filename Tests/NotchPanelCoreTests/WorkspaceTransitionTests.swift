@@ -120,9 +120,10 @@ struct WorkspaceTransitionTests {
         defer { store.shutdown() }
         store.settings.naming.enabled = true
         store.settings.naming.model = "sample-model"
+        store.namingExpanded = tab == .settings
         store.selectedTab = tab
         store.isWorkspaceExpanded = true
-        store.isAPIConfigSheetPresented = tab == .settings
+        store.openAudioSettings = tab == .settings
         let (panel, host) = mount(store)
         defer { panel.close() }
         let fields = descendants(of: host).compactMap { $0 as? NSTextField }
@@ -258,9 +259,9 @@ struct WorkspaceTransitionTests {
         #expect(store.todoBoard.items == items)
     }
 
-    @Test("弹窗覆盖笔记时提交原组字、阻止误改，关闭后正文仍可编辑",
-          arguments: [true, false], [true, false])
-    func protectUnderlyingEditor(api: Bool, composing: Bool) async throws {
+    @Test("总结弹窗覆盖笔记时提交原组字、阻止误改，关闭后正文仍可编辑",
+          arguments: [true, false])
+    func protectUnderlyingEditor(composing: Bool) async throws {
         let store = AppStore(services: MockServiceContainer.makeDefault())
         defer { store.shutdown() }
         let note = NoteItem(title: "测试笔记", content: "ABCD")
@@ -285,8 +286,7 @@ struct WorkspaceTransitionTests {
         let expected = "AB语CD"
         try #require(editor.string == expected)
         let caret = editor.selectedRange()
-        if api { store.isAPIConfigSheetPresented = true }
-        else { store.openRecordingSummarySheet(for: item.id) }
+        store.openRecordingSummarySheet(for: item.id)
         host.layoutSubtreeIfNeeded()
         await Task.yield()
         host.layoutSubtreeIfNeeded()
@@ -296,7 +296,6 @@ struct WorkspaceTransitionTests {
         #expect(editor.string == expected)
         #expect(store.notes.first?.content == expected)
 
-        store.isAPIConfigSheetPresented = false
         store.closeRecordingSummarySheet()
         host.layoutSubtreeIfNeeded()
         #expect(editor.selectedRange() == caret)
@@ -316,14 +315,13 @@ struct WorkspaceTransitionTests {
         store.selectedRecordingID = item.id
         store.selectedTab = tab
         store.isWorkspaceExpanded = true
-        // 400pt 时提醒会让 API 表单从完整高度进入滚动区，468pt 时字段原本就都能放下。
+        store.openAudioSettings = tab == .settings
         let (panel, host) = mount(store, width: width, height: width == 840 ? 468 : 400)
         defer { panel.close() }
 
         let configuring = tab == .settings
-        if configuring {
-            store.isAPIConfigSheetPresented = true
-        } else if tab == .recordings {
+        if configuring { store.namingExpanded = true }
+        if tab == .recordings {
             store.openRecordingSummarySheet(for: item.id)
         }
         host.layoutSubtreeIfNeeded()
@@ -363,6 +361,7 @@ struct WorkspaceTransitionTests {
             let reminder = try #require(store.activeReminder)
             store.inlineReminderID = reminder.id
             host.layoutSubtreeIfNeeded()
+            if configuring { WorkspacePanelController.revealFocusedField(in: panel) }
             try checkEditor(aboveReminder: true)
         }
         store.dismissActiveReminder()
@@ -372,16 +371,66 @@ struct WorkspaceTransitionTests {
         host.layoutSubtreeIfNeeded()
         try checkEditor(aboveReminder: false)
 
-        if tab == .clipboard {
+        if tab == .clipboard || configuring {
             store.selectedTab = .todo
-        } else if configuring {
-            store.isAPIConfigSheetPresented = false
         } else {
             store.closeRecordingSummarySheet()
         }
         host.layoutSubtreeIfNeeded()
         #expect(panel.firstResponder !== editor)
         #expect(editor.window == nil)
+    }
+
+    @Test("转写与命名配置直接在同一设置页，三种形态的输入框均在内容宽度内",
+          arguments: ["qwen", "doubao", "custom"], [610, 840])
+    func inlineCloudFields(service: String, width: Int) async throws {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        defer { store.shutdown() }
+        store.openAudioSettings = true
+        store.selectedTab = .settings
+        store.isWorkspaceExpanded = true
+        if service == "doubao" { store.settings.asr.provider = .doubao }
+        if service == "custom" {
+            let profile = ASRProfile(name: "团队转写", endpoint: "wss://audio.example.com/realtime", model: "asr-team")
+            store.settings.asr.profiles = [profile]
+            store.settings.asr.profileID = profile.id
+        }
+        store.configuredASRAccounts.insert(store.settings.asr.keyAccount)
+        store.hasNamingKey = true
+        let (panel, host) = mount(store, width: width, height: 468)
+        defer { panel.close() }
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        func capture(_ prefix: String) throws {
+            guard let dir = ProcessInfo.processInfo.environment["NOTCH_PANEL_MOCK_LAYOUT_DIR"] else { return }
+            let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])?.write(
+                to: URL(fileURLWithPath: dir).appendingPathComponent("\(prefix)\(service)-\(width).png"))
+        }
+        let initial = descendants(of: host).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        #expect(initial.isEmpty)
+        try capture("compact-")
+        store.transcriptionExpanded = true
+        store.namingExpanded = true
+        host.layoutSubtreeIfNeeded()
+        let fields = descendants(of: host).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+        let secrets = fields.compactMap { $0 as? NSSecureTextField }
+        #expect(secrets.count == 2)
+        #expect(secrets.allSatisfy { $0.stringValue.isEmpty })
+        #expect(Set(secrets.map { $0.convert($0.bounds, to: host).minX }).count == 1)
+        #expect(fields.contains { $0.stringValue == "deepseek-chat" })
+        for field in fields {
+            let rect = field.convert(field.bounds, to: host)
+            #expect(rect.minX > 160 && rect.maxX <= host.bounds.maxX)
+            #expect(rect.width >= 100)
+        }
+        try capture("")
+        store.transcriptionExpanded = false
+        host.layoutSubtreeIfNeeded()
+        let remaining = descendants(of: host).compactMap { $0 as? NSSecureTextField }
+        #expect(remaining.count == 1)
+        #expect(remaining.first === secrets.min { $0.convert($0.bounds, to: nil).midY < $1.convert($1.bounds, to: nil).midY })
     }
 
     @Test("工作台未展开时停止观察，控制器无需等待下一次状态变化即可释放")

@@ -269,11 +269,7 @@ public actor MockClipboardStore: ClipboardStoreProtocol {
     }
 
     public func loadRecent(limit: Int) async throws -> [ClipboardItem] {
-        let sorted = items.sorted {
-            if $0.isPinned != $1.isPinned { return $0.isPinned }
-            return $0.createdAt > $1.createdAt
-        }
-        return sorted.filter(\.isPinned) + sorted.filter { !$0.isPinned }.prefix(max(0, limit))
+        ClipboardItem.recent(items, limit: limit)
     }
 
     public func save(_ item: ClipboardItem, maxItems: Int) async throws {
@@ -287,16 +283,21 @@ public actor MockClipboardStore: ClipboardStoreProtocol {
         items[index].isPinned = pinned
     }
 
+    public func setFavoriteNote(_ note: String?, id: UUID) async throws {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { throw CocoaError(.fileNoSuchFile) }
+        items[index].favoriteNote = note
+    }
+
     public func delete(id: UUID) async throws {
         items.removeAll { $0.id == id }
     }
 
     public func clearUnpinned(through cutoff: Date) async throws {
-        items.removeAll { !$0.isPinned && $0.createdAt <= cutoff }
+        items.removeAll { !$0.isProtected && $0.createdAt <= cutoff }
     }
 
     public func clearAll() async throws {
-        items.removeAll { !$0.isPinned }
+        items.removeAll { !$0.isProtected }
     }
 
     public nonisolated func imageFileURL(for relativePath: String) -> URL {

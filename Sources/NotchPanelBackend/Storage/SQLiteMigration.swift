@@ -88,7 +88,7 @@ extension SQLiteConnection {
         let paths = images.map { $0.imageRelativePath ?? "" }
         guard try strings("SELECT path FROM \(schema).recordings ORDER BY rowid") == audio,
               try strings("SELECT COALESCE(path,'') FROM \(schema).clipboard_items ORDER BY rowid") == paths,
-              try strings("SELECT pinned FROM \(schema).clipboard_items ORDER BY rowid") == images.map({ $0.isPinned ? "1" : "0" }) else {
+              try strings("SELECT pinned FROM \(schema).clipboard_items ORDER BY rowid") == images.map({ $0.isProtected ? "1" : "0" }) else {
             throw StorageError.invalidLibrary
         }
         return Set(audio).union(images.compactMap(\.imageRelativePath))

@@ -34,6 +34,7 @@ public protocol ClipboardStoreProtocol: Sendable {
     func save(_ item: ClipboardItem, maxItems: Int) async throws
     /// 仅修改已存在记录；不能重新插入已清理的内容，也不触发容量裁剪。
     func setPinned(_ pinned: Bool, id: UUID) async throws
+    func setFavoriteNote(_ note: String?, id: UUID) async throws
     func delete(id: UUID) async throws
     func clearAll() async throws
     func clearUnpinned(through cutoff: Date) async throws
@@ -41,6 +42,10 @@ public protocol ClipboardStoreProtocol: Sendable {
 }
 
 public extension ClipboardStoreProtocol {
+    func setFavoriteNote(_ note: String?, id: UUID) async throws {
+        throw CocoaError(.featureUnsupported)
+    }
+
     func clearUnpinned(through cutoff: Date) async throws {
         throw CocoaError(.featureUnsupported)
     }
@@ -77,11 +82,11 @@ public protocol AudioRecordingServiceProtocol: Sendable {
     func pauseRecording() async throws
     func resumeRecording() async throws
     func stopRecording() async throws -> CompletedRecordingFile
-    func pcmStream(for sessionID: UUID) -> AsyncStream<Data>
+    func pcmStream(for sessionID: UUID) -> AsyncStream<RecordingPCMChunk>
 }
 
 public protocol CloudAIServiceProtocol: Sendable {
-    func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>, config: ASRConfig) -> AsyncStream<ASREvent>
+    func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<RecordingPCMChunk>, config: ASRConfig) -> AsyncStream<ASREvent>
     func generateSmartMetadata(text: String, kind: SmartMetadataKind, config: NamingAPIConfig) async throws -> SmartMetadataResult
     func generateSmartMetadata(
         text: String,

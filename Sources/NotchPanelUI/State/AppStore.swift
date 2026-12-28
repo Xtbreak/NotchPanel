@@ -49,7 +49,8 @@ public final class AppStore {
     // 设置与系统状态
     public var settings: AppSettings = AppSettings()
     public var inputDevices: [AudioInputDevice] = []
-    public var hasASRKey: Bool = false
+    var configuredASRAccounts: Set<SecretAccount> = []
+    public var hasASRKey: Bool { configuredASRAccounts.contains(settings.asr.keyAccount) }
     public var hasNamingKey: Bool = false
     public var hotkeyStatus: HotkeyListenerStatus = .disabled
     public var isLaunchAtLoginEnabled: Bool = false
@@ -88,7 +89,10 @@ public final class AppStore {
 
     // 记录展开前的前台应用，供剪贴板点击直接粘贴使用
     public var previousFrontmostPID: pid_t?
-    public var isAPIConfigSheetPresented: Bool = false
+    var openAudioSettings = false
+    // 工作台只保存行的展示状态。草稿和密钥留在当前设置视图内。
+    var transcriptionExpanded = false
+    var namingExpanded = false
     public var summarizingRecordingID: UUID?
     public var suppressNextCollapseAnimation: Bool = false
 
@@ -103,6 +107,7 @@ public final class AppStore {
     var deadlineTimerTask: Task<Void, Never>?
     var activeASRTasks: [UUID: Task<Void, Never>] = [:]
     var activeTranscripts: [UUID: String] = [:]
+    var activeTranscriptSegments: [UUID: [TranscriptSegment]] = [:]
     let recordingJobs = RecordingJobs()
     let writes = LocalWrites()
     var isPreparingToExit = false
@@ -129,7 +134,11 @@ public final class AppStore {
         selectedTab = settings.defaultTab
         recordingSourceMode = settings.audio.defaultSourceMode
         isLaunchAtLoginEnabled = services.settingsStore.isLaunchAtLoginEnabled()
-        hasASRKey = await services.settingsStore.hasSecret(for: .asrAPIKey)
+        configuredASRAccounts.removeAll()
+        let accounts = ASRProvider.allCases.map(\.keyAccount) + settings.asr.profiles.map { SecretAccount.customASR($0.id) }
+        for account in accounts where await services.settingsStore.hasSecret(for: account) {
+            configuredASRAccounts.insert(account)
+        }
         hasNamingKey = await services.settingsStore.hasSecret(for: .namingAPIKey)
         inputDevices = await services.audioService.availableInputDevices()
 
@@ -374,10 +383,9 @@ public final class AppStore {
                 self.clipboardItems.removeAll { $0.id == item.id }
                 self.clipboardItems.insert(item, at: 0)
                 if self.clipboardItems.count > self.settings.clipboard.maxItems {
-                    let pinned = self.clipboardItems.filter(\.isPinned)
-                    let unpinned = self.clipboardItems.filter { !$0.isPinned }
-                        .prefix(max(1, self.settings.clipboard.maxItems))
-                    self.clipboardItems = pinned + unpinned
+                    self.clipboardItems = ClipboardItem.recent(
+                        self.clipboardItems, limit: max(1, self.settings.clipboard.maxItems)
+                    )
                 }
             }
         })

@@ -11,6 +11,8 @@ public struct ClipboardWorkspaceView: View {
     @ViewState private var filterKind: ClipboardFilter = .all
     @ViewState private var isSearchHovered = false
     @ViewState private var previewingItem: ClipboardItem?
+    @ViewState private var editingFavorite: ClipboardItem?
+    @ViewState private var removingFavorite: ClipboardItem?
     @ViewState private var focusedItemID: UUID?
     @ViewState private var atGridTop = true
     @ViewState private var gridColumnCount: Int = 5
@@ -31,6 +33,7 @@ public struct ClipboardWorkspaceView: View {
         case text = "文本"
         case image = "图片"
         case pinned = "已置顶"
+        case favorite = "已收藏"
         var id: String { rawValue }
     }
 
@@ -49,10 +52,9 @@ public struct ClipboardWorkspaceView: View {
             case .text: if item.kind != .text { return false }
             case .image: if item.kind != .image { return false }
             case .pinned: if !item.isPinned { return false }
+            case .favorite: if !item.isFavorite { return false }
             }
-            guard !q.isEmpty else { return true }
-            return (item.textContent ?? item.previewTitle).localizedCaseInsensitiveContains(q)
-                || (item.sourceAppName?.localizedCaseInsensitiveContains(q) ?? false)
+            return item.matchesClipboardSearch(q)
         }
         return matches.filter(\.isPinned) + matches.filter { !$0.isPinned }
     }
@@ -66,7 +68,7 @@ public struct ClipboardWorkspaceView: View {
 
             if items.isEmpty {
                 NotchEmptyStateView(
-                    symbolName: filterKind == .pinned ? "pin" : "doc.on.clipboard",
+                    symbolName: filterKind == .favorite ? "star" : (filterKind == .pinned ? "pin" : "doc.on.clipboard"),
                     message: emptyStateMessage,
                     actionTitle: !searchQuery.isEmpty || filterKind != .all ? "清除筛选" : nil,
                     action: !searchQuery.isEmpty || filterKind != .all ? {
@@ -106,7 +108,7 @@ public struct ClipboardWorkspaceView: View {
                             let reset = old.query != next.query || old.filter != next.filter
                             // 置顶只改变展示顺序。浏览旧记录、预览或键盘导航时不抢回滚动位置。
                             let follow = old.firstStored != next.firstStored && first == next.firstStored
-                                && atGridTop && focusedItemID == nil && previewingItem == nil
+                                && atGridTop && focusedItemID == nil && previewingItem == nil && editingFavorite == nil
                             if reset || follow { proxy.scrollTo(first, anchor: .top) }
                         }
                     }
@@ -139,6 +141,20 @@ public struct ClipboardWorkspaceView: View {
                 }
             )
         }
+        .sheet(item: $editingFavorite) { item in
+            ClipboardFavoriteNoteSheet(draft: item.favoriteNote ?? "") { note in
+                store.setClipboardFavorite(id: item.id, note: note)
+            }
+        }
+        .alert("取消收藏并移除备注？", isPresented: Binding(
+            get: { removingFavorite != nil },
+            set: { if !$0 { removingFavorite = nil } }
+        ), presenting: removingFavorite) { item in
+            Button("取消收藏", role: .destructive) { store.setClipboardFavorite(id: item.id, note: nil) }
+            Button("保留收藏", role: .cancel) {}
+        } message: { _ in
+            Text("剪贴板原内容和置顶状态会保留。")
+        }
     }
 
     private func tile(for item: ClipboardItem) -> some View {
@@ -154,12 +170,21 @@ public struct ClipboardWorkspaceView: View {
             },
             onPreview: { previewingItem = item },
             onTogglePin: { store.togglePinClipboardItem(id: item.id) },
+            onToggleFavorite: {
+                if let note = item.favoriteNote, !note.isEmpty {
+                    removingFavorite = item
+                } else {
+                    store.setClipboardFavorite(id: item.id, note: item.isFavorite ? nil : "")
+                }
+            },
+            onEditFavorite: { editingFavorite = item },
             onDelete: { store.deleteClipboardItem(id: item.id) }
         )
     }
 
     private var emptyStateMessage: String {
         if !searchQuery.isEmpty { return "没有匹配的剪贴板记录" }
+        if filterKind == .favorite { return "暂无收藏，点击卡片上的星标即可收藏" }
         return filterKind == .pinned ? "暂无已置顶记录" : "暂无剪贴板记录"
     }
 
@@ -177,7 +202,7 @@ public struct ClipboardWorkspaceView: View {
                     .foregroundStyle(NotchPalette.textPrimary)
                     .focused($isSearchFocused)
                     .accessibilityLabel("搜索剪贴板")
-                    .help("搜索内容或来源应用（⌘F）")
+                    .help("搜索内容、来源应用或收藏备注（⌘F）")
                     .onSubmit {
                         guard let first = filteredItems.first else { return }
                         isSearchFocused = false
@@ -225,17 +250,21 @@ public struct ClipboardWorkspaceView: View {
 
             Spacer()
 
-            let total = store.clipboardItems.count
+            let ordinary = store.clipboardItems.lazy.filter { !$0.isProtected }.count
             let limit = store.settings.clipboard.maxItems
             let filtering = filterKind != .all || !searchQuery.isEmpty
-            Text(filtering ? "\(resultCount) 条匹配" : "\(total)/\(limit)")
+            // 取消收藏或置顶时不立刻删除旧记录，普通历史可能短暂超额，下一次采集时再清理。
+            let capacity = ordinary > limit ? "普通 \(ordinary) 条" : "\(ordinary)/\(limit)"
+            let counts = "共 \(store.clipboardItems.count) 条，普通历史 \(ordinary) 条，上限 \(limit) 条。置顶与收藏不占额度。"
+                + (ordinary > limit ? "下次复制时清理超额的旧记录。" : "")
+            Text(filtering ? "\(resultCount) 条匹配" : capacity)
                 .font(NotchType.captionMono)
                 .monospacedDigit()
                 .foregroundStyle(NotchPalette.textTertiary)
-            .fixedSize()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(filtering ? "\(resultCount) 条匹配" : "共 \(total) 条，上限 \(limit) 条")
-            .help("共 \(total) 条记录，上限 \(limit) 条，超出后保留置顶记录")
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(filtering ? "\(resultCount) 条匹配" : counts)
+                .help(counts)
         }
     }
 
@@ -246,10 +275,10 @@ public struct ClipboardWorkspaceView: View {
             guard store.isWorkspaceExpanded,
                   store.selectedTab == .clipboard,
                   previewingItem == nil,
+                  editingFavorite == nil, removingFavorite == nil,
                   let window = event.window, window === NSApp.keyWindow,
                   window.attachedSheet == nil,
                   !store.isPreviewDrawerOpen,
-                  !store.isAPIConfigSheetPresented,
                   store.summarizingRecordingID == nil,
                   NotchDropdownRegistry.activePanelCount == 0 else {
                 return event

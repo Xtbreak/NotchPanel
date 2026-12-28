@@ -45,9 +45,12 @@ public struct CloudFailure: LocalizedError, Sendable {
         if has("invalid_api_key", "invalidapikey", "invalid api key", "unauthorized", "authentication", "invalid api-key", "invalid_api-key") {
             return CloudFailure(.auth)
         }
-        if has("forbidden", "accessdenied", "permission", "access_denied") { return CloudFailure(.denied) }
+        if has("authorization_error", "forbidden", "accessdenied", "permission", "access_denied") { return CloudFailure(.denied) }
         if has("rate_limit", "rate limit", "throttling", "ratelimit") { return CloudFailure(.rate) }
         if has("timeout", "timed out", "超时") { return CloudFailure(.timeout) }
+        if has("invalid_request_error") && !has("session_expired", "session_closed", "session_conflict") {
+            return CloudFailure(.response)
+        }
         return CloudFailure(.service)
     }
 }
@@ -56,7 +59,7 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
     typealias Reader = @Sendable (SecretAccount) async -> String?
     private let readSecret: Reader
     private let settings: KeychainAndSettingsStore?
-    private let asr: DashScopeRealtimeASRClient
+    private let asr: RealtimeASRClient
     private let naming: SmartNamingClient
 
     public convenience init(readSecret: @escaping @Sendable (SecretAccount) async -> String?) {
@@ -67,7 +70,7 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
         self.init(readSecret: { _ in nil }, asr: .init(), naming: naming, settings: settings)
     }
 
-    init(readSecret: @escaping Reader, asr: DashScopeRealtimeASRClient, naming: SmartNamingClient,
+    init(readSecret: @escaping Reader, asr: RealtimeASRClient, naming: SmartNamingClient,
          settings: KeychainAndSettingsStore? = nil) {
         self.settings = settings
         self.readSecret = readSecret
@@ -90,7 +93,7 @@ public final class LiveCloudAIService: CloudAIServiceProtocol, @unchecked Sendab
         return value
     }
 
-    public func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<Data>,
+    public func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<RecordingPCMChunk>,
                                  config: ASRConfig) -> AsyncStream<ASREvent> {
         AsyncStream { output in
             let worker = Task {

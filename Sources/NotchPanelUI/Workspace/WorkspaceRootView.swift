@@ -45,7 +45,6 @@ public struct WorkspaceRootView: View {
     }
 
     private var hasSheet: Bool {
-        if store.isAPIConfigSheetPresented { return true }
         guard let id = store.summarizingRecordingID else { return false }
         return store.recordings.contains { $0.id == id }
     }
@@ -227,21 +226,13 @@ public struct WorkspaceRootView: View {
             .animation(reduceMotion ? nil : NotchMotion.fast, value: hasSheet)
             .contentShape(Rectangle())
             .onTapGesture {
-                if store.isAPIConfigSheetPresented {
-                    if !store.isSavingAPIConfiguration { store.isAPIConfigSheetPresented = false }
-                } else if !store.isGeneratingSummary {
-                    store.closeRecordingSummarySheet()
-                }
+                if !store.isGeneratingSummary { store.closeRecordingSummarySheet() }
             }
 
         if hasSheet {
             Group {
-                if store.isAPIConfigSheetPresented {
-                    APIConfigSheetView(store: store, compact: compactHeight, stacked: panelFrame.width < 592) {
-                        store.isAPIConfigSheetPresented = false
-                    }
-                } else if let recID = store.summarizingRecordingID,
-                          let recording = store.recordings.first(where: { $0.id == recID }) {
+                if let recID = store.summarizingRecordingID,
+                   let recording = store.recordings.first(where: { $0.id == recID }) {
                     RecordingSummarySheetView(
                         store: store,
                         recording: recording,
@@ -352,7 +343,7 @@ public struct WorkspaceRootView: View {
         case .clipboard:
             ClipboardWorkspaceView(store: store)
         case .settings:
-            SettingsWorkspaceView(store: store, compact: compactHeight) { store.isAPIConfigSheetPresented = true }
+            SettingsWorkspaceView(store: store, compact: compactHeight)
         }
     }
 }

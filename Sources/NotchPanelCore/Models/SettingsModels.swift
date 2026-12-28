@@ -95,25 +95,6 @@ public enum ASRRegion: String, CaseIterable, Identifiable, Codable, Sendable, Eq
     }
 }
 
-public struct ASRConfig: Codable, Sendable, Equatable {
-    public var enabled: Bool
-    public var region: ASRRegion
-    public var workspaceID: String
-    public var model: String
-
-    public init(
-        enabled: Bool = true,
-        region: ASRRegion = .chinaMainland,
-        workspaceID: String = "",
-        model: String = "qwen3-asr-flash-realtime"
-    ) {
-        self.enabled = enabled
-        self.region = region
-        self.workspaceID = workspaceID
-        self.model = model
-    }
-}
-
 public struct NamingAPIConfig: Codable, Sendable, Equatable {
     public var enabled: Bool
     public var baseURL: String
@@ -366,11 +347,6 @@ public struct SummaryPromptPreset: Identifiable, Codable, Sendable, Equatable {
             isBuiltIn: true
         ),
     ]
-}
-
-public enum SecretAccount: String, Codable, Sendable, Equatable {
-    case asrAPIKey = "notchpanel.asr.apiKey"
-    case namingAPIKey = "notchpanel.naming.apiKey"
 }
 
 public struct AppSettings: Codable, Sendable, Equatable {

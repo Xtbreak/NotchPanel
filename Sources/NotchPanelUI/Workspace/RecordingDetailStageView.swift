@@ -10,7 +10,8 @@ struct RecordingDetailStageView: View {
     let playbackDuration: TimeInterval
     let playbackRate: Float
     let onTogglePlayback: (RecordingItem) -> Void
-    let onSeekPlayback: (RecordingItem, Double) -> Void
+    let onSeekPlayback: (RecordingItem, RecordingSeekTarget) -> Bool
+    @ViewState private var seekRevision = 0
     let onCyclePlaybackRate: () -> Void
 
     @Binding var playbackVolume: Float
@@ -54,27 +55,41 @@ struct RecordingDetailStageView: View {
                 playbackRate: playbackRate,
                 playbackVolume: $playbackVolume,
                 onToggle: { onTogglePlayback(item) },
-                onSeek: { onSeekPlayback(item, $0) },
+                onSeek: { seek(item, to: .fraction($0)) },
                 onCycleRate: onCyclePlaybackRate
             )
             .id(item.id)
         } transcript: {
-            ScrollView(.vertical) {
-                Text(verbatim: hasTranscript ? item.transcript : emptyMessage)
-                    .font(NotchType.reading)
-                    .lineSpacing(6)
-                    .foregroundStyle(hasTranscript ? NotchPalette.textPrimary : NotchPalette.textTertiary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, NotchSpace.xxs)
-                    .padding(.bottom, NotchSpace.md)
+            if let timeline = RecordingTranscriptTimeline(item, duration: totalDuration) {
+                RecordingTranscriptView(
+                    timeline: timeline,
+                    playbackCurrentTime: isLoaded ? playbackCurrentTime : .constant(0),
+                    seekRevision: seekRevision,
+                    seek: { seek(item, to: .seconds($0)) }
+                )
+                .id(item.id)
+            } else {
+                ScrollView(.vertical) {
+                    Text(verbatim: hasTranscript ? item.transcript : emptyMessage)
+                        .font(NotchType.reading)
+                        .lineSpacing(6)
+                        .foregroundStyle(hasTranscript ? NotchPalette.textPrimary : NotchPalette.textTertiary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, NotchSpace.xxs)
+                        .padding(.bottom, NotchSpace.md)
+                }
+                .notchScroll()
+                .id(item.id)
             }
-            .notchScroll()
-            .id(item.id)
         }
         .onChange(of: item.id) { _, _ in
             editingTitleRecordingID = nil
         }
+    }
+
+    private func seek(_ item: RecordingItem, to target: RecordingSeekTarget) {
+        if onSeekPlayback(item, target) { seekRevision &+= 1 }
     }
 
     private func headerSection(for item: RecordingItem, hasTranscript: Bool) -> some View {

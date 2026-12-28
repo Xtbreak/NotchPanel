@@ -186,9 +186,17 @@ public final class WorkspacePanelController {
     static func revealFocusedField(in panel: NSWindow) {
         guard let editor = panel.firstResponder as? NSTextView, editor.isFieldEditor,
               let field = editor.delegate as? NSTextField, field.window === panel,
-              editor.visibleRect.intersection(editor.bounds).height < editor.bounds.height - 0.5 ||
-              field.visibleRect.intersection(field.bounds).width < field.bounds.width - 0.5 else { return }
-        field.scrollToVisible(field.bounds.insetBy(dx: -8, dy: -12))
+              !editor.visibleRect.contains(editor.bounds.insetBy(dx: 0.5, dy: 0.5)) ||
+              !field.visibleRect.contains(field.bounds.insetBy(dx: 0.5, dy: 0.5)) else { return }
+        // 设置页自身纵向滚动，窄屏工作台还会横向滚动。逐层显露同一个原生编辑框。
+        var view = field.superview
+        while let current = view {
+            if let clip = current as? NSClipView, let document = clip.documentView {
+                let target = field.convert(field.bounds.insetBy(dx: -8, dy: -12), to: document)
+                document.scrollToVisible(target)
+            }
+            view = current.superview
+        }
     }
 
     private func showPanel(useMouseScreen: Bool) {
@@ -315,7 +323,7 @@ public final class WorkspacePanelController {
             guard !HotkeyRecorderControl.isCapturing else { return event }
             if let self, let panel = self.panel, NSApp.keyWindow === panel,
                panel.attachedSheet == nil, NotchDropdownRegistry.activePanelCount == 0,
-               (panel.childWindows?.isEmpty ?? true), !self.store.isAPIConfigSheetPresented,
+               (panel.childWindows?.isEmpty ?? true),
                self.store.summarizingRecordingID == nil,
                (panel.firstResponder as? NSTextView)?.hasMarkedText() != true,
                event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
@@ -334,13 +342,6 @@ public final class WorkspacePanelController {
                 if let editor = panel.firstResponder as? NSTextView {
                     if editor.hasMarkedText() || editor.isFieldEditor { return event }
                     panel.makeFirstResponder(nil)
-                    return nil
-                }
-                if self.store.isAPIConfigSheetPresented {
-                    guard !self.store.isSavingAPIConfiguration else { return nil }
-                    Task { @MainActor [weak self] in
-                        self?.store.isAPIConfigSheetPresented = false
-                    }
                     return nil
                 }
                 if self.store.summarizingRecordingID != nil {

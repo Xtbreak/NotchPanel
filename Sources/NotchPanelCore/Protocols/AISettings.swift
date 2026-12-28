@@ -6,6 +6,7 @@ public protocol APIConfigurationStore: SettingsStoreProtocol {
 }
 
 public enum APIConfigurationFailure: Error {
+    case invalidEndpoint
     case replacementRequired
     case saving
 }

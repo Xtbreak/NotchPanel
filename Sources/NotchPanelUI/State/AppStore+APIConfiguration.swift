@@ -2,6 +2,10 @@ import Foundation
 import NotchPanelCore
 
 extension AppStore {
+    var asrSettingsBusy: Bool {
+        isStartingRecording || isRecording || !recordingJobs.finishing.isEmpty || !activeASRTasks.isEmpty
+    }
+
     var canUseNaming: Bool {
         settings.naming.enabled && hasNamingKey && !isSavingAPIConfiguration &&
             !blockedAIConfiguration && !isPreparingToExit && !isChangingDataDirectory
@@ -31,6 +35,15 @@ extension AppStore {
         let asrKey = asrKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let namingKey = namingKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let updateASR = !asrKey.isEmpty || asr != settings.asr
+        if updateASR && asrSettingsBusy {
+            showNotice("请在录音和转写结束后更改转写配置")
+            return false
+        }
+        if asr.enabled && (asr.keyAccount != settings.asr.keyAccount || !settings.asr.enabled) &&
+            asrKey.isEmpty && !configuredASRAccounts.contains(asr.keyAccount) {
+            showNotice("请先输入\(asr.displayName)的转写密钥")
+            return false
+        }
         if updateASR || !namingKey.isEmpty || naming != settings.naming {
             invalidateAITasks(asr: updateASR)
         }
@@ -48,8 +61,8 @@ extension AppStore {
                     // 内存模拟和旧协议适配。生产容器始终走上面的联合提交。
                     guard services.isMockMode else { throw APIConfigurationFailure.saving }
                     if !asrKey.isEmpty {
-                        try await services.settingsStore.saveSecret(asrKey, for: .asrAPIKey)
-                        hasASRKey = true
+                        try await services.settingsStore.saveSecret(asrKey, for: asr.keyAccount)
+                        configuredASRAccounts.insert(asr.keyAccount)
                         partial = true
                     }
                     if !namingKey.isEmpty {
@@ -61,12 +74,14 @@ extension AppStore {
                 }
                 settings.asr = asr
                 settings.naming = naming
-                if !asrKey.isEmpty { hasASRKey = true }
+                if !asrKey.isEmpty { configuredASRAccounts.insert(asr.keyAccount) }
                 if !namingKey.isEmpty { hasNamingKey = true }
                 blockedAIConfiguration = false
                 writes.settingsFailed = false
                 showNotice("API 配置已保存")
                 return true
+            } catch APIConfigurationFailure.invalidEndpoint {
+                showNotice("请填写公开的 WSS 转写地址，地址中不能包含密钥或查询参数")
             } catch APIConfigurationFailure.replacementRequired {
                 showNotice("更换服务地址时请重新输入对应的 API 密钥")
             } catch {

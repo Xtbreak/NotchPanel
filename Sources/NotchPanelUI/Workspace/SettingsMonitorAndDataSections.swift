@@ -33,7 +33,7 @@ struct SettingsMonitorAndDataSections: View {
             SettingsPageHeader(title: "剪贴板")
 
             SettingsGroupCard("历史与交互") {
-                SettingsFormRow("历史记录上限", hint: "超过上限时，优先保留置顶记录。") {
+                SettingsFormRow("历史记录上限", hint: "置顶和收藏不占用普通历史额度。") {
                     NotchDropdownPicker(
                         options: [50, 100, 200, 500].map {
                             NotchDropdownOption(value: $0, title: "\($0) 条")

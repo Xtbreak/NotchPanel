@@ -192,7 +192,8 @@ public actor KeychainAndSettingsStore: SettingsStoreProtocol {
         guard !committing else { throw APIConfigurationFailure.saving }
         let previous = try configurationOnDisk() ?? AppSettings()
         guard Request.naming(settings.naming).matches(previous, probe: true),
-              Request.asr(settings.asr).matches(previous, probe: true) else {
+              settings.asr.provider == previous.asr.provider, settings.asr.region == previous.asr.region,
+              settings.asr.profiles == previous.asr.profiles, settings.asr.profileID == previous.asr.profileID else {
             throw APIConfigurationFailure.replacementRequired
         }
         if previous.naming != settings.naming || previous.asr != settings.asr { commitRevision &+= 1 }
@@ -243,7 +244,7 @@ extension KeychainAndSettingsStore: APIConfigurationStore {
         var account: SecretAccount {
             switch self {
             case .naming: .namingAPIKey
-            case .asr: .asrAPIKey
+            case .asr(let config): config.keyAccount
             }
         }
 
@@ -253,7 +254,7 @@ extension KeychainAndSettingsStore: APIConfigurationStore {
                 var url = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                 while url.hasSuffix("/") { url.removeLast() }
                 return url
-            case .asr(let config): return config.region.host
+            case .asr(let config): return config.destination
             }
         }
 
@@ -262,7 +263,8 @@ extension KeychainAndSettingsStore: APIConfigurationStore {
             case .naming(let config):
                 return probe ? destination == Request.naming(saved.naming).destination : saved.naming == config
             case .asr(let config):
-                return probe ? saved.asr.region == config.region : saved.asr == config
+                // 测试未保存的选择时只读该服务的凭据。正式录音必须与已保存选择完全一致。
+                return probe ? config.matchesSavedDestination(in: saved.asr) : saved.asr == config
             }
         }
     }
@@ -296,6 +298,18 @@ extension KeychainAndSettingsStore: APIConfigurationStore {
         commitRevision &+= 1
         defer { committing = false }
         let old = try configurationOnDisk() ?? AppSettings()
+        // 保存豆包配置时不允许顺带更改百炼密钥所绑定的区域。
+        if (next.asr.profileID != nil || next.asr.provider == .doubao) && next.asr.region != old.asr.region {
+            throw APIConfigurationFailure.replacementRequired
+        }
+        do { try RealtimeASRWire(config: next.asr).validateProfile() }
+        catch { throw APIConfigurationFailure.invalidEndpoint }
+        // 同次只允许编辑当前选中的配置。避免另一条已保存地址被悄悄重定向。
+        let selected = next.asr.profileID
+        guard next.asr.profiles.filter({ $0.id != selected }) == old.asr.profiles.filter({ $0.id != selected }),
+              Set(next.asr.profiles.map(\.id)).count == next.asr.profiles.count else {
+            throw APIConfigurationFailure.saving
+        }
         let updates: [(Request, String?)] = [(.asr(next.asr), asrKey), (.naming(next.naming), namingKey)]
         for (target, replacement) in updates where replacement == nil && !target.matches(old, probe: true) {
             if let secure = secrets as? SystemKeychain {

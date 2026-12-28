@@ -141,20 +141,17 @@ extension AppStore {
         }
     }
 
-    private func handleASREvent(_ event: ASREvent, for sessionID: UUID) {
+    func handleASREvent(_ event: ASREvent, for sessionID: UUID) {
+        guard activeTranscripts[sessionID] != nil else { return }
         let isCurrent = activeRecordingSessionID == sessionID
         switch event {
         case .status(let state):
             if isCurrent { asrConnectionState = state }
         case .transcript(let finalText, let interimText):
-            activeTranscripts[sessionID] = [finalText, interimText]
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-            if isCurrent {
-                liveTranscriptFinal = finalText
-                liveTranscriptInterim = interimText
-            }
+            receiveTranscript(finalText, interim: interimText, for: sessionID)
+        case .timedTranscript(let segments, let interimText):
+            activeTranscriptSegments[sessionID] = segments
+            receiveTranscript(segments.map(\.text).joined(), interim: interimText, for: sessionID)
         case .audioGap:
             if isCurrent { hadAudioGap = true }
         case .finished(let finalText):
@@ -166,6 +163,16 @@ extension AppStore {
             }
         case .failed(let msg):
             if isCurrent { asrConnectionState = .failed(msg) }
+        }
+    }
+
+    private func receiveTranscript(_ final: String, interim: String, for id: UUID) {
+        let confirmed = activeTranscriptSegments[id] == nil ? final.trimmingCharacters(in: .whitespacesAndNewlines) : final
+        let pending = interim.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeTranscripts[id] = [confirmed, pending].filter { !$0.isEmpty }.joined(separator: " ")
+        if activeRecordingSessionID == id {
+            liveTranscriptFinal = final
+            liveTranscriptInterim = interim
         }
     }
 
@@ -253,7 +260,8 @@ extension AppStore {
                 id: id, title: defaultRecordingTitle(at: file.createdAt),
                 groupName: "录音", relativeAudioPath: file.relativeAudioPath,
                 durationSeconds: file.durationSeconds, sourceMode: file.sourceMode,
-                transcript: text, createdAt: file.createdAt,
+                transcript: text, transcriptSegments: deliveredSegments(id: id, text: text),
+                createdAt: file.createdAt,
                 processingStatus: file.isPartial ? .failed("仅保存部分音频") :
                     (activeASRTasks[id] == nil ? .ready : .transcribing)
             )
