@@ -73,7 +73,7 @@ public struct NotchSegmentedControl<Value: Hashable>: View {
                 .focusEffectDisabled()
                 .accessibilityLabel(option.title)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .help(option.help ?? option.title)
+                .notchHelp(option.help ?? option.title)
                 .onHover { inside in
                     hoveredValue = inside ? option.value : (hoveredValue == option.value ? nil : hoveredValue)
                 }

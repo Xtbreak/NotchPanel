@@ -48,6 +48,7 @@ struct SettingsAgentMonitorSection: View {
         }
         .buttonStyle(NotchButtonStyle(role: .secondary, isLoading: store.isRefreshingAgentStatus))
         .disabled(!store.settings.agentMonitor.enabled || store.isRefreshingAgentStatus)
+        .notchHelp(store.settings.agentMonitor.enabled ? "重新检测各监控来源的连接状态" : "请先启用 AI 监控")
         .accessibilityLabel(store.isRefreshingAgentStatus ? "正在检测监控来源" : "重新检测所有监控来源")
     }
 

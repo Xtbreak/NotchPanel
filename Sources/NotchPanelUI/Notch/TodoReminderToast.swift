@@ -43,7 +43,7 @@ public struct TodoReminderToastView: View {
                     .foregroundStyle(NotchPalette.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .lineLimit(1)
-                    .help(event.categoryName + " · " + event.item.text)
+                    .notchHelp(event.categoryName + " · " + event.item.text)
                     .accessibilityLabel(event.categoryName + "，" + event.item.text)
                 actions
             }
@@ -67,7 +67,7 @@ public struct TodoReminderToastView: View {
             Button("+10 分") { onSnooze() }
                 .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
                 .accessibilityLabel("10 分钟后再提醒")
-                .help("10 分钟后再提醒")
+                .notchHelp("10 分钟后再提醒")
 
             NotchIconButton(systemName: "xmark", size: 24, helpText: "关闭提醒", action: onDismiss)
         }
@@ -89,7 +89,7 @@ public struct TodoReminderToastView: View {
                         .foregroundStyle(NotchPalette.textTertiary)
                     Text(event.categoryName)
                         .lineLimit(1)
-                        .help(event.categoryName)
+                        .notchHelp(event.categoryName)
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textSecondary)
                 }
@@ -98,7 +98,7 @@ public struct TodoReminderToastView: View {
                     .font(NotchType.bodyMedium)
                     .foregroundStyle(NotchPalette.textPrimary)
                     .lineLimit(2)
-                    .help(event.item.text)
+                    .notchHelp(event.item.text)
             }
 
             Spacer(minLength: 0)

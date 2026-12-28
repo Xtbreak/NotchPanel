@@ -338,7 +338,7 @@ public struct SettingsWorkspaceView: View {
                     )
                     .accessibilityLabel("麦克风输入设备")
                     .accessibilityValue(deviceLabel)
-                    .help(deviceLabel)
+                    .notchHelp(deviceLabel)
                 }
             }
 

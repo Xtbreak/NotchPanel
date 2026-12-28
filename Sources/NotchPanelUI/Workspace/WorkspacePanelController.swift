@@ -142,6 +142,8 @@ public final class WorkspacePanelController {
         window.animationBehavior = .none
         window.allowsKeyWindow = true
         window.acceptsMouseMovedEvents = true
+        // 展开工作台不会激活应用，仍需允许系统显示悬停说明。
+        window.allowsToolTipsWhenApplicationIsInactive = true
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false

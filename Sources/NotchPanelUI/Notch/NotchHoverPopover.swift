@@ -1,8 +1,7 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 鼠标触碰刘海额度环时弹出的墨岩状态气泡：
-/// 无重复汇总行；单来源清爽平铺，多来源独立无阴影分层卡；各额度池独立细进度条与重置时间一目了然。
+/// 与当前屏刘海条同宽的状态浮层。额度、会话与录音共享可用宽度，长内容纵向排布。
 public struct NotchHoverPopoverView: View {
     public let snapshot: AgentMonitorSnapshot
     public let barSlots: [AgentQuotaBarSlot]
@@ -16,10 +15,12 @@ public struct NotchHoverPopoverView: View {
     public let onOpenWorkspace: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private let availableSize: CGSize
+    private let iconWidth: CGFloat = 14
 
     public init(
         snapshot: AgentMonitorSnapshot,
+        geometry: NotchGeometrySnapshot = .forScreen(),
         barSlots: [AgentQuotaBarSlot],
         isAIMonitorEnabled: Bool,
         isRecording: Bool,
@@ -31,6 +32,7 @@ public struct NotchHoverPopoverView: View {
         onOpenWorkspace: @escaping () -> Void
     ) {
         self.snapshot = snapshot
+        availableSize = geometry.hoverPopoverFrame().size
         self.barSlots = barSlots
         self.isAIMonitorEnabled = isAIMonitorEnabled
         self.isRecording = isRecording
@@ -48,20 +50,17 @@ public struct NotchHoverPopoverView: View {
             ScrollView { details }
                 .notchScroll()
         }
-        .frame(maxHeight: 460)
-        .frame(width: 324)
+        .frame(width: availableSize.width)
+        .frame(maxHeight: availableSize.height, alignment: .top)
         .background {
-            ZStack {
-                if !reduceTransparency {
-                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                }
-                NotchPalette.surface3.opacity(reduceTransparency ? 1.0 : 0.96)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous))
+            RoundedRectangle(cornerRadius: NotchRadius.notch, style: .continuous)
+                .fill(LinearGradient(colors: [NotchTheme.notchBlack, NotchPalette.canvas],
+                                     startPoint: .top, endPoint: .bottom))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: NotchRadius.l, style: .continuous)
-                .strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: NotchRadius.notch, style: .continuous)
+                .strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75)
+                .allowsHitTesting(false)
         }
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "打开工作台", onOpenWorkspace)
@@ -70,58 +69,51 @@ public struct NotchHoverPopoverView: View {
 
     private var details: some View {
         let statuses = displayedStatuses
-        let isSingleFlat = statuses.count == 1 && !isRecording
-
         return VStack(alignment: .leading, spacing: NotchSpace.xs) {
-            if isRecording {
-                recordingBanner
-            }
-
-            if !isAIMonitorEnabled {
-                Text("AI 监控已关闭")
+            if isRecording { recordingBanner }
+            if !isAIMonitorEnabled || barSlots.isEmpty {
+                Text(isAIMonitorEnabled ? "未选择额度监控来源" : "AI 监控已关闭")
                     .font(NotchType.callout)
                     .foregroundStyle(NotchPalette.textSecondary)
-                    .padding(NotchSpace.xxs)
-            } else if barSlots.isEmpty {
-                Text("未选择额度监控来源")
-                    .font(NotchType.callout)
-                    .foregroundStyle(NotchPalette.textSecondary)
-                    .padding(NotchSpace.xxs)
+                    .padding(.vertical, NotchSpace.xxs)
             } else {
-                VStack(spacing: NotchSpace.xs) {
-                    ForEach(statuses) { status in
-                        sourceDetailCard(status, embedded: isSingleFlat)
-                    }
+                ForEach(statuses) { status in
+                    if isRecording || status.source != statuses.first?.source { separator }
+                    sourceDetailCard(status)
                 }
             }
         }
-        .padding(NotchSpace.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, NotchGeometrySnapshot.ringCenterX - iconWidth / 2)
+        .padding(.vertical, NotchSpace.xs)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpenWorkspace)
     }
 
+    private var separator: some View {
+        Rectangle()
+            .fill(NotchPalette.separatorColor(for: contrast))
+            .frame(height: contrast == .increased ? 1 : 0.5)
+            .accessibilityHidden(true)
+    }
+
     private var recordingBanner: some View {
         let tint = isRecordingPaused ? NotchPalette.warning : NotchPalette.recording
-        return HStack(spacing: NotchSpace.xs) {
+        return HStack(spacing: 5) {
             Image(systemName: isRecordingPaused ? "pause.fill" : "circle.fill")
-                .font(.system(size: isRecordingPaused ? 10 : 6))
+                .font(.system(size: isRecordingPaused ? 10 : 7))
+                .frame(width: iconWidth)
                 .foregroundStyle(tint)
             Text("\(isRecordingPaused ? "已暂停" : "录音中") · \(recordingSourceMode.shortBadge)")
                 .font(NotchType.calloutSemibold)
                 .foregroundStyle(NotchPalette.textPrimary)
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
             Text(NotchFormatters.clockDuration(recordingElapsed))
                 .font(NotchType.captionMono)
-                .monospacedDigit()
                 .foregroundStyle(tint)
+                .fixedSize()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                .strokeBorder(tint.opacity(0.28), lineWidth: 0.75)
-        )
     }
 
     private var displayedStatuses: [AgentSourceConnectionStatus] {
@@ -138,128 +130,101 @@ public struct NotchHoverPopoverView: View {
         }
     }
 
-    @ViewBuilder
-    private func sourceDetailCard(_ status: AgentSourceConnectionStatus, embedded: Bool) -> some View {
-        let slot = barSlots.first(where: { $0.source == status.source })
-        let latestSession = snapshot.sessions.first(where: { $0.source == status.source })
-        let ringTag: String? = barSlots.count > 1 ? slot?.position.shortLabel : nil
-        let remainingPercent = status.latestQuotaPercent.map { max(0, min(100, 100 - $0)) }
-        let primaryColor = remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) } ?? NotchPalette.textTertiary
-
-        let content = VStack(alignment: .leading, spacing: 10) {
-            // 1. 头部：环标 + 来源名 + 可选环位 + 状态指示 + 手动刷新
-            HStack(spacing: 6) {
-                if let slot {
-                    ringSlotGlyph(slot: slot, color: primaryColor)
-                } else {
-                    Circle()
-                        .fill(NotchTheme.connectionColor(for: status.state))
-                        .frame(width: 6.5, height: 6.5)
-                }
-
-                Text(status.source.displayName)
-                    .font(NotchType.headline)
-                    .foregroundStyle(NotchPalette.textPrimary)
-
-                if let ringTag {
-                    Text(ringTag)
-                        .font(NotchType.captionMedium)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(NotchPalette.hoverOverlay, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                }
-
-                Spacer(minLength: NotchSpace.xxs)
-
-                statusBadge(status: status, session: latestSession)
-
+    private func sourceDetailCard(_ status: AgentSourceConnectionStatus) -> some View {
+        let session = snapshot.sessions.first { $0.source == status.source }
+        let rows = resolvedQuotaRows(status: status, session: session)
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 4) {
+                headerLabels(status, session: session)
                 if let onRefreshQuota {
-                    let isRefreshing = refreshingSources.contains(status.source)
                     NotchIconButton(
                         systemName: "arrow.clockwise",
-                        isLoading: isRefreshing,
+                        isLoading: refreshingSources.contains(status.source),
                         size: 24,
                         helpText: "手动刷新 \(status.source.displayName) 额度"
-                    ) {
-                        onRefreshQuota(status.source)
-                    }
+                    ) { onRefreshQuota(status.source) }
+                    .fixedSize()
                 }
             }
-
-            // 2. 额度池明细：不与头部重复；若无额度且摘要与头部状态一致则不再重复占行
-            let quotaRows = resolvedQuotaRows(status: status, session: latestSession)
-            if !quotaRows.isEmpty {
-                VStack(spacing: NotchSpace.xs) {
-                    ForEach(quotaRows) { row in
-                        quotaProgressRow(row)
-                    }
-                }
-            } else if status.summary != status.state.displayLabel && !status.summary.isEmpty {
+            if !rows.isEmpty {
+                ForEach(rows) { row in quotaProgressRow(row) }
+            } else if !status.summary.isEmpty, status.summary != status.state.displayLabel {
                 Text(status.summary)
                     .font(NotchType.calloutRegular)
                     .foregroundStyle(NotchPalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            // 3. 当前会话上下文：项目名 + 模型名
-            if let session = latestSession,
-               (!session.projectName.isEmpty || !session.modelName.isEmpty) {
-                Rectangle()
-                    .fill(NotchPalette.separatorColor(for: contrast))
-                    .frame(height: 0.5)
-
-                HStack(spacing: NotchSpace.xs) {
-                    if !session.projectName.isEmpty {
-                        HStack(spacing: NotchSpace.xxs) {
-                            Image(systemName: "folder")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(NotchPalette.textTertiary)
-                            Text(session.projectName)
-                                .font(NotchType.captionMedium)
-                                .foregroundStyle(NotchPalette.textSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                    }
-
-                    Spacer(minLength: NotchSpace.xxs)
-
-                    if !session.modelName.isEmpty {
-                        Text(session.modelName)
-                            .font(NotchType.captionMono)
-                            .foregroundStyle(NotchPalette.textTertiary)
-                            .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(NotchPalette.hoverOverlay, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                    }
-                }
+            if let session, !session.projectName.isEmpty || !session.modelName.isEmpty {
+                sessionFooter(session)
             }
-        }
-
-        if embedded {
-            content.padding(NotchSpace.xxs)
-        } else {
-            content
-                .padding(.horizontal, NotchSpace.sm)
-                .padding(.vertical, 10)
-                .obsidianCard(cornerRadius: NotchRadius.m)
         }
     }
 
-    @ViewBuilder
-    private func statusBadge(status: AgentSourceConnectionStatus, session: AgentSessionSnapshot?) -> some View {
-        if status.state == .connected, let session {
-            let isRunning = session.state == .running
-            NotchStatusBadge(
-                label: isRunning ? "运行中" : Self.relativeUpdateLabel(session.state, updatedAt: session.updatedAt),
-                color: isRunning ? NotchPalette.success : NotchPalette.textTertiary,
-                textColor: isRunning ? NotchPalette.success : NotchPalette.textTertiary
-            )
-        } else {
-            let color = NotchTheme.connectionColor(for: status.state)
-            NotchStatusBadge(label: status.state.displayLabel, color: color)
+    private func headerLabels(_ status: AgentSourceConnectionStatus, session: AgentSessionSnapshot?) -> some View {
+        let slot = barSlots.first { $0.source == status.source }
+        let current = status.state == .connected ? session : nil
+        let state = current?.state.displayLabel ?? status.state.displayLabel
+        let detail = current.map { Self.relativeUpdateLabel($0.state, updatedAt: $0.updatedAt) } ?? state
+        let tint = current == nil ? NotchTheme.connectionColor(for: status.state)
+            : (current?.state == .running ? NotchPalette.success : NotchPalette.textSecondary)
+        let name = HStack(spacing: 5) {
+            if let slot {
+                let color = slot.remainingPercent.map { NotchTheme.quotaColor(remainingPercent: $0) }
+                ringSlotGlyph(slot: slot, color: color ?? NotchPalette.textTertiary)
+                    .frame(width: iconWidth, height: 16)
+                    .accessibilityHidden(true)
+            }
+            Text(status.source.displayName)
+                .font(NotchType.bodySemibold)
+                .foregroundStyle(NotchPalette.textPrimary)
+            if let slot, barSlots.count > 1 {
+                Text(slot.position.shortLabel)
+                    .font(NotchType.caption)
+                    .foregroundStyle(NotchPalette.textTertiary)
+            }
         }
+        let badge = NotchStatusBadge(label: detail, color: tint)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                name.fixedSize()
+                Spacer(minLength: 0)
+                badge.fixedSize()
+            }
+            HStack(spacing: 4) {
+                name.fixedSize()
+                Spacer(minLength: 0)
+                NotchStatusBadge(label: state, color: tint).fixedSize().notchHelp(detail)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                name
+                badge
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func sessionFooter(_ session: AgentSessionSnapshot) -> some View {
+        HStack(spacing: 5) {
+            if !session.projectName.isEmpty {
+                Image(systemName: "folder")
+                    .font(NotchType.caption)
+                    .frame(width: iconWidth)
+                    .accessibilityHidden(true)
+                Text(session.projectName)
+                    .font(NotchType.captionMedium)
+                    .truncationMode(.middle)
+                    .notchHelp(session.projectName)
+            }
+            if !session.modelName.isEmpty {
+                if !session.projectName.isEmpty { Spacer(minLength: 0) }
+                Text(session.modelName)
+                    .font(NotchType.captionMono)
+                    .truncationMode(.middle)
+                    .notchHelp(session.modelName)
+            }
+        }
+        .lineLimit(1)
+        .foregroundStyle(NotchPalette.textSecondary)
     }
 
     private struct QuotaRowData: Identifiable {
@@ -325,27 +290,37 @@ public struct NotchHoverPopoverView: View {
         let color = NotchTheme.quotaColor(remainingPercent: row.remainingPercent)
         let ratio = max(0, min(1, row.remainingPercent / 100.0))
         return VStack(alignment: .leading, spacing: NotchSpace.xxs) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(row.title)
-                    .lineLimit(1)
-                    .help(row.title)
-                    .font(NotchType.captionMedium)
-                    .foregroundStyle(NotchPalette.textSecondary)
-
-                if let resetText = row.resetText {
-                    Text(resetText)
-                        .help(resetText)
-                        .font(NotchType.caption)
-                        .foregroundStyle(NotchPalette.textTertiary)
-                        .lineLimit(1)
+            let title = Text(row.title)
+                .font(NotchType.captionMedium)
+                .foregroundStyle(NotchPalette.textPrimary)
+            let value = Text("\(Int(row.remainingPercent.rounded()))%")
+                .font(NotchType.calloutMono)
+                .foregroundStyle(color)
+                .fixedSize()
+            if let resetText = row.resetText {
+                let reset = Text(resetText).font(NotchType.caption).foregroundStyle(NotchPalette.textSecondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        title.fixedSize()
+                        reset.fixedSize()
+                        Spacer(minLength: 0)
+                        value
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            title.fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            value
+                        }
+                        reset.fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-
-                Spacer(minLength: NotchSpace.xxs)
-
-                Text("\(Int(row.remainingPercent.rounded()))%")
-                    .font(NotchType.calloutMono)
-                    .monospacedDigit()
-                    .foregroundStyle(color)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    title.fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    value
+                }
             }
 
             GeometryReader { geo in
@@ -359,28 +334,32 @@ public struct NotchHoverPopoverView: View {
                     }
                 }
             }
-            .frame(height: 5)
+            .frame(height: 4)
+            .accessibilityHidden(true)
         }
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private func ringSlotGlyph(slot: AgentQuotaBarSlot, color: Color) -> some View {
         if barSlots.count == 1 {
+            let line = NotchGeometrySnapshot.singleRingStroke
+            let diameter = NotchGeometrySnapshot.singleRingDiameter
             let progress: CGFloat = {
-                guard let remaining = slot.remainingPercent else { return 0.14 }
+                guard let remaining = slot.remainingPercent else { return 0.12 }
                 if remaining <= 0.5 { return 0 }
-                return CGFloat(max(0.08, min(1.0, remaining / 100.0)))
+                return CGFloat(max(0.06, min(1.0, remaining / 100.0)))
             }()
             ZStack {
-                Circle().stroke(NotchPalette.borderStrong, lineWidth: 2.0)
+                Circle().stroke(Color.white.opacity(0.18), lineWidth: line)
                 if progress > 0 {
                     Circle()
                         .trim(from: 1 - progress, to: 1)
-                        .stroke(color, style: StrokeStyle(lineWidth: 2.0, lineCap: .round))
+                        .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
             }
-            .frame(width: 13, height: 13)
+            .frame(width: diameter, height: diameter)
         } else {
             let isOuter = slot.position == .left
             ZStack {

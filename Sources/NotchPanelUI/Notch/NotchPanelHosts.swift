@@ -43,11 +43,13 @@ struct NotchBarContainerView: View {
 
 struct HoverPopoverHostView: View {
     let store: AppStore
+    var geometry: NotchGeometrySnapshot
     let onOpen: () -> Void
 
     var body: some View {
         NotchHoverPopoverView(
             snapshot: store.agentSnapshot,
+            geometry: geometry,
             barSlots: store.quotaBarSlots,
             isAIMonitorEnabled: store.settings.agentMonitor.enabled,
             isRecording: store.isRecording,
@@ -60,6 +62,21 @@ struct HoverPopoverHostView: View {
             },
             onOpenWorkspace: onOpen
         )
+    }
+}
+
+extension NSHostingView where Content == HoverPopoverHostView {
+    convenience init(hoverContent: HoverPopoverHostView) {
+        self.init(rootView: hoverContent)
+        // 禁用全部 sizingOptions 会令 fittingSize 为零，保留固有尺寸用于换屏重排。
+        sizingOptions = [.intrinsicContentSize]
+    }
+
+    /// 换屏时先按新宽度重排，再量高度，避免使用上一块屏幕的换行结果。
+    func hoverFrame(on geometry: NotchGeometrySnapshot, alignedTo bar: CGRect? = nil) -> CGRect {
+        if rootView.geometry != geometry { rootView.geometry = geometry }
+        layoutSubtreeIfNeeded()
+        return geometry.hoverPopoverFrame(height: ceil(fittingSize.height), alignedTo: bar)
     }
 }
 

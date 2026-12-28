@@ -125,6 +125,7 @@ public enum NotchType {
 public enum NotchRadius {
     public static let xs: CGFloat = 5
     public static let s: CGFloat = 8
+    public static let notch: CGFloat = 10
     public static let pill: CGFloat = 14
     public static let m: CGFloat = 12
     public static let l: CGFloat = 16

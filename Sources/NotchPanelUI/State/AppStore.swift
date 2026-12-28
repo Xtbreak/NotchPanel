@@ -8,6 +8,12 @@ import Observation
 public final class AppStore {
     public let services: ServiceContainer
 
+    // 两处入口与自动轮询一起停用。底层服务仍支持显式 scanNow()、导入通知与安全停机。
+    private static let todoInboxEnabled = false
+    var activeTodoInbox: (any TodoInboxServiceProtocol)? {
+        Self.todoInboxEnabled ? services.todoInboxService : nil
+    }
+
     // 导航与面板态
     public enum PendingDeletion: Equatable {
         case note(item: NoteItem, index: Int)
@@ -166,7 +172,7 @@ public final class AppStore {
                 return
             }
         }
-        if let inbox = services.todoInboxService {
+        if let inbox = activeTodoInbox {
             await inbox.start()
             guard acceptsEdits else {
                 await inbox.stop()

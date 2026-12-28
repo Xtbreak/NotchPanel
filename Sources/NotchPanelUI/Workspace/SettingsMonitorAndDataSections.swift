@@ -190,9 +190,7 @@ struct SettingsMonitorAndDataSections: View {
 
     private var filesSection: some View {
         let isCustomDir = store.services.dataDirectoryService?.isCustomDirectory ?? false
-        let inboxPath = store.services.todoInboxService?.inboxDirectoryURL.path
-            ?? URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
-                .appendingPathComponent("todo-inbox", isDirectory: true).path
+        let inbox = store.activeTodoInbox
 
         return VStack(alignment: .leading, spacing: NotchSpace.sm) {
             SettingsPageHeader(title: "文件与数据")
@@ -216,7 +214,7 @@ struct SettingsMonitorAndDataSections: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
-                            .help(store.settings.dataDirectoryPath)
+                            .notchHelp(store.settings.dataDirectoryPath)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: NotchSpace.xs) {
@@ -235,17 +233,14 @@ struct SettingsMonitorAndDataSections: View {
                 }
                 .padding(.vertical, NotchSpace.xs)
 
-                SettingsRowDivider()
-
-                SettingsFormRow("待办收件箱",
-                    hint: "每 2 秒从 todo-inbox 自动导入 JSON 文件并去重。"
-                ) {
-                    Button("打开收件箱") {
-                        openFolder(URL(fileURLWithPath: inboxPath, isDirectory: true))
+                if let inbox {
+                    SettingsRowDivider()
+                    TodoInboxSettingsRow {
+                        openFolder(inbox.inboxDirectoryURL)
                     }
-                    .buttonStyle(NotchButtonStyle(role: .secondary))
                 }
             }
+            .zIndex(inbox == nil ? 0 : 1)
 
             SettingsGroupCard("本地数据概览") {
                 HStack(spacing: 0) {

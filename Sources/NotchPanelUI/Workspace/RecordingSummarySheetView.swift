@@ -86,7 +86,7 @@ public struct RecordingSummarySheetView: View {
                 .font(NotchType.calloutRegular)
                 .foregroundStyle(NotchPalette.textSecondary)
                 .lineLimit(1)
-                .help(recording.title)
+                .notchHelp(recording.title)
             Spacer(minLength: 0)
             NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)") {
                 if !isGenerating { onClose() }
@@ -157,7 +157,7 @@ public struct RecordingSummarySheetView: View {
             .buttonStyle(.plain)
             .notchFocusRing(radius: 12)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help(preset.summary.isEmpty ? name : name + "\n" + preset.summary)
+            .notchHelp(preset.summary.isEmpty ? name : name + "\n" + preset.summary)
             .disabled(isGenerating)
             if !preset.isBuiltIn && presets.count > 1 {
                 ZStack {
@@ -262,14 +262,14 @@ public struct RecordingSummarySheetView: View {
                         .foregroundStyle(status.isError ? NotchPalette.danger : NotchPalette.success)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .help(status.text)
+                        .notchHelp(status.text)
                 } else if !compact {
                     Image(systemName: "sparkles").foregroundStyle(NotchPalette.success)
                     Text("模型：\(store.settings.naming.model)")
                         .font(NotchType.caption)
                         .foregroundStyle(NotchPalette.textSecondary)
                         .lineLimit(1)
-                        .help(store.settings.naming.model)
+                        .notchHelp(store.settings.naming.model)
                 }
             }
             .frame(height: 18)
@@ -290,7 +290,7 @@ public struct RecordingSummarySheetView: View {
             }
             .buttonStyle(NotchButtonStyle(role: .primary))
             .fixedSize()
-            .help("使用 \(store.settings.naming.model) 生成笔记")
+            .notchHelp("使用 \(store.settings.naming.model) 生成笔记")
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(isGenerating)
         }

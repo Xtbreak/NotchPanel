@@ -128,7 +128,7 @@ struct RecorderControlDeckView: View {
         .buttonStyle(RecorderDeckButtonStyle(corner: radius))
         .disabled(controlsBusy)
         .notchFocusRing(radius: radius, outset: 0)
-        .help("开始录音")
+        .notchHelp("开始录音")
         .accessibilityLabel("开始录音")
     }
 
@@ -177,7 +177,7 @@ struct RecorderControlDeckView: View {
         .buttonStyle(RecorderDeckButtonStyle(corner: hitSize / 2))
         .disabled(controlsBusy)
         .notchFocusRing(radius: hitSize / 2, outset: 1)
-        .help(label)
+        .notchHelp(label)
         .accessibilityLabel(label)
     }
 
@@ -206,7 +206,7 @@ struct RecorderControlDeckView: View {
         .buttonStyle(RecorderDeckButtonStyle(corner: hitSize / 2))
         .disabled(controlsBusy)
         .notchFocusRing(radius: hitSize / 2, outset: 1)
-        .help(label)
+        .notchHelp(label)
         .accessibilityLabel(label)
     }
 

@@ -276,7 +276,7 @@ struct ClipboardFullPreviewSheet: View {
 
             if let note = item.favoriteNote, !note.isEmpty {
                 Label {
-                    Text(verbatim: note).lineLimit(2).help(note)
+                    Text(verbatim: note).lineLimit(2).notchHelp(note)
                 } icon: {
                     Image(systemName: "star.fill").foregroundStyle(NotchPalette.warning)
                 }

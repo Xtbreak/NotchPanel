@@ -116,14 +116,10 @@ public final class NotchWindowController {
         barEntries.values.first { $0.geometry.screenFrame.contains(point) }
     }
 
-    private func hoverGeometry() -> NotchGeometrySnapshot {
-        if let hoveredDisplayID, let entry = barEntries[hoveredDisplayID] {
-            return entry.geometry
-        }
-        if let mouseEntry = entry(containing: NSEvent.mouseLocation) {
-            return mouseEntry.geometry
-        }
-        return currentGeometry
+    private var hoverEntry: DisplayBarEntry? {
+        hoveredDisplayID.flatMap { barEntries[$0] }
+            ?? entry(containing: NSEvent.mouseLocation)
+            ?? activeDisplayID.flatMap { barEntries[$0] }
     }
 
     private func syncDisplayBars() {
@@ -238,7 +234,8 @@ public final class NotchWindowController {
     }
 
     private func setupHoverPanel() {
-        let frame = currentGeometry.belowNotchFloatingFrame(width: 324, height: 150)
+        let geometry = currentGeometry
+        let frame = geometry.hoverPopoverFrame(height: 100)
         let panel = NonActivatingPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -250,16 +247,15 @@ public final class NotchWindowController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.hidesOnDeactivate = false
 
-        let host = NSHostingView(rootView: HoverPopoverHostView(store: store) { [weak self] in
+        let host = NSHostingView(hoverContent: HoverPopoverHostView(store: store, geometry: geometry) { [weak self] in
             guard let self else { return }
             let target = self.hoveredDisplayID ?? self.activeDisplayID ?? self.barEntries.keys.first
-            if let target {
-                self.onToggleWorkspaceOnDisplay?(target)
-            }
+            if let target { self.onToggleWorkspaceOnDisplay?(target) }
         })
         panel.contentView = NotchHoverTrackingView.wrap(host, frame: CGRect(origin: .zero, size: frame.size)) { [weak self] in
             self?.store.handlePopoverHover($0)
@@ -339,7 +335,8 @@ public final class NotchWindowController {
 
     private func syncFloatingPanels() {
         syncReminder()
-        guard let panel = hoverPanel, let shell = panel.contentView, let host = shell.subviews.first else { return }
+        guard let panel = hoverPanel, let shell = panel.contentView,
+              let host = shell.subviews.first as? NSHostingView<HoverPopoverHostView> else { return }
         // 接管时即使悬停窗已进入收起动画，也必须在本轮移除。
         if workspaceVisible || store.isWorkspaceExpanded || store.activeReminder != nil {
             guard hoverPanelShown || hoverMorph.running || panel.isVisible else { return }
@@ -351,10 +348,10 @@ public final class NotchWindowController {
             return
         }
         if store.isHoverPopoverVisible {
-            let geom = hoverGeometry()
-            let frame = geom.belowNotchFloatingFrame(width: 324, height: max(56, min(460, shell.fittingSize.height)))
+            let entry = hoverEntry
+            let frame = host.hoverFrame(on: entry?.geometry ?? currentGeometry, alignedTo: entry?.panel.frame)
             if hoverPanelShown && hoverTarget == frame { return }
-            let moved = panel.frame.midX != frame.midX || panel.frame.maxY != frame.maxY
+            let moved = panel.frame.minX != frame.minX || panel.frame.width != frame.width || panel.frame.maxY != frame.maxY
             hoverTarget = frame
             if hoverPanelShown && !moved {
                 resizeHoverPanel()

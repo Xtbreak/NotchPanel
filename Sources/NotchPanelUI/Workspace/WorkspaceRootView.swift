@@ -118,6 +118,7 @@ public struct WorkspaceRootView: View {
         }
         .tint(NotchPalette.accent)
         .disabled(hasSheet)
+        .environment(\.notchHelpSuppressed, hasSheet)
         .accessibilityHidden(hasSheet)
         .overlay {
             ZStack { sheetOverlay }
@@ -393,6 +394,6 @@ private struct WorkspaceRecordingPill: View {
         .notchFocusRing(radius: NotchRadius.pill)
         .accessibilityLabel(paused ? "录音已暂停" : "正在录音")
         .accessibilityValue(time)
-        .help("\(paused ? "已暂停" : "录音中") \(time) · 切换到录音页")
+        .notchHelp("\(paused ? "已暂停" : "录音中") \(time) · 切换到录音页")
     }
 }

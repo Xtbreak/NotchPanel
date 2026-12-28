@@ -63,6 +63,7 @@ struct RecordingHistoryColumn: View {
                 .foregroundStyle(NotchPalette.textTertiary)
                 .accessibilityHidden(true)
             TextField("搜索标题或转写", text: $query)
+                .notchHelp("搜索录音标题或转写正文")
                 .textFieldStyle(.plain)
                 .foregroundStyle(NotchPalette.textPrimary)
                 .focused($searchFocused)
@@ -203,7 +204,7 @@ private struct RecordingRowView: View {
             .notchFocusRing(radius: 12, outset: 0)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction(named: "删除录音") { onDelete() }
-            .help([item.title, activeCategory, duration].compactMap { $0 }.joined(separator: " · "))
+            .notchHelp([item.title, activeCategory, duration].compactMap { $0 }.joined(separator: " · "))
 
             // 预留原有删除入口的位置，悬停和 Tab 导航均不会挤动标题或时长。
             if isHovering {

@@ -248,7 +248,7 @@ private struct TodoQuadrantCard: View {
                 .notchFocusRing(radius: NotchRadius.xs)
                 .onHover { isCategoryHovered = $0 }
                 .accessibilityLabel("\(priority.rawValue) \(categoryName)，修改分类名称")
-                .help("点击修改分类名称")
+                .notchHelp("点击修改分类名称")
             }
 
             Spacer()
@@ -277,7 +277,7 @@ private struct TodoQuadrantCard: View {
                 .monospacedDigit()
                 .foregroundStyle(activeCount > 0 ? NotchPalette.textSecondary : NotchPalette.textTertiary)
                 .accessibilityLabel("\(activeCount) 项未完成")
-                .help("\(activeCount) 项未完成")
+                .notchHelp("\(activeCount) 项未完成")
         }
         .padding(.horizontal, 2)
         .frame(height: 22)
@@ -351,7 +351,7 @@ private struct TodoQuadrantCard: View {
                     )
             }
             .onHover { isDeadlineButtonHovered = $0 }
-            .help("设置截止时间")
+            .notchHelp("设置截止时间")
         }
     }
 

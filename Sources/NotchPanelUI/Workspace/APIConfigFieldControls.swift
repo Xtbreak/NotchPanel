@@ -56,7 +56,7 @@ struct APIServiceDisclosure: View {
         .notchFocusRing(radius: NotchRadius.xs)
         .onHover { hovered = $0 }
         .accessibilityValue(expanded ? "已展开" : "已折叠")
-        .help(expanded ? "收起高级设置" : "展开高级设置")
+        .notchHelp(expanded ? "收起高级设置" : "展开高级设置")
     }
 }
 

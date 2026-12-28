@@ -5,11 +5,19 @@ final class NonActivatingPanel: NSPanel {
     var allowsKeyWindow: Bool = false
 
     var acceptsClick: ((CGPoint) -> Bool)?
+    lazy var helpPresenter = NotchHelpPresenter()
+
+    override func orderOut(_ sender: Any?) {
+        helpPresenter.dismiss()
+        super.orderOut(sender)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
+            helpPresenter.dismiss()
             if acceptsClick?(event.locationInWindow) == false { return }
+        case .keyDown: helpPresenter.dismiss()
         default: break
         }
         super.sendEvent(event)
@@ -90,12 +98,14 @@ final class NotchHoverTrackingView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
+        if trackingRectInBounds == nil, activeArea?.options.contains(.inVisibleRect) == true { return }
         if let activeArea {
             removeTrackingArea(activeArea)
             self.activeArea = nil
         }
-        let rect = trackingRectInBounds ?? bounds
-        guard !rect.isEmpty else { return }
+        // inVisibleRect 随布局更新，可在 SwiftUI 首次分配尺寸之前注册。
+        if let trackingRectInBounds, trackingRectInBounds.isEmpty { return }
+        let rect = trackingRectInBounds ?? .zero
         let options: NSTrackingArea.Options = trackingRectInBounds == nil
             ? [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]
             : [.mouseEnteredAndExited, .activeAlways]

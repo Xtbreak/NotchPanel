@@ -89,7 +89,7 @@ public struct HotkeyRecorderControl: View {
                             color: statusColor(status),
                             textColor: status == .listening ? NotchPalette.textSecondary : statusColor(status)
                         )
-                        .help(status.displayLabel)
+                        .notchHelp(status.displayLabel)
                         if status == .missingPermission, let onRequestPermission {
                             Button("打开设置", action: onRequestPermission)
                                 .buttonStyle(NotchLinkStyle())
@@ -132,6 +132,7 @@ public struct HotkeyRecorderControl: View {
                 .foregroundStyle(needsModifier ? NotchPalette.warning : NotchPalette.accent)
                 .frame(width: 120)
                 .modifier(SettingsInsetControl(focused: true))
+                .notchHelp("按住修饰键，再按另一个键。按 Esc 取消。")
                 .accessibilityHint("按住 Command、Option、Control 或 Shift，再按另一个键。按 Esc 取消。")
             if binding != nil {
                 Button("清除") {
@@ -174,14 +175,14 @@ public struct HotkeyRecorderControl: View {
                     .frame(minWidth: 42, maxWidth: allowFnModes ? 86 : 132)
                     .fixedSize(horizontal: true, vertical: false)
                     .modifier(SettingsInsetControl())
-                    .help(label)
+                    .notchHelp(label)
             }
             Button(binding == nil ? "录制" : "重新录制", action: startCapturing)
                 .buttonStyle(NotchButtonStyle(role: .secondary))
                 .fixedSize()
                 .accessibilityLabel("录制\(title)")
                 .accessibilityValue(binding?.displayLabel ?? "未设置")
-                .help("按下组合键完成录制，Esc 取消")
+                .notchHelp("按下组合键完成录制，Esc 取消")
         }
     }
 

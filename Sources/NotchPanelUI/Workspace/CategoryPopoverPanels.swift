@@ -172,7 +172,7 @@ private struct CategoryInlineCreatorField: View {
                 .foregroundStyle(NotchPalette.textPrimary)
                 .focused($isFocused)
                 .iBeamCursor()
-                .help("类别名称最多 16 字")
+                .notchHelp("类别名称最多 16 字")
                 .onSubmit { if !overLimit { onSubmit() } }
             if length > 12 {
                 Text("\(length)/16")
@@ -258,7 +258,7 @@ struct CategoryPickerPopoverView: View {
         .buttonStyle(.plain)
         .notchFocusRing(radius: 14)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .help(title)
+        .notchHelp(title)
         .onHover { hoveredID = $0 ? id : (hoveredID == id ? nil : hoveredID) }
     }
 }
@@ -405,7 +405,7 @@ struct CategoryManagerPopoverView: View {
                 .buttonStyle(.plain)
                 .notchFocusRing(radius: NotchRadius.xs)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .help(category)
+                .notchHelp(category)
 
                 Text("\(count)").font(NotchType.captionMono).foregroundStyle(NotchPalette.popoverMetadata)
                 NotchIconButton(systemName: "pencil", size: 24, helpText: "重命名「\(category)」") {

@@ -202,7 +202,7 @@ public struct ClipboardWorkspaceView: View {
                     .foregroundStyle(NotchPalette.textPrimary)
                     .focused($isSearchFocused)
                     .accessibilityLabel("搜索剪贴板")
-                    .help("搜索内容、来源应用或收藏备注（⌘F）")
+                    .notchHelp("搜索内容、来源应用或收藏备注（⌘F）")
                     .onSubmit {
                         guard let first = filteredItems.first else { return }
                         isSearchFocused = false
@@ -219,7 +219,7 @@ public struct ClipboardWorkspaceView: View {
                     }
                     .buttonStyle(.plain)
                     .notchFocusRing(radius: 10)
-                    .help("清除搜索")
+                    .notchHelp("清除搜索")
                     .accessibilityLabel("清除搜索")
                 }
             }
@@ -264,7 +264,7 @@ public struct ClipboardWorkspaceView: View {
                 .fixedSize()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(filtering ? "\(resultCount) 条匹配" : counts)
-                .help(counts)
+                .notchHelp(counts)
         }
     }
 

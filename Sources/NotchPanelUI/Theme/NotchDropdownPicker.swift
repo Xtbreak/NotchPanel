@@ -97,7 +97,7 @@ public struct NotchDropdownPicker<Value: Hashable>: View {
         .buttonStyle(NotchPressStyle(scale: NotchMotion.tabPressScale))
         .disabled(unavailable)
         .notchFocusRing(radius: NotchRadius.s)
-        .help(selectedTitle)
+        .notchHelp(selectedTitle)
         .accessibilityLabel(selectedTitle)
         .accessibilityValue(isOpen ? "已展开" : "已折叠")
         .onReceive(NotificationCenter.default.publisher(for: .notchClosePopovers)) { _ in

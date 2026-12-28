@@ -65,13 +65,18 @@ struct SettingsFormRow<Trailing: View>: View {
     let title: String
     let subtitle: String?
     let hint: String?
+    let showsRowHelp: Bool
     @ViewBuilder let trailing: () -> Trailing
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: String, subtitle: String? = nil, hint: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+    init(
+        _ title: String, subtitle: String? = nil, hint: String? = nil, showsRowHelp: Bool = true,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.hint = hint
+        self.showsRowHelp = showsRowHelp
         self.trailing = trailing
     }
 
@@ -82,11 +87,10 @@ struct SettingsFormRow<Trailing: View>: View {
                     Text(title)
                         .font(NotchType.bodyMedium)
                         .foregroundStyle(isEnabled ? NotchPalette.textPrimary : NotchPalette.textSecondary)
-                    if let hint {
+                    if hint != nil {
                         Image(systemName: "info.circle")
                             .font(NotchType.callout)
                             .foregroundStyle(NotchPalette.textTertiary)
-                            .help(hint)
                             .accessibilityHidden(true)
                     }
                 }
@@ -106,6 +110,7 @@ struct SettingsFormRow<Trailing: View>: View {
         }
         .padding(.vertical, NotchSpace.xs)
         .frame(minHeight: 44)
+        .notchHelp(showsRowHelp ? hint : nil, title: title)
         .accessibilityElement(children: .contain)
     }
 }

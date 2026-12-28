@@ -196,7 +196,7 @@ public struct NotchIconButton: View {
         .accessibilityLabel(helpText ?? systemName)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onHover { isHovered = $0 }
-        .help(helpText ?? "")
+        .notchHelp(helpText)
     }
 }
 

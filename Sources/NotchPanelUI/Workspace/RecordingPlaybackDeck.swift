@@ -77,7 +77,7 @@ struct RecordingPlaybackDeck: View {
         .buttonStyle(RecordingAccessoryStyle())
         .notchFocusRing(radius: 15)
         .disabled(totalDuration <= 0)
-        .help(label)
+        .notchHelp(label)
         .accessibilityLabel(label)
     }
 
@@ -91,7 +91,7 @@ struct RecordingPlaybackDeck: View {
         }
         .buttonStyle(NotchPressStyle(scale: 1))
         .notchFocusRing(radius: NotchTheme.controlHeight / 2, outset: 2)
-        .help(label)
+        .notchHelp(label)
         .accessibilityLabel(label)
         .onHover { hoveringPlay = $0 }
     }
@@ -110,7 +110,7 @@ struct RecordingPlaybackDeck: View {
         }
         .buttonStyle(RecordingAccessoryStyle())
         .notchFocusRing(radius: 12)
-        .help("切换播放倍速")
+        .notchHelp("切换播放倍速")
         .accessibilityLabel("播放倍速")
         .accessibilityValue(Text(rate))
     }
@@ -124,7 +124,7 @@ struct RecordingPlaybackDeck: View {
         }
         .buttonStyle(RecordingAccessoryStyle())
         .notchFocusRing(radius: 15)
-        .help("播放音量")
+        .notchHelp("播放音量")
         .accessibilityLabel("播放音量")
         .accessibilityValue(Text(playbackVolume.formatted(.percent.precision(.fractionLength(0)))))
         .popover(isPresented: $showVolume, arrowEdge: .bottom) {

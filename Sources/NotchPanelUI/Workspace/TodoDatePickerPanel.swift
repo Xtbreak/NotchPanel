@@ -155,7 +155,7 @@ struct TodoObsidianCalendarView: View {
         .focusable()
         .focused($gridFocused)
         .focusEffectDisabled()
-        .help("用方向键选择日期，按回车确定")
+        .notchHelp("用方向键选择日期，按回车确定")
         .accessibilityHint("用方向键选择日期，按回车确定")
         .onMoveCommand { direction in
             switch direction {

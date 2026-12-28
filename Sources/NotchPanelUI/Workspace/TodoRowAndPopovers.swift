@@ -35,7 +35,7 @@ struct TodoRowView: View {
                 .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { beginInlineEdit() }
-                .help(item.text)
+                .notchHelp(isEditingInline ? nil : item.text)
                 .accessibilityAction(named: "编辑内容") { beginInlineEdit() }
                 .opacity(isEditingInline ? 0 : 1)
                 .allowsHitTesting(!isEditingInline)
@@ -62,7 +62,7 @@ struct TodoRowView: View {
             .disabled(isEditingInline)
                 .onHover { isDateHovered = $0 }
                 .accessibilityLabel("设置截止时间，\(item.text)")
-                .help("设置截止时间")
+                .notchHelp("设置截止时间")
             }
             NotchIconButton(
                 systemName: "xmark",
@@ -131,7 +131,7 @@ struct TodoRowView: View {
         .accessibilityValue(item.isDone ? "已完成" : "未完成")
         .accessibilityHint(item.isDone ? "标为未完成" : "标为已完成")
         .accessibilityAction(named: "编辑内容") { beginInlineEdit() }
-        .help(item.isDone ? "标为未完成" : "标为已完成")
+        .notchHelp(item.isDone ? "标为未完成" : "标为已完成")
     }
 
     private var inlineField: some View {
@@ -173,7 +173,7 @@ struct TodoRowView: View {
             .contentShape(Rectangle())
         }
         .onHover { isDateHovered = $0 }
-        .help("修改截止时间")
+        .notchHelp("修改截止时间")
     }
 
     private static func compactDeadlineString(_ date: Date) -> String {

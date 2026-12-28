@@ -203,7 +203,7 @@ extension AppStore {
 
     func resumeDataServices() async {
         await services.clipboardMonitor.start(maxItems: settings.clipboard.maxItems)
-        await services.todoInboxService?.start()
+        await activeTodoInbox?.start()
         await reloadClipboard()
         rescheduleNextDeadlineTimer()
     }

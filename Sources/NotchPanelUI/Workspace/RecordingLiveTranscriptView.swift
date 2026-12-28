@@ -19,7 +19,7 @@ struct RecordingLiveTranscriptView: View {
                         .font(NotchType.caption)
                         .foregroundStyle(liveStatusColor)
                         .lineLimit(1)
-                        .help(status)
+                        .notchHelp(status)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 RecordingSourceMeters(store: store)

@@ -106,7 +106,7 @@ struct DropdownMenuListView<Value: Hashable>: View {
                 }
                 .buttonStyle(.plain)
                 .id(RowID(index: index))
-                .help([option.title, option.subtitle].compactMap { $0 }.joined(separator: " · "))
+                .notchHelp([option.title, option.subtitle].compactMap { $0 }.joined(separator: " · "))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
                 .onContinuousHover { phase in
                     if case .active = phase { state.highlightUnderPointer(index) }

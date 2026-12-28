@@ -47,7 +47,7 @@ struct HeaderTabs: View {
             .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous))
             .accessibilityLabel("切换页面")
             .accessibilityValue(selection.title)
-            .help("切换页面 · " + selection.title)
+            .notchHelp("切换页面 · " + selection.title)
         } else {
             NotchSegmentedControl(
                 options: options,
@@ -117,7 +117,7 @@ struct SettingsHeaderButton: View {
         .focusEffectDisabled()
         .accessibilityLabel("设置")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .help("设置  ⌘,")
+        .notchHelp("设置  ⌘,")
         .onHover { isHovered = $0 }
     }
 }

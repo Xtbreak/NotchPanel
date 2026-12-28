@@ -134,13 +134,13 @@ final class NotchShellMorphAnimator {
         // 宿主包含背景，内容不可见期间用同色衬底保持外壳可见。
         let oldBacking = interrupted && backing.superlayer != nil ? visibleOpacity(backing) : (opening ? 1 : 0)
         backing.frame = full
-        backing.cornerRadius = popover ? NotchRadius.l : 0
+        backing.cornerRadius = popover ? NotchRadius.notch : 0
         backing.cornerCurve = .continuous
         if popover {
-            // 对应悬停卡片左上到右下的表面渐变。
-            backing.startPoint = CGPoint(x: 0, y: flipped ? 0 : 1)
-            backing.endPoint = CGPoint(x: 1, y: flipped ? 1 : 0)
-            backing.colors = [NSColor(NotchPalette.cardTop).cgColor, NSColor(NotchPalette.surface1).cgColor]
+            // 与额度浮层共用从刘海黑到工作台底色的渐变，淡入时不闪灰。
+            backing.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
+            backing.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
+            backing.colors = [NSColor.black.cgColor, NSColor(NotchPalette.canvas).cgColor]
             backing.locations = nil
         } else {
             let base = NSColor(NotchPalette.canvas).cgColor

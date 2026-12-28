@@ -79,9 +79,11 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
         dataDirItem.target = self
         menu.addItem(dataDirItem)
 
-        let inboxItem = NSMenuItem(title: "打开待办收件箱", action: #selector(openTodoInbox), keyEquivalent: "")
-        inboxItem.target = self
-        menu.addItem(inboxItem)
+        if store.activeTodoInbox != nil {
+            let inboxItem = NSMenuItem(title: "打开待办收件箱", action: #selector(openTodoInbox), keyEquivalent: "")
+            inboxItem.target = self
+            menu.addItem(inboxItem)
+        }
 
         menu.addItem(.separator())
 
@@ -114,9 +116,7 @@ final class StatusBarMenuController: NSObject, NSMenuDelegate {
     }
 
     @objc private func openTodoInbox() {
-        let url = store.services.todoInboxService?.inboxDirectoryURL
-            ?? URL(fileURLWithPath: store.settings.dataDirectoryPath, isDirectory: true)
-                .appendingPathComponent("todo-inbox", isDirectory: true)
+        guard let url = store.activeTodoInbox?.inboxDirectoryURL else { return }
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         NSWorkspace.shared.open(url)
     }

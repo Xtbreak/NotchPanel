@@ -82,7 +82,7 @@ struct CategoryFilterBar: View {
             .notchFocusRing(radius: 12)
             .onHover { isManagerHovered = $0 }
             .accessibilityLabel("筛选与管理类别")
-            .help("筛选与管理类别")
+            .notchHelp("筛选与管理类别")
             .frame(height: 26)
         }
         .onDisappear { closeManager() }
@@ -146,7 +146,7 @@ struct CategoryFilterBar: View {
             reduceMotion: reduceMotion,
             action: action
         )
-        if scope == .recording { chip.help(title) } else { chip }
+        chip.notchHelp(title)
     }
 
     private func select(_ next: CategoryFilterSelection) {
@@ -299,7 +299,7 @@ struct CategoryPickerButton: View {
             if panelController != nil { closePicker() }
         }
         .accessibilityLabel("类别，\(displayTitle)")
-        .help("\(displayTitle) · 切换或新建类别")
+        .notchHelp("\(displayTitle) · 切换或新建类别")
     }
 
     private func openPicker() {

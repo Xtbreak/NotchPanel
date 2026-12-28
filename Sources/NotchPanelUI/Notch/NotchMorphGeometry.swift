@@ -29,7 +29,7 @@ struct NotchMorphGeometry {
         let originY = flipped ? full.minY : full.maxY - height
         let rect = CGRect(x: originX, y: originY, width: width, height: height)
         let startRadius: CGFloat = popover ? 4 : 8
-        let endRadius = popover ? NotchRadius.l : NotchRadius.panel
+        let endRadius = popover ? NotchRadius.notch : NotchRadius.panel
         return Self.path(rect, radius: startRadius + (endRadius - startRadius) * t,
                          flipped: flipped, roundAllCorners: popover)
     }

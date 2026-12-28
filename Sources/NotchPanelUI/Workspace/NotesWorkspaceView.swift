@@ -98,6 +98,7 @@ public struct NotesWorkspaceView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(searchChrome ? NotchPalette.textSecondary : NotchPalette.textTertiary)
                         TextField("搜索笔记", text: $searchQuery)
+                            .notchHelp("搜索笔记标题、分类或正文")
                             .textFieldStyle(.plain)
                             .font(NotchType.calloutRegular)
                             .foregroundStyle(NotchPalette.textPrimary)
@@ -120,6 +121,7 @@ public struct NotesWorkspaceView: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("清除搜索")
+                            .notchHelp("清除搜索")
                             .notchFocusRing()
                         }
                     }
@@ -144,7 +146,7 @@ public struct NotesWorkspaceView: View {
                         systemName: "square.and.pencil",
                         tint: NotchPalette.textPrimary,
                         size: NotchTheme.controlHeight,
-                        helpText: newNoteHelpText
+                        helpText: newNoteHelpText + " (⌘N)"
                     ) {
                         createNote()
                     }
@@ -152,7 +154,6 @@ public struct NotesWorkspaceView: View {
                     .overlay(searchShape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75))
                     .keyboardShortcut("n", modifiers: .command)
                     .accessibilityLabel(newNoteHelpText)
-                    .help(newNoteHelpText + " (⌘N)")
                 }
 
                 CategoryFilterBar(
@@ -249,7 +250,7 @@ public struct NotesWorkspaceView: View {
                             .font(NotchType.title)
                             .lineLimit(1)
                             .truncationMode(.tail)
-                            .help(note.title)
+                            .notchHelp(note.title)
                             .overlay(alignment: .bottom) {
                                 Rectangle().fill(isTitleFocused ? NotchPalette.accent : Color.clear)
                                     .frame(height: 1).offset(y: 2)
@@ -354,7 +355,7 @@ private struct NoteListRow: View {
             .notchFocusRing(radius: 12)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction(named: "删除笔记") { onDelete() }
-            .help([note.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
+            .notchHelp([note.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
 
             ZStack {
                 if isHovering {

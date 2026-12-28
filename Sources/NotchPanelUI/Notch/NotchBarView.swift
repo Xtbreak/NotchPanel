@@ -60,7 +60,7 @@ public struct NotchBarView: View {
     }
 
     public var body: some View {
-        let bottomRadius = min(10, floor(geometry.notchHeight * 0.34))
+        let bottomRadius = min(NotchRadius.notch, floor(geometry.notchHeight * 0.34))
         return ZStack(alignment: .leading) {
             UnevenRoundedRectangle(
                 topLeadingRadius: 0,
@@ -141,7 +141,8 @@ public struct NotchBarView: View {
     private var concentricRingsLayer: some View {
         if activeSlots.count == 1, let single = activeSlots.first {
             // 单环：外径 16.0pt（路径 13.2pt + 线宽 2.8pt），内孔 10.4pt 容纳环心指示灯
-            quotaRing(slot: single, pathDiameter: 13.2, lineWidth: 2.8)
+            quotaRing(slot: single, pathDiameter: NotchGeometrySnapshot.singleRingDiameter,
+                      lineWidth: NotchGeometrySnapshot.singleRingStroke)
         } else if activeSlots.count == 2 {
             // 同心双环：外环外径 19.5pt（路径 17.2pt + 线宽 2.3pt），1.1pt 纯黑环隙，内环外径 12.7pt（路径 10.6pt + 线宽 2.1pt）
             ZStack {

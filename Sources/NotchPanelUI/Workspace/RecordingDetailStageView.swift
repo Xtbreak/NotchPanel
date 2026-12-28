@@ -145,7 +145,7 @@ struct RecordingDetailStageView: View {
                     .buttonStyle(.plain)
                     .notchFocusRing()
                     .onHover { isTitleHovered = $0 }
-                    .help(item.title + " · 点击修改标题")
+                    .notchHelp(item.title + " · 点击修改标题")
                     .accessibilityHint("修改录音标题")
                 }
 
@@ -188,7 +188,7 @@ struct RecordingDetailStageView: View {
                 .buttonStyle(NotchButtonStyle(role: .primary))
                 .fixedSize()
                 .disabled(!canSummarize)
-                .help(canSummarize ? "选择总结样式并生成笔记" : emptyMessage)
+                .notchHelp(canSummarize ? "选择总结样式并生成笔记" : emptyMessage)
 
                 Menu {
                     Button("智能命名", systemImage: "sparkles") {
@@ -218,7 +218,7 @@ struct RecordingDetailStageView: View {
                 .contentShape(Circle())
                 .background(isMenuHovered ? NotchPalette.hoverOverlay : Color.clear, in: RoundedRectangle(cornerRadius: NotchRadius.s))
                 .onHover { isMenuHovered = $0 }
-                .help("更多操作")
+                .notchHelp("更多操作")
                 .accessibilityLabel("更多录音操作")
             }
             .fixedSize(horizontal: true, vertical: false)

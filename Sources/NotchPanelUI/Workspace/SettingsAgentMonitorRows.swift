@@ -79,7 +79,7 @@ struct SettingsAgentSourceRow: View {
                 .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
                 .fixedSize()
                 .accessibilityLabel("复制 \(source.displayName) 上报命令")
-                .help("复制到 \(source.displayName) 的状态栏钩子以被动上报最新额度")
+                .notchHelp("复制到 \(source.displayName) 的状态栏钩子以被动上报最新额度")
             }
 
             if isOn {
@@ -106,7 +106,7 @@ struct SettingsAgentSourceRow: View {
                 )
                 .accessibilityLabel("\(source.displayName) 刷新间隔")
                 .accessibilityValue(currentPace.every.displayName)
-                .help(paceTooltip)
+                .notchHelp(paceTooltip)
 
                 NotchIconButton(
                     systemName: "arrow.clockwise",
@@ -219,7 +219,7 @@ struct SettingsRingVisualLegend: View {
             .notchFocusRing(radius: NotchRadius.pill)
             .onHover { isPreviewHovered = $0 }
             .accessibilityLabel("预览额度环闪烁")
-            .help("点击预览 2 秒闪烁")
+            .notchHelp("点击预览 2 秒闪烁")
 
             ForEach(slots) { slot in
                 let label = slots.count == 1 ? slot.source.displayName : "\(slot.position.shortLabel) · \(slot.source.displayName)"
@@ -231,7 +231,7 @@ struct SettingsRingVisualLegend: View {
                 }
                 .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
                 .accessibilityLabel("预览\(label)闪烁")
-                .help("点击预览\(label) 2 秒闪烁")
+                .notchHelp("点击预览\(label) 2 秒闪烁")
             }
         }
     }

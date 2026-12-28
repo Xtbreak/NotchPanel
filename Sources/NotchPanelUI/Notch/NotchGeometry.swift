@@ -6,10 +6,14 @@ import Foundation
 public struct NotchGeometrySnapshot: Equatable, Sendable {
     public static let fixedLeftExtension: CGFloat = 28
     public static let ringLeadingPadding: CGFloat = 6
+    static let ringCenterX = (fixedLeftExtension + ringLeadingPadding) / 2
+    static let singleRingDiameter: CGFloat = 13.2
+    static let singleRingStroke: CGFloat = 2.8
     public static let fixedRightExtension: CGFloat = 0
     public static let fallbackNotchWidth: CGFloat = 185
     public static let fallbackNotchHeight: CGFloat = 28
     public static let belowNotchGap: CGFloat = 6
+    static let hoverHeightLimit: CGFloat = 460
 
     public let screenFrame: CGRect
     public let hasPhysicalNotch: Bool
@@ -141,6 +145,14 @@ public struct NotchGeometrySnapshot: Equatable, Sendable {
             width: clampedWidth,
             height: clampedHeight
         )
+    }
+
+    /// 蓝环也计入宽度。优先沿用 AppKit 实际落点，避免单独取整让两个窗口错开一个像素。
+    func hoverPopoverFrame(height: CGFloat = hoverHeightLimit, alignedTo bar: CGRect? = nil) -> CGRect {
+        let anchor = bar ?? collapsedBarFrame
+        var frame = belowNotchFloatingFrame(width: anchor.width, height: min(height, Self.hoverHeightLimit))
+        frame.origin.x = max(screenFrame.minX + 12, min(anchor.minX, screenFrame.maxX - frame.width - 12))
+        return frame
     }
 
     /// 刘海下方浮窗位置（悬停气泡或待办提醒）：留出 6pt 缝隙，绝不遮挡刘海点击热区
