@@ -9,15 +9,16 @@ struct LogFile: Equatable {
     let size: Int
     let inode: UInt64
 
-    init?(_ url: URL) {
-        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
-              a[.type] as? FileAttributeType == .typeRegular,
-              let date = a[.modificationDate] as? Date,
-              let bytes = a[.size] as? Int, let id = a[.systemFileNumber] as? UInt64 else { return nil }
+    // 与 attributesOfItem 相同，不跟随末级符号链接。只读取筛选需要的元数据。
+    init?(_ url: URL, path: String? = nil) {
+        var info = stat()
+        guard lstat(path ?? url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              let bytes = Int(exactly: info.st_size), bytes >= 0 else { return nil }
         self.url = url
-        modified = date
+        modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec)
+            + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000)
         size = bytes
-        inode = id
+        inode = UInt64(info.st_ino)
     }
 
     struct Cursor {
@@ -98,11 +99,39 @@ func children(_ directory: URL, directories: Bool = false) -> [URL] {
 }
 
 struct LogDiscovery {
-    var directories: [URL]
-    var candidates: [URL]
+    let directories: [URL]
+    private let candidates: [(url: URL, path: String)]
+    private let folders: [(path: String, stamp: Stamp?)]
+
+    // 目录增删、交换或先前缺失的日期目录首次出现时重新列举。Claude 的空项目也要检查。
+    private struct Stamp: Equatable {
+        let inode: ino_t
+        let seconds: time_t
+        let nanos: Int
+        init?(_ path: String) {
+            var info = stat()
+            guard stat(path, &info) == 0 else { return nil }
+            inode = info.st_ino
+            seconds = info.st_mtimespec.tv_sec
+            nanos = info.st_mtimespec.tv_nsec
+        }
+    }
+
+    init(directories: [URL], candidates: [URL], projects: [URL] = []) {
+        self.directories = directories
+        self.candidates = candidates.map { ($0, $0.path) }
+        folders = (directories + projects).map { ($0.path, Stamp($0.path)) }
+    }
+
+    // 保留路径的数量有上限。不对每个候选单独建立文件监听。
+    var canCache: Bool { candidates.count + folders.count <= 2048 }
+
+    var directoriesUnchanged: Bool {
+        folders.allSatisfy { Stamp($0.path) == $0.stamp }
+    }
 
     func recent(_ now: Date) -> [LogFile] {
-        Array(candidates.compactMap(LogFile.init).filter {
+        Array(candidates.compactMap { LogFile($0.url, path: $0.path) }.filter {
             now.timeIntervalSince($0.modified) <= 43_200
         }.sorted {
             $0.modified == $1.modified ? $0.url.path < $1.url.path : $0.modified > $1.modified

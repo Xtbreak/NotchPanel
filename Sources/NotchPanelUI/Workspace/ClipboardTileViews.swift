@@ -54,6 +54,7 @@ private struct ClipboardImagePreview: View {
 }
 
 struct ClipboardGridTile: View {
+    static let height: CGFloat = 112
     let item: ClipboardItem
     let imageURL: URL?
     let isKeyboardFocused: Bool
@@ -111,7 +112,7 @@ struct ClipboardGridTile: View {
                     .padding(.bottom, 28)
             }
         }
-        .frame(height: 112)
+        .frame(height: Self.height)
         .background {
             shape.fill(NotchPalette.surface1)
             shape.fill(NotchPalette.hoverOverlay)

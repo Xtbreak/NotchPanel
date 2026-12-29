@@ -3,6 +3,7 @@ import NotchPanelCore
 
 struct MonitorResources: Sendable {
     let watcherCounts: [AgentSource: Int]
+    let discoveryCounts: [AgentSource: Int]
     let timerActive: Bool
     let quotaTimerActive: Bool
     let listening: Bool
@@ -267,14 +268,14 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
     private func schedule() {
         if pending == nil {
             let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.setEventHandler { [weak self] in self?.refresh() }
+            timer.setEventHandler { [weak self] in self?.refresh(changesOnly: true) }
             pending = timer
             timer.activate()
         }
         pending?.schedule(deadline: .now() + debounce)
     }
 
-    private func refresh() {
+    private func refresh(changesOnly: Bool = false) {
         guard started && settings.enabled else {
             if !hasPublished || latest != .empty { emit(.empty) }
             return
@@ -284,7 +285,8 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
         var sessions: [AgentSessionSnapshot] = []
         for (source, state) in tracking {
             guard let root = roots[source] else { continue }
-            let files = state.refreshLogs(source: source, root: root, now: date, queue: queue) { [weak self] in
+            let files = state.refreshLogs(source: source, root: root, now: date, queue: queue,
+                                          changesOnly: changesOnly) { [weak self] in
                 self?.schedule()
             }
             let record = state.readings.latest(source, logs: state.cache, config: claudeGlobalConfigURL, now: date)
@@ -391,6 +393,7 @@ public final class LiveAgentMonitorService: AgentMonitorServiceProtocol, @unchec
     func debugResourceState() -> MonitorResources {
         queue.sync {
             MonitorResources(watcherCounts: tracking.mapValues { $0.watchers.count },
+                             discoveryCounts: tracking.mapValues { $0.discoveryCount },
                              timerActive: discovery != nil || pending != nil || scheduler.isTimerActive,
                              quotaTimerActive: scheduler.isTimerActive, listening: receiver != nil, snapshot: latest)
         }

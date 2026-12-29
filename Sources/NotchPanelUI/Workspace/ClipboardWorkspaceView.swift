@@ -14,6 +14,7 @@ public struct ClipboardWorkspaceView: View {
     @ViewState private var editingFavorite: ClipboardItem?
     @ViewState private var removingFavorite: ClipboardItem?
     @ViewState private var focusedItemID: UUID?
+    @ViewState private var tilesSuspended = false
     @ViewState private var atGridTop = true
     @ViewState private var gridColumnCount: Int = 5
     @ViewState private var keyMonitor: Any?
@@ -60,6 +61,9 @@ public struct ClipboardWorkspaceView: View {
     }
 
     public var body: some View {
+        // 在展开的第一帧就恢复卡片，不依赖休眠任务的取消时机。
+        let protected = previewingItem != nil || editingFavorite != nil || removingFavorite != nil
+        let suspended = tilesSuspended && !protected && !store.isWorkspaceExpanded
         let items = filteredItems
         let start = GridStart(query: searchQuery, filter: filterKind,
                               firstVisible: items.first?.id, firstStored: store.clipboardItems.first?.id)
@@ -88,9 +92,16 @@ public struct ClipboardWorkspaceView: View {
                             // 把行距均分到卡片上下，避免直接跳到底部时网格重估高度多算一段行距。
                             LazyVGrid(columns: columns, spacing: 0) {
                                 ForEach(items) { item in
-                                    tile(for: item)
-                                        .padding(.vertical, NotchSpace.xs / 2)
-                                        .id(item.id)
+                                    // 保留网格、条目身份和滚动位置，只卸载可重建的卡片内容。
+                                    Group {
+                                        if suspended {
+                                            Color.clear.frame(height: ClipboardGridTile.height)
+                                        } else {
+                                            tile(for: item)
+                                        }
+                                    }
+                                    .padding(.vertical, NotchSpace.xs / 2)
+                                    .id(item.id)
                                 }
                             }
                             .padding(.horizontal, 2)
@@ -121,6 +132,7 @@ public struct ClipboardWorkspaceView: View {
         .padding(.top, NotchSpace.xs)
         .padding(.bottom, NotchTheme.outerPadding)
         .onAppear { installKeyboardNavigation() }
+        .modifier(ClipboardTileLifetime(store: store, protected: protected, suspended: $tilesSuspended))
         .onChange(of: searchQuery) { _, _ in focusedItemID = nil }
         .onChange(of: filterKind) { _, _ in focusedItemID = nil }
         .onChange(of: isSearchFocused) { _, focused in
@@ -354,6 +366,26 @@ public struct ClipboardWorkspaceView: View {
         if let monitor = keyMonitor {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
+        }
+    }
+}
+
+/// 仅在长时间收起后改变网格内容。短暂开合不让页面重新筛选和布局全部记录。
+private struct ClipboardTileLifetime: ViewModifier {
+    let store: AppStore
+    let protected: Bool
+    @Binding var suspended: Bool
+
+    func body(content: Content) -> some View {
+        let idle = !protected && !store.isWorkspaceExpanded
+        content.task(id: idle) {
+            if !idle {
+                if suspended { suspended = false }
+                return
+            }
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            guard !Task.isCancelled, !store.isWorkspaceExpanded else { return }
+            suspended = true
         }
     }
 }

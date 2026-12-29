@@ -4,7 +4,7 @@ import NotchPanelCore
 enum ClaudeLogAdapter {
     static func discover(_ root: URL) -> LogDiscovery {
         let projects = children(root, directories: true)
-        return LogDiscovery(directories: [root], candidates: projects.flatMap { children($0) })
+        return LogDiscovery(directories: [root], candidates: projects.flatMap { children($0) }, projects: projects)
     }
 
     static func parse(_ file: LogFile, previous: ParsedLog? = nil) -> ParsedLog {
