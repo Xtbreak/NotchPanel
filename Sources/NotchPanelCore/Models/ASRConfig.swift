@@ -27,6 +27,7 @@ public struct ASRConfig: Codable, Sendable, Equatable {
     public var workspaceID: String
     public var model: String
     public var doubaoSmoothing: Bool
+    public var doubaoSpeakerDiarization: Bool
 
     public var profiles: [ASRProfile] = []
     public var profileID: UUID?
@@ -57,7 +58,8 @@ public struct ASRConfig: Codable, Sendable, Equatable {
         region: ASRRegion = .chinaMainland,
         workspaceID: String = "",
         model: String = "qwen3-asr-flash-realtime",
-        doubaoSmoothing: Bool = true
+        doubaoSmoothing: Bool = true,
+        doubaoSpeakerDiarization: Bool = false
     ) {
         self.enabled = enabled
         self.provider = provider
@@ -65,6 +67,7 @@ public struct ASRConfig: Codable, Sendable, Equatable {
         self.workspaceID = workspaceID
         self.model = model
         self.doubaoSmoothing = doubaoSmoothing
+        self.doubaoSpeakerDiarization = doubaoSpeakerDiarization
     }
 
     public init(from decoder: Decoder) throws {
@@ -78,6 +81,7 @@ public struct ASRConfig: Codable, Sendable, Equatable {
         workspaceID = try fields.decodeIfPresent(String.self, forKey: .workspaceID) ?? workspaceID
         model = try fields.decodeIfPresent(String.self, forKey: .model) ?? model
         doubaoSmoothing = try fields.decodeIfPresent(Bool.self, forKey: .doubaoSmoothing) ?? doubaoSmoothing
+        doubaoSpeakerDiarization = try fields.decodeIfPresent(Bool.self, forKey: .doubaoSpeakerDiarization) ?? doubaoSpeakerDiarization
     }
 }
 

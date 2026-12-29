@@ -7,7 +7,7 @@ extension AppStore {
     }
 
     var canUseNaming: Bool {
-        settings.naming.enabled && hasNamingKey && !isSavingAPIConfiguration &&
+        settings.naming.enabled && hasNamingKey && apiSaveKind != .configuration &&
             !blockedAIConfiguration && !isPreparingToExit && !isChangingDataDirectory
     }
 
@@ -30,8 +30,6 @@ extension AppStore {
         namingKeyInput: String
     ) async -> Bool {
         guard !isSavingAPIConfiguration, !isPreparingToExit, !isChangingDataDirectory else { return false }
-        isSavingAPIConfiguration = true
-        defer { isSavingAPIConfiguration = false }
         let asrKey = asrKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let namingKey = namingKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let updateASR = !asrKey.isEmpty || asr != settings.asr
@@ -44,7 +42,13 @@ extension AppStore {
             showNotice("请先输入\(asr.displayName)的转写密钥")
             return false
         }
-        if updateASR || !namingKey.isEmpty || naming != settings.naming {
+        // 单独切换分离开关只影响下一次录音，保存期间也允许已有纪要和命名正常完成。
+        var speakerChange = settings.asr
+        speakerChange.doubaoSpeakerDiarization.toggle()
+        let onlySpeaker = asr == speakerChange && asrKey.isEmpty && namingKey.isEmpty && naming == settings.naming
+        apiSaveKind = onlySpeaker ? .speakerPreference : .configuration
+        defer { apiSaveKind = nil }
+        if !onlySpeaker && (updateASR || !namingKey.isEmpty || naming != settings.naming) {
             invalidateAITasks(asr: updateASR)
         }
 

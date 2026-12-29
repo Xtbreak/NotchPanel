@@ -21,6 +21,28 @@ struct InlineAPITests {
         #expect(draft.config.workspaceID.isEmpty && !draft.hasSavedKey([.asrAPIKey]))
     }
 
+    @Test("豆包旧配置默认不区分说话人，开关可单独保存并复用原密钥")
+    func speakerSwitch() async throws {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        defer { store.shutdown() }
+        let old = try JSONDecoder().decode(ASRConfig.self, from: Data(#"{"provider":"doubao","doubaoSmoothing":false}"#.utf8))
+        #expect(!old.doubaoSpeakerDiarization)
+        #expect(await store.saveAPIConfiguration(asr: old, asrKeyInput: UUID().uuidString,
+                                                 naming: store.settings.naming, namingKeyInput: ""))
+        for enabled in [true, false] {
+            var draft = ASRConfigurationDraft(store.settings.asr)
+            draft.config.doubaoSpeakerDiarization = enabled
+            #expect(draft.hasChanges && draft.keyInput.isEmpty)
+            #expect(draft.validationError(accounts: store.configuredASRAccounts) == nil)
+            #expect(await store.saveAPIConfiguration(asr: draft.normalized, asrKeyInput: "",
+                                                     naming: store.settings.naming, namingKeyInput: ""))
+            let saved = await store.services.settingsStore.load()
+            #expect(saved.asr.doubaoSpeakerDiarization == enabled)
+            #expect(!saved.asr.doubaoSmoothing && store.hasASRKey)
+            #expect(saved.asr == store.settings.asr)
+        }
+    }
+
     @Test("新增服务可以取消、验证、保存，修改地址清空密钥")
     func add() {
         var draft = ASRConfigurationDraft(.init())

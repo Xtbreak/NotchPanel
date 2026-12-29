@@ -18,6 +18,7 @@ enum RecordingSeekTarget {
 
 struct RecordingTranscriptTimeline {
     let segments: [TranscriptSegment]
+    let hasSpeakers: Bool
     private let timed: [Int]
     private let duration: TimeInterval
 
@@ -27,22 +28,29 @@ struct RecordingTranscriptTimeline {
         self.segments = segments
         self.duration = duration
         var timed: [Int] = []
+        hasSpeakers = segments.contains { $0.speakerID?.isEmpty == false }
         var last: TimeInterval = 0
         for (index, segment) in segments.enumerated() {
             guard let start = segment.start, start.isFinite, start >= 0,
                   start < duration, !segment.text.allSatisfy(\.isWhitespace) else { continue }
-            guard start >= last else { return nil }
+            // 发言顺序不可信时保留原文与说话人，但不让播放游标跳错行。
+            guard start >= last else {
+                guard hasSpeakers else { return nil }
+                timed.removeAll()
+                break
+            }
             timed.append(index)
             last = start
         }
-        guard !timed.isEmpty else { return nil }
+        guard !timed.isEmpty || hasSpeakers else { return nil }
         self.timed = timed
     }
 
     var showsHours: Bool { duration >= 3600 }
+    var hasTiming: Bool { !timed.isEmpty }
 
     func seekTime(at index: Int) -> TimeInterval? {
-        guard segments.indices.contains(index), let start = segments[index].start,
+        guard hasTiming, segments.indices.contains(index), let start = segments[index].start,
               start >= 0, start < duration else { return nil }
         return start
     }

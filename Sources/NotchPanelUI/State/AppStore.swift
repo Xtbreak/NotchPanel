@@ -70,7 +70,9 @@ public final class AppStore {
     var summaryJob: SummaryJob?
     var summaryResults: [UUID: SummaryOutcome] = [:]
     public var isGeneratingSummary: Bool { summaryJob != nil }
-    public internal(set) var isSavingAPIConfiguration = false
+    enum APISaveKind { case configuration, speakerPreference }
+    var apiSaveKind: APISaveKind?
+    public var isSavingAPIConfiguration: Bool { apiSaveKind != nil }
     public private(set) var initialIgnoreConcealedPasswords: Bool?
     public var isStartingRecording: Bool = false
     public var isRecordingPaused: Bool = false
@@ -120,6 +122,7 @@ public final class AppStore {
     var activeASRTasks: [UUID: Task<Void, Never>] = [:]
     var activeTranscripts: [UUID: String] = [:]
     var activeTranscriptSegments: [UUID: [TranscriptSegment]] = [:]
+    var liveSpeakerNames: [String: String] = [:]
     let recordingJobs = RecordingJobs()
     let writes = LocalWrites()
     var isPreparingToExit = false

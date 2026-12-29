@@ -62,6 +62,8 @@ struct RecordingDetailStageView: View {
         } transcript: {
             if let timeline = RecordingTranscriptTimeline(item, duration: totalDuration) {
                 RecordingTranscriptView(
+                    store: store,
+                    recordingID: item.id,
                     timeline: timeline,
                     playbackCurrentTime: isLoaded ? playbackCurrentTime : .constant(0),
                     seekRevision: seekRevision,

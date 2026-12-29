@@ -95,6 +95,15 @@ struct InlineAPISettings: View {
                             Spacer(minLength: 0)
                             SettingsSwitch(title: "清理语气词和重复内容", isOn: $asr.smoothing)
                         }
+                        if !custom {
+                            row("区分说话人") {
+                                Text("在转写中标注发言人编号")
+                                    .font(NotchType.calloutRegular)
+                                    .foregroundStyle(NotchPalette.textSecondary)
+                                Spacer(minLength: 0)
+                                SettingsSwitch(title: "区分说话人", isOn: $asr.config.doubaoSpeakerDiarization)
+                            }
+                        }
                     }
                     if !custom {
                         let link = doubao ? URL(string: "https://console.volcengine.com/speech/new/setting/apikeys")! : qwenURL

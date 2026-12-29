@@ -6,6 +6,7 @@ struct RealtimeASRWire: Sendable {
     let config: ASRConfig
 
     var isDoubao: Bool { config.dialect == .doubao }
+    var separatesSpeakers: Bool { isDoubao && config.profileID == nil && config.doubaoSpeakerDiarization }
     var readyEvent: String { isDoubao ? "session.created" : "session.updated" }
     var closeEvent: String { isDoubao ? "session.close" : "session.finish" }
     var closedEvent: String { isDoubao ? "session.closed" : "session.finished" }
@@ -53,10 +54,14 @@ struct RealtimeASRWire: Sendable {
                 "transcription": ["model": config.activeModel, "delay": "high"],
                 "turn_detection": ["type": "server_vad", "silence_duration_ms": 800]
             ]
+            // 仅内置豆包实时接口启用分离。兼容协议服务未必接受此字段。
+            var options = ["enable_ddc": config.profile?.smoothing ?? config.doubaoSmoothing,
+                           "show_words_timestamps": true]
+            if separatesSpeakers { options["enable_speaker_info"] = true }
             // 火山引擎实时协议中 extension 与 session 同级。
             return try Self.message("session.create", [
                 "session": ["type": "transcription", "audio": ["input": input]],
-                "extension": ["request": ["enable_ddc": config.profile?.smoothing ?? config.doubaoSmoothing, "show_words_timestamps": true]]
+                "extension": ["request": options]
             ])
         }
         let session: [String: Any] = [
@@ -97,6 +102,7 @@ struct ASRServerEvent: Decodable {
     let transcript: String?
     let partial_transcript: String?
     let words: [Word]?
+    let `extension`: DoubaoSpeakerInfo?
 
     static func read(_ socket: any ASRSocket) async throws -> Self {
         let raw = try await socket.receive()

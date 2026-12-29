@@ -74,6 +74,47 @@ struct BackgroundRecordingSummaryTests {
         return store
     }
 
+    @Test("生成纪要时按说话人分组，不把未识别的尾句归给上一人，不改原始转写")
+    func summaryIncludesSpeakerNames() async throws {
+        let cloud = SummaryProbe()
+        let store = makeStore(cloud)
+        defer { store.shutdown() }
+        let segments: [TranscriptSegment] = [
+            .init(text: "确认", start: 0, speakerID: "1"), .init(text: "下周", start: 1, speakerID: "1"),
+            .init(text: "发", start: 2, speakerID: "2"), .init(text: "布", start: nil)
+        ]
+        store.recordings[0].transcriptSegments = segments
+        #expect(store.renameSpeaker(recordingID: item.id, speakerID: "1", name: "李工"))
+        try #require(store.startBackgroundSummary(recordingID: item.id, preset: preset) == nil)
+        let job = try #require(store.summaryJob)
+        let reply = try await cloud.request(1)
+        reply.resume(returning: true)
+        #expect(await job.task.value == nil)
+        #expect(store.notes.first?.content == "【李工】确认下周\n【说话人 2】发\n【说话人未确定】布")
+        #expect(store.recordings.first?.transcript == item.transcript)
+        #expect(store.recordings.first?.transcriptSegments == segments)
+        #expect(await cloud.calls == 1)
+    }
+
+    @Test("只切换豆包说话人开关，不取消正在生成的历史录音纪要")
+    func speakerSwitchKeepsSummary() async throws {
+        let cloud = SummaryProbe()
+        let store = makeStore(cloud)
+        defer { store.shutdown() }
+        store.settings.asr = ASRConfig(provider: .doubao)
+        store.configuredASRAccounts.insert(.doubaoASRAPIKey)
+        try #require(store.startBackgroundSummary(recordingID: item.id, preset: preset) == nil)
+        let job = try #require(store.summaryJob)
+        let reply = try await cloud.request(1)
+        var updated = store.settings.asr
+        updated.doubaoSpeakerDiarization = true
+        #expect(await store.saveAPIConfiguration(asr: updated, asrKeyInput: "",
+                                                 naming: store.settings.naming, namingKeyInput: ""))
+        reply.resume(returning: true)
+        #expect(await job.task.value == nil)
+        #expect(store.notes.first?.content == item.transcript)
+    }
+
     @Test("同步收起弹窗且只请求一次，切页编辑或收起面板不被完成回调打断", arguments: [true, false])
     func keepsUserContext(collapsed: Bool) async throws {
         let cloud = SummaryProbe()

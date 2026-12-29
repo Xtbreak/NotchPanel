@@ -67,4 +67,47 @@ struct RecordingTranscriptTests {
         item.transcript += "补充"
         #expect(RecordingTranscriptTimeline(item, duration: 5) == nil)
     }
+
+    @Test("纯说话人分段可读且无跳转，旧版无时间戳转写继续显示整段原文")
+    func speakerWithoutTime() throws {
+        let item = recording([.init(text: "提问", start: nil, speakerID: "1"),
+                              .init(text: "回答", start: nil, speakerID: "2")])
+        let timeline = try #require(RecordingTranscriptTimeline(item, duration: 0))
+        #expect(!timeline.hasTiming)
+        #expect(timeline.segments.map(\.speakerID) == ["1", "2"])
+        #expect(timeline.seekTime(at: 0) == nil)
+        #expect(timeline.position(at: 1).active == nil)
+        let legacy = recording([.init(text: "未分人", start: nil)])
+        #expect(RecordingTranscriptTimeline(legacy, duration: 5) == nil)
+    }
+
+    @Test("说话人改名保留混合段落的时间、正文和高亮位置")
+    func namedSpeakerKeepsTiming() throws {
+        var item = recording([.init(text: "第一句", start: 0, end: 1, speakerID: "1"),
+                              .init(text: "临时补充", start: nil),
+                              .init(text: "第二句", start: 2, speakerID: "2"),
+                              .init(text: "第三句", start: 4, speakerID: "1")])
+        let old = try #require(RecordingTranscriptTimeline(item, duration: 8))
+        item.speakerNames = ["1": "主持人"]
+        let named = try #require(RecordingTranscriptTimeline(item, duration: 8))
+        #expect(named.hasTiming)
+        #expect(named.segments == old.segments)
+        #expect(named.seekTime(at: 1) == nil)
+        #expect(named.seekTime(at: 3) == 4)
+        #expect(named.position(at: 1).active == nil)
+        #expect(named.position(at: 2.4).active == 2)
+        #expect(named.position(at: 4).active == 3)
+    }
+
+    @Test("时间异常时保留对应发言人，不让错位时间或不匹配的原文参与跳转")
+    func invalidSpeakerTiming() throws {
+        var item = recording([.init(text: "前", start: 3, speakerID: "1"),
+                              .init(text: "后", start: 2, speakerID: "2")])
+        let timeline = try #require(RecordingTranscriptTimeline(item, duration: 5))
+        #expect(!timeline.hasTiming)
+        #expect(timeline.seekTime(at: 0) == nil)
+        #expect(timeline.position(at: 4).active == nil)
+        item.transcript += "未定稿"
+        #expect(RecordingTranscriptTimeline(item, duration: 5) == nil)
+    }
 }

@@ -156,6 +156,7 @@ private actor Transcription {
     private var nextOffset = 0
     private var timeline = ASRMediaTimeline()
     private var transcript = ASRSegmentAssembler()
+    private var speakers = DoubaoSpeakerMap()
     private var head = 0
     private var sequence = 0
     private var bytes = 0
@@ -237,6 +238,7 @@ private actor Transcription {
         closing = false
         timeline = ASRMediaTimeline()
         transcript.reconnect()
+        speakers.reconnect()
         interim = ""
         interimID = nil
         wake = notify
@@ -297,9 +299,13 @@ private actor Transcription {
                 output.yield(.transcript(finalText: transcript.text, interimText: interim))
                 continue
             case "conversation.item.input_audio_transcription.completed":
-                guard let id = event.item_id, let text = event.transcript ?? event.text else {
+                guard let id = event.item_id else {
                     throw CloudFailure(.response)
                 }
+                guard !transcript.completed(id) else { continue }
+                let info = wire.separatesSpeakers ? event.extension : nil
+                guard let text = event.transcript ?? event.text ?? info?.segments?.compactMap(\.text).joined()
+                else { throw CloudFailure(.response) }
                 // 按分句跳转。缺少语音边界时用首尾字词定位，保留服务端润色后的整句。
                 if wire.isDoubao, let words = event.words {
                     let start = timeline.time(ms: words.first?.start_ms?.value, isEnd: false)
@@ -307,7 +313,8 @@ private actor Transcription {
                     _ = transcript.update(id: id, start: start)
                     _ = transcript.update(id: id, end: end)
                 }
-                guard transcript.update(id: id, text: text) else { continue }
+                let parts = speakers.split(text, info: info, timeline: timeline)
+                guard transcript.update(id: id, text: text, parts: parts) else { continue }
                 if interimID == nil || interimID == id {
                     interim = ""
                     interimID = nil
@@ -318,7 +325,7 @@ private actor Transcription {
                 return
             default: continue
             }
-            if transcript.segments.contains(where: { $0.start != nil }) {
+            if transcript.segments.contains(where: { $0.start != nil || $0.speakerID != nil }) {
                 output.yield(.timedTranscript(transcript.segments, interimText: interim))
             } else {
                 output.yield(.transcript(finalText: transcript.text, interimText: interim))

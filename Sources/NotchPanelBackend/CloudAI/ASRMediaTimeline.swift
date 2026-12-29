@@ -34,12 +34,25 @@ struct ASRSegmentAssembler {
     private struct Item {
         var start: TimeInterval?
         var end: TimeInterval?
-        var text: String?
+        var parts: [TranscriptSegment]?
 
-        var segment: TranscriptSegment? {
-            guard let text, !text.isEmpty else { return nil }
-            let validEnd = end.flatMap { $0 > (start ?? 0) ? $0 : nil }
-            return TranscriptSegment(text: text, start: start, end: validEnd)
+        /// 整句按语音边界排序。越界的子段时间不得倒置定稿，仅首尾可退回整句起止时间。
+        var resolved: (start: TimeInterval?, parts: [TranscriptSegment])? {
+            guard var result = parts, !result.isEmpty else { return nil }
+            let lower = start ?? 0
+            let boundary = end.flatMap { $0 > lower ? $0 : nil }
+            let upper = boundary ?? .infinity
+            let last = result.count - 1
+            for i in result.indices {
+                let part = result[i]
+                let begin = part.start.flatMap { $0 >= lower && $0 < upper ? $0 : nil } ?? (i == 0 ? start : nil)
+                let finish = part.end.flatMap { $0 > (begin ?? lower) && $0 <= upper ? $0 : nil }
+                    ?? (i == last ? boundary : nil)
+                if begin != part.start || finish != part.end {
+                    result[i] = .init(text: part.text, start: begin, end: finish, speakerID: part.speakerID)
+                }
+            }
+            return (start ?? result.first?.start, result)
         }
     }
 
@@ -51,6 +64,11 @@ struct ASRSegmentAssembler {
     private(set) var segments: [TranscriptSegment] = []
     private(set) var text = ""
 
+    func completed(_ id: String) -> Bool {
+        guard let index = positions[id] else { return false }
+        return items[index].parts != nil
+    }
+
     mutating func reconnect() {
         previousCount = segments.count
         lastCompletedIndex = -1
@@ -61,7 +79,7 @@ struct ASRSegmentAssembler {
 
     /// 仅当可见的定稿发生变化才发布快照。未定稿的临时识别不生成可跳转的行。
     mutating func update(id: String, start: TimeInterval? = nil, end: TimeInterval? = nil,
-                         text: String? = nil) -> Bool {
+                         text: String? = nil, parts: [TranscriptSegment]? = nil) -> Bool {
         guard !id.isEmpty, start != nil || end != nil || text != nil else { return false }
         let index = positions[id] ?? items.count
         if index == items.count {
@@ -70,27 +88,28 @@ struct ASRSegmentAssembler {
         }
         if let start, items[index].start == nil { items[index].start = start }
         else if let end, items[index].end == nil { items[index].end = end }
-        else if let text, items[index].text == nil { items[index].text = text }
+        else if let text, items[index].parts == nil {
+            items[index].parts = parts ?? (text.isEmpty ? [] : [.init(text: text, start: nil)])
+        }
         else { return false }
-        guard items[index].text != nil else { return false }
+        guard let group = items[index].resolved else { return false }
 
-        // 常规顺序只追加一段。仅在定稿乱序或补齐边界时重建当前连接的部分。
-        if let text, let segment = items[index].segment, index > lastCompletedIndex,
-           (segment.start ?? lastStart) >= lastStart {
+        // 只在定稿乱序或补齐边界时重建。以 item 为单位排序，避免拆散同一条定稿。
+        if let text, index > lastCompletedIndex, (group.start ?? lastStart) >= lastStart {
             lastCompletedIndex = index
-            if let start = segment.start { lastStart = start }
-            segments.append(segment)
+            if let start = group.start { lastStart = start }
+            segments.append(contentsOf: group.parts)
             self.text += text
             return true
         }
-        var current = items.compactMap(\.segment)
+        var current = items.compactMap(\.resolved)
         // 未定时的行保留交付顺序，只整理有明确时间的行。
         let timed = current.indices.filter { current[$0].start != nil }
         let ordered = timed.map { current[$0] }.sorted { ($0.start ?? 0) < ($1.start ?? 0) }
         for (i, item) in zip(timed, ordered) { current[i] = item }
-        lastCompletedIndex = items.lastIndex(where: { $0.text != nil }) ?? -1
+        lastCompletedIndex = items.lastIndex(where: { $0.parts != nil }) ?? -1
         lastStart = ordered.last?.start ?? 0
-        segments.replaceSubrange(previousCount..., with: current)
+        segments.replaceSubrange(previousCount..., with: current.flatMap(\.parts))
         self.text = segments.map(\.text).joined()
         return true
     }

@@ -53,15 +53,21 @@ struct RecordingLiveTranscriptView: View {
 
     private func liveSegments(_ segments: [TranscriptSegment]) -> some View {
         let hours = store.recordingElapsed >= 3600
-        return TranscriptScroll(target: segments.count, live: true) {
+        let showsSpeakers = segments.contains { $0.speakerID?.isEmpty == false }
+        return TranscriptScroll(target: segments.count, live: true) { editing in
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(segments.indices, id: \.self) { i in
-                    TranscriptRow(text: segments[i].text, time: segments[i].start, showsHours: hours)
+                    TranscriptRow(
+                        text: segments[i].text, time: segments[i].start, showsHours: hours,
+                        showsSpeakers: showsSpeakers,
+                        speaker: RecordingSpeakerLabel(store: store, recordingID: store.activeRecordingSessionID,
+                                                       speakerID: segments[i].speakerID, row: i, editing: editing)
+                    )
                 }
                 Text(verbatim: store.liveTranscriptInterim)
                     .font(NotchType.reading)
                     .foregroundStyle(NotchPalette.textSecondary)
-                    .padding(.leading, TranscriptRow.textInset(showsHours: hours))
+                    .padding(.leading, TranscriptRow.textInset(showsHours: hours, showsSpeakers: showsSpeakers, layout: layout))
                     .frame(minHeight: 1)
                     .id(TranscriptAnchor.liveEnd)
             }

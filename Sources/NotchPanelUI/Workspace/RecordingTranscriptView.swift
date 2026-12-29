@@ -3,6 +3,8 @@ import NotchPanelCore
 import SwiftUI
 
 struct RecordingTranscriptView: View {
+    let store: AppStore
+    let recordingID: UUID
     let timeline: RecordingTranscriptTimeline
     let playbackCurrentTime: Binding<TimeInterval>
     let seekRevision: Int
@@ -11,13 +13,16 @@ struct RecordingTranscriptView: View {
     @ViewState private var appliedSeek = 0
 
     var body: some View {
-        TranscriptScroll(target: position.row, seekRevision: appliedSeek) {
+        TranscriptScroll(target: position.row, seekRevision: appliedSeek, followsPlayback: timeline.hasTiming) { editing in
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(timeline.segments.indices, id: \.self) { index in
                     TranscriptRow(
                         text: timeline.segments[index].text,
                         time: timeline.seekTime(at: index),
                         showsHours: timeline.showsHours,
+                        showsSpeakers: timeline.hasSpeakers,
+                        speaker: RecordingSpeakerLabel(store: store, recordingID: recordingID,
+                                                       speakerID: timeline.segments[index].speakerID, row: index, editing: editing),
                         active: index == position.active,
                         seek: seek
                     )
@@ -27,9 +32,11 @@ struct RecordingTranscriptView: View {
         }
         .background {
             // 只有这个小视图订阅播放器时钟。段落不变时不重建列表，也不安排滚动。
-            TranscriptPlayhead(timeline: timeline, current: playbackCurrentTime, seekRevision: seekRevision) {
-                position = $0
-                appliedSeek = seekRevision
+            if timeline.hasTiming {
+                TranscriptPlayhead(timeline: timeline, current: playbackCurrentTime, seekRevision: seekRevision) {
+                    position = $0
+                    appliedSeek = seekRevision
+                }
             }
         }
     }
@@ -53,9 +60,12 @@ struct TranscriptRow: View {
     let text: String
     let time: TimeInterval?
     let showsHours: Bool
+    let showsSpeakers: Bool
+    let speaker: RecordingSpeakerLabel?
     var active = false
     var seek: ((TimeInterval) -> Void)?
     @ViewState private var hovered = false
+    @Environment(\.recordingLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -75,6 +85,11 @@ struct TranscriptRow: View {
                 } else {
                     Color.clear.frame(width: Self.clockWidth(showsHours), height: 1).accessibilityHidden(true)
                 }
+            }
+            if let speaker {
+                speaker.id(speaker.target)
+            } else if showsSpeakers {
+                Color.clear.frame(width: RecordingSpeakerLabel.width(in: layout), height: 1).accessibilityHidden(true)
             }
             if let time, let seek {
                 paragraph
@@ -101,8 +116,9 @@ struct TranscriptRow: View {
         .onHover { hovered = $0 && time != nil && seek != nil }
     }
 
-    static func textInset(showsHours: Bool) -> CGFloat {
-        NotchSpace.xs + NotchSpace.sm + clockWidth(showsHours)
+    static func textInset(showsHours: Bool, showsSpeakers: Bool, layout: RecordingLayout) -> CGFloat {
+        let speakerInset = showsSpeakers ? RecordingSpeakerLabel.width(in: layout) + NotchSpace.sm : 0
+        return NotchSpace.xs + NotchSpace.sm + clockWidth(showsHours) + speakerInset
     }
 
     private static func clockWidth(_ hours: Bool) -> CGFloat { hours ? 58 : 36 }
@@ -136,22 +152,29 @@ struct TranscriptScroll<Content: View>: View {
     let target: Int
     var seekRevision = 0
     var live = false
-    @ViewBuilder let content: () -> Content
+    var followsPlayback = true
+    @ViewBuilder let content: (Binding<RecordingSpeakerTarget?>) -> Content
+    @ViewState private var editing: RecordingSpeakerTarget?
+    @ViewState private var pendingReveal = false
     @ViewState private var following = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                content()
+                content($editing)
                     // 固定预留末行下方的阅读空间，不随跟随按钮的显隐改变内容高度。
                     .padding(.top, NotchSpace.xxs)
                     .padding(.bottom, 34)
-                    .background(LiveScrollObserver { if following { following = false } })
+                    .background {
+                        if followsPlayback {
+                            LiveScrollObserver { if following { following = false } }
+                        }
+                    }
             }
             .notchScroll()
             .overlay(alignment: .bottomTrailing) {
-                if !following {
+                if followsPlayback && !following && editing == nil {
                     Button {
                         following = true
                         reveal(target, using: proxy)
@@ -170,8 +193,17 @@ struct TranscriptScroll<Content: View>: View {
                 }
             }
             .onChange(of: Destination(row: target, revision: seekRevision), initial: true) { old, next in
+                guard followsPlayback else { return }
                 if old.revision != next.revision { following = true }
-                if following { reveal(next.row, using: proxy) }
+                guard following else { return }
+                // 改名期间保持输入框在原处，避免新定稿或播放高亮把焦点滚出视口。
+                if editing != nil { pendingReveal = true }
+                else { reveal(next.row, using: proxy) }
+            }
+            .onChange(of: editing) { _, next in
+                guard next == nil, pendingReveal else { return }
+                pendingReveal = false
+                if followsPlayback && following { reveal(target, using: proxy) }
             }
         }
     }

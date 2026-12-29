@@ -220,6 +220,7 @@ extension AppStore {
         recordingJobs.captureNaming = nil
         recordingSourceMode = settings.audio.defaultSourceMode
         activeRecordingSessionID = nil
+        liveSpeakerNames = [:]
         recordingTimerTask?.cancel()
         recordingTimerTask = nil
         micLevel = 0
@@ -237,6 +238,8 @@ extension AppStore {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
+        // 封包期间可以开始另一条录音，名字和本次的音频一起交付。
+        let speakerNames = liveSpeakerNames
         resetCapture()
         recordingJobs.finishing.insert(id)
         isSavingRecording = true
@@ -261,6 +264,7 @@ extension AppStore {
                 groupName: "录音", relativeAudioPath: file.relativeAudioPath,
                 durationSeconds: file.durationSeconds, sourceMode: file.sourceMode,
                 transcript: text, transcriptSegments: deliveredSegments(id: id, text: text),
+                speakerNames: speakerNames.isEmpty ? nil : speakerNames,
                 createdAt: file.createdAt,
                 processingStatus: file.isPartial ? .failed("仅保存部分音频") :
                     (activeASRTasks[id] == nil ? .ready : .transcribing)

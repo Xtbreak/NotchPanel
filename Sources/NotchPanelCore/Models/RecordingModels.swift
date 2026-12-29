@@ -102,11 +102,14 @@ public struct TranscriptSegment: Codable, Sendable, Equatable {
     public let text: String
     public let start: TimeInterval?
     public let end: TimeInterval?
+    /// 仅在当前录音内有效的本地编号，不包含声纹信息。
+    public let speakerID: String?
 
-    public init(text: String, start: TimeInterval?, end: TimeInterval? = nil) {
+    public init(text: String, start: TimeInterval?, end: TimeInterval? = nil, speakerID: String? = nil) {
         self.text = text
         self.start = start
         self.end = end
+        self.speakerID = speakerID
     }
 }
 
@@ -119,6 +122,8 @@ public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
     public var sourceMode: AudioSourceMode
     public var transcript: String
     public var transcriptSegments: [TranscriptSegment]?
+    /// 用户对本条录音的命名。原始正文和各段定位始终保持原样。
+    public var speakerNames: [String: String]?
     public var createdAt: Date
     public var processingStatus: RecordingProcessingStatus
 
@@ -131,6 +136,7 @@ public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
         sourceMode: AudioSourceMode,
         transcript: String = "",
         transcriptSegments: [TranscriptSegment]? = nil,
+        speakerNames: [String: String]? = nil,
         createdAt: Date = Date(),
         processingStatus: RecordingProcessingStatus = .ready
     ) {
@@ -142,6 +148,7 @@ public struct RecordingItem: Identifiable, Codable, Sendable, Equatable {
         self.sourceMode = sourceMode
         self.transcript = transcript
         self.transcriptSegments = transcriptSegments
+        self.speakerNames = speakerNames
         self.createdAt = createdAt
         self.processingStatus = processingStatus
     }

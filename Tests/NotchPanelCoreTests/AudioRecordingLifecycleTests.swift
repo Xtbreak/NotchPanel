@@ -116,6 +116,44 @@ struct AudioRecordingLifecycleTests {
         throw RecordingFixtureError.timeout
     }
 
+    @Test("实时改名随原录音保存，迟到的定稿沿用名字，下一条录音不继承")
+    func speakerNamesAcrossRecordings() async throws {
+        let store = RetryRecordingStore()
+        let app = make(store: store)
+        defer { app.shutdown() }
+        await app.startRecording()
+        let a = try #require(app.activeRecordingSessionID)
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        app.activeASRTasks[a] = Task { for await _ in gate.stream {} }
+        let first = TranscriptSegment(text: "评审。", start: 0, end: 0.2, speakerID: "1")
+        app.handleASREvent(.timedTranscript([first], interimText: "继续"), for: a)
+        #expect(app.renameSpeaker(recordingID: a, speakerID: "1", name: "  小林  "))
+        #expect(app.speakerName(recordingID: a, speakerID: "1") == "小林")
+        await app.toggleRecordingPause()
+        await app.toggleRecordingPause()
+        await app.stopRecording()
+        let finalizer = try #require(app.recordingJobs.finalizers[a])
+        #expect(await store.items[a]?.speakerNames == ["1": "小林"])
+        #expect(app.renameSpeaker(recordingID: a, speakerID: "1", name: "林老师"))
+        await app.startRecording()
+        let b = try #require(app.activeRecordingSessionID)
+        app.handleASREvent(.timedTranscript([first], interimText: ""), for: b)
+        #expect(app.speakerName(recordingID: b, speakerID: "1") == "说话人 1")
+        let final = [first, .init(text: "可以。", start: 0.3, speakerID: "2"),
+                     .init(text: "继续。", start: 0.5, speakerID: "1")]
+        app.handleASREvent(.timedTranscript(final, interimText: ""), for: a)
+        gate.continuation.finish()
+        await finalizer.value
+        await app.stopRecording()
+        #expect(await app.finishRecordingsForExit())
+        let saved = try #require(await store.items[a])
+        #expect(saved.transcriptSegments == final)
+        #expect(saved.transcript == "评审。可以。继续。")
+        #expect(saved.transcriptForSummary == "【林老师】评审。\n【说话人 2】可以。\n【林老师】继续。")
+        #expect(await store.items[b]?.speakerNames == nil)
+    }
+
     @Test("停止后只补回时间也要保存，前一条的迟到回包不影响新录音")
     func lateTiming() async throws {
         let store = RetryRecordingStore()

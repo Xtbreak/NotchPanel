@@ -15,16 +15,19 @@ struct ASRProfileStorageTests {
         }
         var config = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"asr":{"enabled":true,"model":"original","workspaceID":"custom","region":"international"}}"#.utf8))
         #expect(config.asr.provider == .qwen)
+        #expect(!config.asr.doubaoSpeakerDiarization)
         let qwen = config.asr
         let q = UUID().uuidString, d = UUID().uuidString, n = UUID().uuidString
         try await open().commitAPISettings(config, asrKey: q, namingKey: n)
         config.asr.provider = .doubao
         config.asr.doubaoSmoothing = false
+        config.asr.doubaoSpeakerDiarization = true
         #expect(try await open().credential(for: .asr(config.asr), probe: true) == nil)
         try await open().commitAPISettings(config, asrKey: d, namingKey: nil)
         var doubao = config.asr
         let restored = await open().load()
         #expect(restored.asr == doubao)
+        #expect(restored.asr.doubaoSpeakerDiarization)
         let other = try await open().credential(for: .asr(qwen), probe: true) == q
         #expect(other)
         await #expect(throws: CloudFailure.self) { try await open().credential(for: .asr(qwen), probe: false) }

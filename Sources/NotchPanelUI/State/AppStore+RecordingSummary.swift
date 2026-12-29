@@ -67,8 +67,17 @@ extension AppStore {
         guard canUseNaming else { return "请先在「设置 → 录音与音频」中开启智能命名并配置密钥" }
         guard let item = recordings.first(where: { $0.id == id }) else { return "未找到该录音记录" }
         guard item.processingStatus != .transcribing else { return "正在完成转写，请稍后再试" }
-        let transcript = item.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !transcript.isEmpty else { return "当前录音暂无转写正文" }
+        let plain = item.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !plain.isEmpty else { return "当前录音暂无转写正文" }
+        let annotated = item.transcriptForSummary
+        let transcript = annotated ?? plain
+        var prompt = preset
+        if annotated != nil {
+            if prompt.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                prompt.systemPrompt = "请将录音转写整理为结构清晰的中文 Markdown 笔记。"
+            }
+            prompt.systemPrompt += "\n转写中【】标记发言人。保留重要观点的发言归属，使用给定的姓名或编号。未确定的身份不要猜测，发言人不一定是行动项负责人。"
+        }
         let title = item.title
         let revision = aiConfigRevision
         let config = settings.naming
@@ -87,7 +96,7 @@ extension AppStore {
             guard current() else { return "总结已取消" }
             do {
                 let result = try await service.summarizeRecordingToNote(
-                    transcript: transcript, recordingTitle: title, prompt: preset, config: config
+                    transcript: transcript, recordingTitle: title, prompt: prompt, config: config
                 )
                 guard let self, current() else { return "总结已取消" }
                 let note = NoteItem(title: result.title, groupName: result.groupName, content: result.markdownBody)
