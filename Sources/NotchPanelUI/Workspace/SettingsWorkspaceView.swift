@@ -252,24 +252,11 @@ public struct SettingsWorkspaceView: View {
             }
 
             SettingsGroupCard("面板与启动", spacing: compact ? NotchSpace.xxs : NotchSpace.xs) {
-                SettingsFormRow("默认展开页") {
-                    NotchDropdownPicker(
-                        options: WorkspaceTab.defaultLandingCandidates.map {
-                            NotchDropdownOption(value: $0, title: $0.title)
-                        },
-                        selection: Binding(
-                            get: { store.settings.defaultTab },
-                            set: { tab in
-                                var next = store.settings
-                                next.defaultTab = tab
-                                store.saveSettings(next)
-                            }
-                        ),
-                        width: NotchTheme.settingsDropdownWidth
-                    )
-                    .accessibilityLabel("默认展开页")
-                    .accessibilityValue(store.settings.defaultTab.title)
-                }
+                notchClickRow(.left, hint: "单击刘海切换到所选页面。已在该页时再次单击可收起工作台。")
+
+                SettingsRowDivider()
+
+                notchClickRow(.right, hint: "右键单击或用触控板双指点按刘海。按住 Control 单击仍可打开录音和退出菜单。")
 
                 SettingsRowDivider()
 
@@ -293,6 +280,46 @@ public struct SettingsWorkspaceView: View {
                     ))
                 }
             }
+        }
+    }
+
+    enum NotchButton: String {
+        case left = "刘海左键"
+        case right = "刘海右键"
+
+        var options: [NotchDropdownOption<WorkspaceTab?>] {
+            var pages = WorkspaceTab.allCases.map { NotchDropdownOption<WorkspaceTab?>(value: $0, title: $0.title) }
+            if self == .right { pages.insert(.init(value: nil, title: "快捷菜单"), at: 0) }
+            return pages
+        }
+
+        func selection(in settings: AppSettings) -> WorkspaceTab? {
+            switch self {
+            case .left: settings.notchClicks.left ?? settings.defaultTab
+            case .right: settings.notchClicks.right
+            }
+        }
+    }
+
+    private func notchClickRow(_ button: NotchButton, hint: String) -> some View {
+        SettingsFormRow(button.rawValue, hint: hint) {
+            NotchDropdownPicker(
+                options: button.options,
+                selection: Binding(
+                    get: { button.selection(in: store.settings) },
+                    set: { tab in
+                        var next = store.settings
+                        switch button {
+                        case .left: next.notchClicks.left = tab
+                        case .right: next.notchClicks.right = tab
+                        }
+                        store.saveSettings(next)
+                    }
+                ),
+                width: NotchTheme.settingsDropdownWidth
+            )
+            .accessibilityLabel(button.rawValue)
+            .accessibilityValue(button.selection(in: store.settings)?.title ?? "快捷菜单")
         }
     }
 

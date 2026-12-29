@@ -14,7 +14,6 @@ public struct RecordingSummarySheetView: View {
     @ViewState private var hoveredPresetID: String?
     @Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var statusMessage: (isError: Bool, text: String)?
-    private var isGenerating: Bool { store.isGeneratingSummary }
 
     public init(store: AppStore, recording: RecordingItem, compact: Bool = false, onClose: @escaping () -> Void) {
         self.store = store
@@ -29,6 +28,9 @@ public struct RecordingSummarySheetView: View {
             : initialPresets[0].id
         _presets = ViewState(initialValue: initialPresets)
         _selectedID = ViewState(initialValue: initialSelected)
+        if let error = store.summaryFailure(for: recording.id) {
+            _statusMessage = ViewState(initialValue: (true, error))
+        }
     }
 
     private var selectedIndex: Int {
@@ -88,10 +90,7 @@ public struct RecordingSummarySheetView: View {
                 .lineLimit(1)
                 .notchHelp(recording.title)
             Spacer(minLength: 0)
-            NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)") {
-                if !isGenerating { onClose() }
-            }
-            .disabled(isGenerating)
+            NotchIconButton(systemName: "xmark", size: 26, helpText: "关闭 (Esc)", action: onClose)
         }
     }
 
@@ -113,7 +112,6 @@ public struct RecordingSummarySheetView: View {
                     }
                 }
                 .buttonStyle(NotchButtonStyle(role: .ghost, compact: true))
-                .disabled(isGenerating)
             }
 
             ScrollViewReader { proxy in
@@ -158,14 +156,12 @@ public struct RecordingSummarySheetView: View {
             .notchFocusRing(radius: 12)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .notchHelp(preset.summary.isEmpty ? name : name + "\n" + preset.summary)
-            .disabled(isGenerating)
             if !preset.isBuiltIn && presets.count > 1 {
                 ZStack {
                     if hovered || selected {
                         NotchIconButton(systemName: "trash", tint: NotchPalette.danger, size: 24, helpText: "删除样式") {
                             deletePreset(id: preset.id)
                         }
-                        .disabled(isGenerating)
                     }
                 }
                 .frame(width: 24, height: 24)
@@ -190,7 +186,7 @@ public struct RecordingSummarySheetView: View {
                 ObsidianAPITextField(
                     placeholder: "例如：周会纪要",
                     text: binding(for: activeID, field: \.name),
-                    disabled: isGenerating
+                    disabled: false
                 )
                 .accessibilityLabel("样式名称")
             }
@@ -209,19 +205,17 @@ public struct RecordingSummarySheetView: View {
                         .notchFocusRing()
                         .font(NotchType.captionMedium)
                         .foregroundStyle(NotchPalette.warning)
-                        .disabled(isGenerating)
                     }
                     Button("保存样式") {
                         persistPresets()
                         statusMessage = (false, "已保存样式「\(selectedPreset.name.isEmpty ? "未命名样式" : selectedPreset.name)」")
                     }
                     .buttonStyle(NotchButtonStyle(role: .secondary, compact: true))
-                    .disabled(isGenerating)
                 }
 
                 ObsidianPromptTextEditor(
                     text: binding(for: activeID, field: \.systemPrompt),
-                    disabled: isGenerating
+                    disabled: false
                 )
                 .id(activeID)
                 .accessibilityLabel("总结提示词")
@@ -279,20 +273,19 @@ public struct RecordingSummarySheetView: View {
             Button("取消", action: onClose)
                 .buttonStyle(NotchButtonStyle(role: .secondary))
                 .fixedSize()
-                .disabled(isGenerating)
 
             Button {
                 runSummary()
             } label: {
-                Text(isGenerating ? "生成中…" : "生成并写入笔记")
+                Text("后台生成笔记")
                     .lineLimit(1)
                     .frame(width: 88)
             }
             .buttonStyle(NotchButtonStyle(role: .primary))
             .fixedSize()
-            .notchHelp("使用 \(store.settings.naming.model) 生成笔记")
+            .notchHelp("使用 \(store.settings.naming.model) 在后台生成笔记，收起面板后继续")
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(isGenerating)
+            .disabled(store.isGeneratingSummary)
         }
     }
 
@@ -334,17 +327,10 @@ public struct RecordingSummarySheetView: View {
     }
 
     private func runSummary() {
-        guard !isGenerating else { return }
+        guard !store.isGeneratingSummary, store.summarizingRecordingID == recording.id else { return }
         persistPresets()
-        let activePreset = selectedPreset
-        store.isGeneratingSummary = true
-        statusMessage = nil
-        Task { @MainActor in
-            defer { store.isGeneratingSummary = false }
-            let errorText = await store.summarizeRecordingToNote(recordingID: recording.id, preset: activePreset)
-            if let errorText {
-                statusMessage = (true, errorText)
-            }
+        if let message = store.startBackgroundSummary(recordingID: recording.id, preset: selectedPreset) {
+            statusMessage = (true, message)
         }
     }
 }

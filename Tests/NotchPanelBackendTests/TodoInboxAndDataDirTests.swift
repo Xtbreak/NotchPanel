@@ -161,7 +161,7 @@ import Testing
         let settings = KeychainAndSettingsStore(baseDir: source)
         try await settings.save(AppSettings(dataDirectoryPath: "stale"))
         #expect(await settings.load().dataDirectoryPath == source.path)
-        for folder in ["recordings", "clipboard-images", "todo-inbox"] {
+        for folder in ["recordings", "clipboard-images", "todo-inbox", "NoteFiles"] {
             let dir = source.appendingPathComponent(folder)
             try fm.createDirectory(at: dir, withIntermediateDirectories: false)
             try Data(folder.utf8).write(to: dir.appendingPathComponent("sample"))
@@ -193,7 +193,7 @@ import Testing
         // 迁移在目标库中提交一份独立事务，不直接拷贝源库进程的 WAL。
         #expect(!fm.fileExists(atPath: target.appendingPathComponent("notchpanel.db-wal").path))
         for name in ["notchpanel.db", "settings.json",
-                     "recordings/sample", "clipboard-images/sample", "todo-inbox/sample"] {
+                     "recordings/sample", "clipboard-images/sample", "todo-inbox/sample", "NoteFiles/sample"] {
             #expect(fm.fileExists(atPath: target.appendingPathComponent(name).path))
         }
         let data = try Data(contentsOf: target.appendingPathComponent("settings.json"))

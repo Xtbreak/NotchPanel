@@ -34,6 +34,24 @@ struct NotchHelpTests {
         }
     }
 
+    @Test("录音历史行不弹出重复信息，搜索按钮保留提示")
+    func recordingHistoryHints() {
+        let store = AppStore(services: MockServiceContainer.makeDefault())
+        defer { store.shutdown() }
+        let item = RecordingItem(title: "录音列表测试", relativeAudioPath: "demo.m4a",
+                                 durationSeconds: 75, sourceMode: .dual)
+        store.recordings = [item]
+        let host = NSHostingView(rootView: RecordingHistoryColumn(
+            store: store, selectedCategory: .constant(.all), onDelete: { _ in }
+        ))
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: 270, height: 430)
+        host.layoutSubtreeIfNeeded()
+        let messages = anchors(in: host).map(\.message)
+        #expect(messages.contains("搜索录音"))
+        #expect(!messages.contains { $0.contains(item.title) })
+    }
+
     @Test("屏幕边缘与负坐标副屏上自动避开触发区域")
     func edges() {
         for x: CGFloat in [-1920, 0, 1512] {
@@ -61,7 +79,8 @@ struct NotchHelpTests {
         panel.alphaValue = 0
         defer { panel.close() }
         let notices = NotificationCenter()
-        panel.helpPresenter = NotchHelpPresenter(notifications: notices)
+        var pointer = NSPoint.zero
+        panel.helpPresenter = NotchHelpPresenter(notifications: notices, pointerInWindow: { _ in pointer })
         var clicks = 0
         let host = NSHostingView(rootView: HStack {
             NotchIconButton(systemName: "play.fill", helpText: "播放") { clicks += 1 }
@@ -84,7 +103,12 @@ struct NotchHelpTests {
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: panel.windowNumber, context: nil, eventNumber: 1, trackingNumber: 0, userData: nil
             ))
-            if inside { area.mouseEntered(with: event) } else { area.mouseExited(with: event) }
+            if inside {
+                pointer = event.locationInWindow
+                area.mouseEntered(with: event)
+            } else {
+                area.mouseExited(with: event)
+            }
         }
         func expectBubble(for area: NotchHelpAnchor) async throws {
             for _ in 0..<70 {
@@ -128,7 +152,49 @@ struct NotchHelpTests {
         #expect(panel.helpPresenter.source == nil)
         try hover(trash, inside: true)
         try await expectBubble(for: trash)
+        // 模拟列表更新期间没有收到 mouseExited，先验证被动提示不会拦住外点。
+        let frame = panel.frame.insetBy(dx: 28, dy: 28)
+        let far = NSPoint(x: panel.frame.minX - 80, y: panel.frame.midY)
+        #expect(WorkspacePanelController.prepareOutsideClick(in: panel, at: far, content: frame))
+        #expect(panel.childWindows?.isEmpty ?? true)
+        try hover(trash, inside: true)
+        try await expectBubble(for: trash)
+        pointer = NSPoint(x: -20, y: -20)
+        for _ in 0..<60 where panel.helpPresenter.source != nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(panel.helpPresenter.source == nil)
+        #expect(panel.childWindows?.isEmpty ?? true)
+        try hover(trash, inside: true)
+        try await expectBubble(for: trash)
         panel.orderOut(nil)
         #expect(panel.childWindows?.isEmpty ?? true)
+    }
+
+    @Test("阴影和透明圆角视为面板外，内容及交互子窗口受保护")
+    func workspaceClickRegions() {
+        let panel = NonActivatingPanel(contentRect: NSRect(x: -50000, y: -50000, width: 896, height: 500),
+                                       styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        let frame = panel.convertToScreen(CGRect(x: 28, y: 32, width: 840, height: 468))
+        func outside(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            let point = panel.convertPoint(toScreen: CGPoint(x: x, y: y))
+            return WorkspacePanelController.prepareOutsideClick(in: panel, at: point, content: frame)
+        }
+        #expect(!outside(450, 240))
+        #expect(!outside(29, 499))
+        #expect(outside(29, 33))
+        #expect(outside(10, 240))
+        #expect(outside(884, 240))
+        #expect(outside(450, 8))
+        let editor = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        editor.isReleasedWhenClosed = false
+        editor.alphaValue = 0
+        panel.addChildWindow(editor, ordered: .above)
+        defer { panel.removeChildWindow(editor); editor.close() }
+        #expect(!outside(1000, 8))
+        #expect(editor.parent === panel)
     }
 }

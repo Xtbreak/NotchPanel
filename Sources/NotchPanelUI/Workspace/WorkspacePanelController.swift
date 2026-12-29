@@ -44,12 +44,14 @@ private final class TopAnchoredAnimationView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        (window as? NonActivatingPanel)?.helpPresenter.dismiss()
         InputCursorCoordinator.shared.reset()
     }
 
     private func isTextInput(at point: NSPoint) -> Bool {
         var current = hitTest(point)
         while let view = current {
+            if view is MarkdownTableToolbar { return false }
             if let textView = view as? NSTextView, textView.isEditable || textView.isSelectable {
                 return true
             }
@@ -66,8 +68,8 @@ private final class TopAnchoredAnimationView: NSView {
 /// 展开态近黑石墨工作台面板控制器。
 @MainActor
 public final class WorkspacePanelController {
-    private static let shadowHorizontalPadding: CGFloat = 28
-    private static let shadowBottomPadding: CGFloat = 32
+    private static let shadowHorizontalPadding = WorkspaceShadow.horizontalPadding
+    private static let shadowBottomPadding = WorkspaceShadow.bottomPadding
 
     private let store: AppStore
     private let notchController: NotchWindowController
@@ -77,9 +79,10 @@ public final class WorkspacePanelController {
     private var visiblePanelFrame: CGRect = .zero
     private let morph = NotchShellMorphAnimator()
     private var expansion: NotchPanelObservation<Bool>?
+    private var openingFromNotch = false
     private var globalClickMonitor: Any?
     private var outsideClickDismissal: Task<Void, Never>?
-    private var localKeyMonitor: Any?
+    private var localEventMonitor: Any?
 
     public init(store: AppStore, notchController: NotchWindowController) {
         self.store = store
@@ -91,10 +94,39 @@ public final class WorkspacePanelController {
         expansion = NotchPanelObservation { [store] in
             store.isWorkspaceExpanded
         } update: { [weak self] expanded in
-            guard let self, expanded != lastExpanded else { return }
+            guard let self else { return }
+            defer { self.openingFromNotch = false }
+            guard expanded != lastExpanded else { return }
             lastExpanded = expanded
-            if expanded { self.showPanel(useMouseScreen: true) } else { self.hidePanel() }
+            if expanded { self.showPanel(useMouseScreen: !self.openingFromNotch) } else { self.hidePanel() }
         }
+    }
+
+    /// 直接点刘海时以点击的屏幕为准。快捷键和程序坞仍在展开时按鼠标位置选择屏幕。
+    func handleNotchClick(on displayID: CGDirectDisplayID, tab: WorkspaceTab?) {
+        guard store.acceptsEdits else { return }
+        if store.isWorkspaceExpanded {
+            guard !HotkeyRecorderControl.isCapturing, panel?.attachedSheet == nil,
+                  store.summarizingRecordingID == nil,
+                  (panel?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return }
+        }
+        cancelOutsideClickDismissal()
+        let moving = notchController.currentActiveDisplayID.map { $0 != displayID } ?? false
+        notchController.setActiveDisplay(displayID)
+        if !store.isWorkspaceExpanded {
+            openingFromNotch = true
+            // 收起期间已有的总结弹窗优先恢复，不能切走其底下的录音。
+            store.expandWorkspace(tab: store.summarizingRecordingID == nil ? tab : store.selectedTab)
+            return
+        }
+        if let tab, tab != store.selectedTab {
+            store.finishPendingTodoEdit()
+            store.flushPendingNoteSaves()
+            store.selectedTab = tab
+        } else if !moving {
+            store.collapseWorkspace()
+        }
+        if moving { repositionToActiveScreen() }
     }
 
     public func stop() {
@@ -300,28 +332,47 @@ public final class WorkspacePanelController {
         return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock"
     }
 
+    /// 提示是工作台的子窗口。先移除自己的提示，再保护真正的菜单、编辑器和弹窗。
+    static func prepareOutsideClick(in panel: NonActivatingPanel, at point: NSPoint, content: CGRect) -> Bool {
+        panel.helpPresenter.dismiss()
+        guard NotchDropdownRegistry.activePanelCount == 0, panel.attachedSheet == nil,
+              panel.childWindows?.isEmpty ?? true else { return false }
+        guard content.contains(point) else { return true }
+        return !NotchMorphGeometry.path(content, radius: NotchRadius.panel, flipped: false,
+                                        roundAllCorners: false).contains(point)
+    }
+
+    private func handleMouseDown(at point: NSPoint, windowNumber: Int) {
+        guard let panel, store.isWorkspaceExpanded,
+              Self.prepareOutsideClick(in: panel, at: point, content: visiblePanelFrame),
+              !notchController.isPointInsideAnyNotchBar(point) else { return }
+        cancelOutsideClickDismissal()
+        outsideClickDismissal = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self, self.store.isWorkspaceExpanded else { return }
+            // Dock 在鼠标抬起时才发出重新打开请求，给它机会取消本次收起。
+            if self.store.settings.showInDock && Self.isDockWindow(windowNumber) {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            }
+            self.store.collapseWorkspace()
+        }
+    }
+
     private func installDismissMonitors() {
         removeDismissMonitors()
-        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            let mouseLocation = NSEvent.mouseLocation
-            let windowNumber = event.type == .leftMouseDown ? event.windowNumber : 0
-            self?.cancelOutsideClickDismissal()
-            self?.outsideClickDismissal = Task { @MainActor [weak self] in
-                guard !Task.isCancelled, let self, let panel = self.panel, self.store.isWorkspaceExpanded else { return }
-                guard NotchDropdownRegistry.activePanelCount == 0,
-                      panel.attachedSheet == nil,
-                      (panel.childWindows?.isEmpty ?? true) else { return }
-                if !self.visiblePanelFrame.contains(mouseLocation)
-                    && !self.notchController.isPointInsideAnyNotchBar(mouseLocation) {
-                    // Dock 在鼠标抬起时才发出重新打开请求，给它机会取消本次收起。
-                    if self.store.settings.showInDock && Self.isDockWindow(windowNumber) {
-                        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                    }
-                    self.store.collapseWorkspace()
-                }
-            }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
+            let point = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
+            self?.handleMouseDown(at: point, windowNumber: event.type == .leftMouseDown ? event.windowNumber : 0)
         }
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: clicks.union(.keyDown)) { [weak self] event in
+            if event.type != .keyDown {
+                // 阴影和圆角外的透明区域也可能由本窗口收到，不会再进入全局监听。
+                if let panel = self?.panel, event.window === panel {
+                    self?.handleMouseDown(at: panel.convertPoint(toScreen: event.locationInWindow), windowNumber: 0)
+                }
+                return event
+            }
+            if let panel = self?.panel, event.window === panel { panel.helpPresenter.dismiss() }
             guard !HotkeyRecorderControl.isCapturing else { return event }
             if let self, let panel = self.panel, NSApp.keyWindow === panel,
                panel.attachedSheet == nil, NotchDropdownRegistry.activePanelCount == 0,
@@ -329,7 +380,7 @@ public final class WorkspacePanelController {
                self.store.summarizingRecordingID == nil,
                (panel.firstResponder as? NSTextView)?.hasMarkedText() != true,
                event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
-               let tab = Self.tabForShortcut(event.charactersIgnoringModifiers, editingMarkdown: panel.firstResponder is LiveMarkdownNSTextView) {
+               let tab = Self.tabForShortcut(event.charactersIgnoringModifiers, editingMarkdown: panel.firstResponder is LiveMarkdownNSTextView || panel.firstResponder is MarkdownCellTextView) {
                 self.store.selectedTab = tab
                 return nil
             }
@@ -347,7 +398,6 @@ public final class WorkspacePanelController {
                     return nil
                 }
                 if self.store.summarizingRecordingID != nil {
-                    guard !self.store.isGeneratingSummary else { return nil }
                     Task { @MainActor [weak self] in
                         self?.store.closeRecordingSummarySheet()
                     }
@@ -376,9 +426,9 @@ public final class WorkspacePanelController {
             NSEvent.removeMonitor(monitor)
             globalClickMonitor = nil
         }
-        if let monitor = localKeyMonitor {
+        if let monitor = localEventMonitor {
             NSEvent.removeMonitor(monitor)
-            localKeyMonitor = nil
+            localEventMonitor = nil
         }
     }
 }

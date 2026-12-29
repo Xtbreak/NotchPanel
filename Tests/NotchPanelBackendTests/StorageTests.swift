@@ -4,14 +4,14 @@ import NotchPanelCore
 import Testing
 import os
 
-private actor MemorySecrets: SecretBackend {
+actor MemorySecrets: SecretBackend {
     private var values: [SecretAccount: String] = [:]
     func read(_ account: SecretAccount) -> String? { values[account] }
     func save(_ value: String, for account: SecretAccount) { values[account] = value }
     func delete(_ account: SecretAccount) { values[account] = nil }
 }
 
-private final class LoginSpy: LaunchAtLoginBackend {
+final class LoginSpy: LaunchAtLoginBackend {
     private let calls = OSAllocatedUnfairLock(initialState: [Bool]())
     var history: [Bool] { calls.withLock { $0 } }
     var isEnabled: Bool { history.last ?? false }

@@ -94,7 +94,7 @@ struct ClipboardGridTile: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
-        ZStack {
+        let content = ZStack {
             if item.kind == .image {
                 ClipboardImagePreview(url: imageURL, full: false)
             } else {
@@ -118,27 +118,35 @@ struct ClipboardGridTile: View {
                 .opacity(isHovering ? 1 : 0)
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovering)
         }
-        .clipShape(shape)
-        .overlay {
-            if isKeyboardFocused {
-                shape.strokeBorder(NotchPalette.accent, lineWidth: 1.5)
-            } else if item.isPinned {
-                shape.strokeBorder(NotchPalette.warning.opacity(isHovering ? 0.46 : 0.26), lineWidth: 0.75)
-            } else {
-                shape.strokeBorder(
-                    NotchPalette.borderColor(for: contrast, strong: isHovering),
-                    lineWidth: contrast == .increased ? 1.0 : 0.75
-                )
-            }
-        }
-        .notchFocusRing(isKeyboardFocused, cornerRadius: NotchRadius.m)
         .contentShape(shape)
         .onTapGesture(perform: onSelect)
-        .overlay(alignment: .bottom) {
-            footer
-                .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: NotchRadius.m, bottomTrailingRadius: NotchRadius.m))
-                .padding(1)
+        // 图片和渐变共用一条裁剪边界。底栏按钮在选择手势上方，避免操作时触发粘贴。
+        .overlay(alignment: .bottom) { footer }
+
+        Group {
+            if item.kind == .image {
+                // 只栅格化蒙版，让图片与底栏渐变共用一次圆角抗锯齿，避免浅色边缘透出。
+                content.mask { shape.fill(.white).drawingGroup() }
+            } else {
+                content.clipShape(shape)
+            }
         }
+        .overlay {
+            Group {
+                if isKeyboardFocused {
+                    shape.strokeBorder(NotchPalette.accent, lineWidth: 1.5)
+                } else if item.isPinned {
+                    shape.strokeBorder(NotchPalette.warning.opacity(isHovering ? 0.46 : 0.26), lineWidth: 0.75)
+                } else if item.kind != .image || contrast == .increased {
+                    shape.strokeBorder(
+                        NotchPalette.borderColor(for: contrast, strong: isHovering),
+                        lineWidth: contrast == .increased ? 1.0 : 0.75
+                    )
+                }
+            }
+            .allowsHitTesting(false)
+        }
+        .notchFocusRing(isKeyboardFocused, cornerRadius: NotchRadius.m)
         .onHover { isHovering = $0 }
         .contextMenu {
             Button("预览", systemImage: "eye", action: onPreview)
@@ -220,6 +228,7 @@ struct ClipboardGridTile: View {
         .padding(.horizontal, isHovering ? 6 : 10)
         .padding(.top, isImage ? 18 : 4)
         .padding(.bottom, isImage ? 8 : 7)
+        .padding(1)
         .background {
             if isImage {
                 LinearGradient(

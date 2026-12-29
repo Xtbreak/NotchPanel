@@ -23,6 +23,8 @@ final class LiveMarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate 
     var parsedDocument = MarkdownDocumentParseResult(lines: []) {
         didSet { rebuildSnapshot() }
     }
+    var tables = MarkdownTableLayout()
+    var editingCell: MarkdownCellPosition?
     var isSourceMode = false
     var activeSelection = NSRange(location: 0, length: 0)
 
@@ -198,6 +200,7 @@ final class LiveMarkdownLayoutManager: NSLayoutManager, NSLayoutManagerDelegate 
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
 
         if !isSourceMode {
+            drawTables(in: visibleCharRange, origin: origin)
             MarkdownDecorationRenderer.drawLineDecorations(
                 layoutManager: self,
                 in: visibleCharRange,

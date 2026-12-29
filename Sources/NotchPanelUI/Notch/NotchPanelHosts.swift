@@ -5,7 +5,7 @@ import SwiftUI
 struct NotchBarContainerView: View {
     let store: AppStore
     let geometry: NotchGeometrySnapshot
-    let onTap: () -> Void
+    let onTap: (WorkspaceTab?) -> Void
     let onHoverChange: (Bool) -> Void
 
     var body: some View {
@@ -16,12 +16,17 @@ struct NotchBarContainerView: View {
             isAIMonitorEnabled: store.settings.agentMonitor.enabled,
             barSlots: store.quotaBarSlots,
             completionEvent: store.lastCompletedAgent,
-            onTap: onTap,
+            onTap: { onTap(store.settings.notchClicks.left ?? store.settings.defaultTab) },
             onHoverChange: onHoverChange
         )
+        .accessibilityActions {
+            if let right = store.settings.notchClicks.right {
+                Button("右键打开\(right.title)") { onTap(right) }
+            }
+        }
         .contextMenu {
             Button(store.isWorkspaceExpanded ? "收起工作台" : "展开工作台") {
-                onTap()
+                onTap(nil)
             }
             Button(store.isRecording ? "停止录音" : "开始录音 (\(store.recordingSourceMode.shortBadge))") {
                 Task { await store.toggleRecording() }

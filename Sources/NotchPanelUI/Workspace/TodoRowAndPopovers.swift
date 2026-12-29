@@ -3,14 +3,16 @@ import SwiftUI
 
 /// 勾选当下提交，只有列表位置随动画变化。截止状态与正文同一行。
 struct TodoRowView: View {
+    let store: AppStore
     let item: TodoItem
     let compact: Bool
     let accentColor: Color
-    let categoryNames: [TodoPriority: String]
-    let onToggle: () -> Void
-    let onUpdate: (String, Date?) -> Void
-    let onMove: (TodoPriority) -> Void
-    let onDelete: () -> Void
+
+    private var edit: TodoInlineDraft? {
+        guard let draft = store.editingTodo, draft.id == item.id else { return nil }
+        return draft
+    }
+    private var isEditingInline: Bool { edit != nil }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -18,8 +20,6 @@ struct TodoRowView: View {
     @ViewState private var isCheckHovered = false
     @ViewState private var isDateHovered = false
     @ViewState private var isDeleteHovered = false
-    @ViewState private var isEditingInline = false
-    @ViewState private var draftText = ""
     @FocusState private var isTextFieldFocused: Bool
     @FocusState private var dateFocused: Bool
 
@@ -41,15 +41,14 @@ struct TodoRowView: View {
                 .allowsHitTesting(!isEditingInline)
                 .accessibilityHidden(isEditingInline)
                 .overlay(alignment: .topLeading) {
-                    if isEditingInline { inlineField }
+                    if let edit { inlineField(edit) }
                 }
             if let deadline = item.deadline {
                 deadlineButton(deadline)
-                    .disabled(isEditingInline)
             }
 
             if item.deadline == nil {
-                TodoDateTrigger(deadline: nil) { onUpdate(item.text, $0) } label: { isOpen in
+                TodoDateTrigger(deadline: nil) { store.updateTodoDeadline(id: item.id, deadline: $0) } label: { isOpen in
                     Image(systemName: "calendar.badge.plus")
                         .font(NotchType.callout)
                         .foregroundStyle(isOpen || isDateHovered ? NotchPalette.actionText : NotchPalette.textTertiary)
@@ -57,9 +56,8 @@ struct TodoRowView: View {
                         .background(isOpen || isDateHovered ? NotchPalette.selectedTint : Color.clear, in: Circle())
                         .contentShape(Rectangle())
                 }
-                    .focused($dateFocused)
+                .focused($dateFocused)
                 .opacity(isHovering || isDateHovered || dateFocused ? 1 : 0)
-            .disabled(isEditingInline)
                 .onHover { isDateHovered = $0 }
                 .accessibilityLabel("设置截止时间，\(item.text)")
                 .notchHelp("设置截止时间")
@@ -69,7 +67,7 @@ struct TodoRowView: View {
                 tint: isDeleteHovered ? NotchPalette.danger : NotchPalette.textTertiary,
                 size: 24,
                 helpText: "删除待办",
-                action: onDelete
+                action: { store.deleteTodo(id: item.id) }
             )
                 .onHover { isDeleteHovered = $0 }
                 .accessibilityLabel("删除待办，\(item.text)")
@@ -87,22 +85,22 @@ struct TodoRowView: View {
         .contextMenu {
             Button("编辑内容") { beginInlineEdit() }
             if item.deadline != nil {
-                Button("清除截止时间") { onUpdate(item.text, nil) }
+                Button("清除截止时间") { store.updateTodoDeadline(id: item.id, deadline: nil) }
             }
             Divider()
             Menu("移动到分类") {
                 ForEach(TodoPriority.allCases.filter { $0 != item.priority }) { target in
-                    let title = categoryNames[target] ?? target.defaultCategoryName
-                    Button(title) { onMove(target) }
+                    let title = store.todoBoard.categoryName(for: target)
+                    Button(title) { store.moveTodo(id: item.id, to: target) }
                 }
             }
             Divider()
-            Button("删除", role: .destructive) { onDelete() }
+            Button("删除", role: .destructive) { store.deleteTodo(id: item.id) }
         }
     }
 
     private var checkButton: some View {
-        Button(action: onToggle) {
+        Button(action: { store.toggleTodoDone(id: item.id) }) {
             ZStack {
                 if item.isDone {
                     Circle().fill(accentColor)
@@ -134,8 +132,9 @@ struct TodoRowView: View {
         .notchHelp(item.isDone ? "标为未完成" : "标为已完成")
     }
 
-    private var inlineField: some View {
-        TextField("待办内容", text: $draftText)
+    private func inlineField(_ draft: TodoInlineDraft) -> some View {
+        @Bindable var draft = draft
+        return TextField("待办内容", text: $draft.text)
             .textFieldStyle(.plain)
             .font(NotchType.body)
             .foregroundStyle(NotchPalette.textPrimary)
@@ -145,18 +144,20 @@ struct TodoRowView: View {
                 RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
                     .fill(NotchPalette.inset)
                     .strokeBorder(NotchPalette.focusColor(for: contrast), lineWidth: 1)
+                    .background(InlineEditRegion().allowsHitTesting(false).accessibilityHidden(true))
                     .padding(.horizontal, -6)
             }
             .iBeamCursor()
-            .onSubmit { commitInlineEdit() }
-            .onExitCommand { cancelInlineEdit() }
+            .onSubmit { store.finishTodoEdit(draft) }
+            .onExitCommand { store.finishTodoEdit(draft, save: false) }
             .onChange(of: isTextFieldFocused) { _, focused in
-                if !focused && isEditingInline { commitInlineEdit() }
+                if !focused { store.finishTodoEdit(draft) }
             }
+            .onDisappear { store.finishTodoEdit(draft) }
     }
 
     private func deadlineButton(_ date: Date) -> some View {
-        TodoDateTrigger(deadline: date) { onUpdate(item.text, $0) } label: { isOpen in
+        TodoDateTrigger(deadline: date) { store.updateTodoDeadline(id: item.id, deadline: $0) } label: { isOpen in
             HStack(spacing: 6) {
                 if !item.isDone {
                     TodoDeadlineStatusBadge(createdAt: item.createdAt, deadline: date)
@@ -186,23 +187,31 @@ struct TodoRowView: View {
     }
 
     private func beginInlineEdit() {
-        draftText = item.text
-        isEditingInline = true
-        DispatchQueue.main.async { isTextFieldFocused = true }
-    }
-
-    private func commitInlineEdit() {
-        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != item.text {
-            onUpdate(trimmed, item.deadline)
+        let draft = store.beginTodoEdit(item)
+        DispatchQueue.main.async {
+            if edit === draft { isTextFieldFocused = true }
         }
-        cancelInlineEdit()
+    }
+}
+
+/// 用完整的编辑框做命中范围，保留框内选字和光标移动。仅编辑期间存在。
+private struct InlineEditRegion: NSViewRepresentable {
+    final class Region: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (window as? NonActivatingPanel)?.inlineEditRegion = self
+        }
+
+        override func viewWillMove(toWindow window: NSWindow?) {
+            if let panel = self.window as? NonActivatingPanel, panel.inlineEditRegion === self {
+                panel.inlineEditRegion = nil
+            }
+            super.viewWillMove(toWindow: window)
+        }
     }
 
-    private func cancelInlineEdit() {
-        isEditingInline = false
-        isTextFieldFocused = false
-    }
+    func makeNSView(context: Context) -> Region { Region() }
+    func updateNSView(_ view: Region, context: Context) {}
 }
 
 private struct TodoDeadlineStatusBadge: View {

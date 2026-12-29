@@ -163,7 +163,7 @@ public actor LiveDataDirectoryService: DataDirectoryServiceProtocol {
         do {
             func prepareFiles(_ media: Set<String>) throws {
                 if let source {
-                    for name in ["recordings", "clipboard-images", "todo-inbox"] {
+                    for name in ["recordings", "clipboard-images", "todo-inbox", "NoteFiles"] {
                         try merge(source.appendingPathComponent(name), target.appendingPathComponent(name), &created)
                     }
                 }

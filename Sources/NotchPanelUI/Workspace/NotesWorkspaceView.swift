@@ -1,15 +1,34 @@
 import NotchPanelCore
 import SwiftUI
 
+/// 用未筛选列表的首项和条数判断新增，正文编辑不参与比较。
+struct NotesArrival: Equatable {
+    let firstID: UUID?
+    let count: Int
+
+    init(_ notes: [NoteItem]) {
+        firstID = notes.first?.id
+        count = notes.count
+    }
+
+    func shouldAnimate(after previous: Self?, visibleFirst: UUID?, reduceMotion: Bool) -> Bool {
+        guard !reduceMotion, let previous, let firstID, firstID == visibleFirst else { return false }
+        return count > previous.count && firstID != previous.firstID
+    }
+}
+
 public struct NotesWorkspaceView: View {
     @Bindable public var store: AppStore
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var previousList: NotesArrival?
+    @ViewState private var createdID: UUID?
     @ViewState private var searchQuery = ""
     @ViewState private var selectedCategory: CategoryFilterSelection = .all
     @ViewState private var isSourceMode = false
     @ViewState private var isSearchHovered = false
-    @FocusState private var isTitleFocused: Bool
+    @ViewState private var renamingID: UUID?
     @FocusState private var isSearchFocused: Bool
 
     public init(store: AppStore) {
@@ -30,13 +49,6 @@ public struct NotesWorkspaceView: View {
     private var selectedNote: NoteItem? {
         guard let selectedID = store.selectedNoteID else { return nil }
         return store.notes.first(where: { $0.id == selectedID })
-    }
-
-    private func titleBinding(for id: UUID, fallback: String) -> Binding<String> {
-        Binding(
-            get: { store.notes.first(where: { $0.id == id })?.title ?? fallback },
-            set: { store.updateNoteTitle(id: id, title: $0) }
-        )
     }
 
     private func contentBinding(for id: UUID, fallback: String) -> Binding<String> {
@@ -64,6 +76,9 @@ public struct NotesWorkspaceView: View {
         .onChange(of: store.selectedNoteID, initial: true) { _, _ in
             alignSelection(with: visibleNotes)
         }
+        .onChange(of: store.isWorkspaceExpanded) { _, expanded in
+            if !expanded { renamingID = nil }
+        }
         .onChange(of: selectedNote?.groupName) { _, _ in
             if selectedCategory != .all { alignSelection(with: visibleNotes) }
         }
@@ -82,12 +97,22 @@ public struct NotesWorkspaceView: View {
 
     private func createNote() {
         searchQuery = ""
+        let prior = store.selectedNoteID
         store.createNote(inCategory: selectedCategory.activeNamedCategory)
+        if !reduceMotion, store.selectedNoteID != prior { createdID = store.selectedNoteID }
         isSourceMode = false
-        isTitleFocused = true
+        if store.selectedNoteID != prior { renamingID = store.selectedNoteID }
     }
 
     private func sidebar(notes: [NoteItem], categories: [String]) -> some View {
+        let list = NotesArrival(store.notes)
+        let animate = list.shouldAnimate(after: previousList, visibleFirst: notes.first?.id,
+                                         reduceMotion: reduceMotion || !store.isWorkspaceExpanded)
+        let rowStep = NotchTheme.sidebarRowHeight + NotchSpace.xxs
+        let arrival: AnyTransition = .asymmetric(
+            insertion: .offset(y: notes.count > 1 ? -rowStep : -5).combined(with: .opacity),
+            removal: .identity
+        )
         let searchChrome = isSearchFocused || isSearchHovered || !searchQuery.isEmpty
         let searchShape = RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
         return VStack(spacing: 0) {
@@ -170,38 +195,56 @@ public struct NotesWorkspaceView: View {
                 .fill(NotchPalette.separatorColor(for: contrast))
                 .frame(height: 0.5)
 
-            Group {
-                if notes.isEmpty {
-                    Text(emptyListMessage)
-                        .font(NotchType.calloutRegular)
-                        .foregroundStyle(NotchPalette.textTertiary)
-                        .multilineTextAlignment(.center)
-                        .padding(NotchSpace.md)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView(.vertical) {
-                            LazyVStack(spacing: NotchSpace.xxs) {
-                                ForEach(notes) { note in
-                                    NoteListRow(
-                                        note: note,
-                                        isSelected: store.selectedNoteID == note.id,
-                                        showCategoryBadge: selectedCategory == .all,
-                                        availableCategories: categories,
-                                        onSelect: { store.selectNote(id: note.id) },
-                                        onAssignCategory: { cat in store.assignNoteCategory(id: note.id, category: cat) },
-                                        onDelete: { store.deleteNote(id: note.id) }
-                                    )
-                                    .id(note.id)
-                                }
+            // 空列表也保留滚动容器，首条笔记和后续插入共用相同过渡。
+            ScrollViewReader { proxy in
+                ScrollView(.vertical) {
+                    LazyVStack(spacing: NotchSpace.xxs) {
+                        ForEach(notes) { note in
+                            NoteListRow(
+                                note: note,
+                                isSelected: store.selectedNoteID == note.id,
+                                showCategoryBadge: selectedCategory == .all,
+                                availableCategories: categories,
+                                onSelect: { store.selectNote(id: note.id) },
+                                onRename: {
+                                    store.selectNote(id: note.id)
+                                    renamingID = note.id
+                                },
+                                onAssignCategory: { cat in store.assignNoteCategory(id: note.id, category: cat) },
+                                onDelete: { store.deleteNote(id: note.id) }
+                            )
+                            // 标题和日期整行移动。长列表从底部回顶时新行才挂载，补一次淡入。
+                            .geometryGroup()
+                            .opacity(note.id == createdID && !reduceMotion ? 0.25 : 1)
+                            .onAppear {
+                                guard note.id == createdID else { return }
+                                withAnimation(reduceMotion ? nil : NotchMotion.layerChange) { createdID = nil }
                             }
-                            .padding(NotchSpace.xs)
+                            .transition(note.id == list.firstID && !reduceMotion ? arrival : .identity)
+                            .id(note.id)
                         }
-                        .notchScroll()
-                        .onChange(of: store.selectedNoteID, initial: true) { _, selectedID in
-                            guard let selectedID else { return }
-                            proxy.scrollTo(selectedID, anchor: selectedID == notes.first?.id ? .top : nil)
-                        }
+                    }
+                    .animation(animate ? NotchMotion.layerChange : nil, value: list)
+                    .onChange(of: list, initial: true) { _, current in previousList = current }
+                    .padding(NotchSpace.xs)
+                    .id("notesTop")
+                }
+                .notchScroll()
+                .overlay(alignment: .top) {
+                    if notes.isEmpty {
+                        Text(emptyListMessage)
+                            .font(NotchType.calloutRegular)
+                            .foregroundStyle(NotchPalette.textTertiary)
+                            .multilineTextAlignment(.center)
+                            .padding(NotchSpace.md)
+                    }
+                }
+                .onChange(of: store.selectedNoteID, initial: true) { _, selectedID in
+                    guard let selectedID else { return }
+                    if selectedID == notes.first?.id {
+                        proxy.scrollTo("notesTop", anchor: .top)
+                    } else {
+                        proxy.scrollTo(selectedID)
                     }
                 }
             }
@@ -243,31 +286,13 @@ public struct NotesWorkspaceView: View {
         if let note = selectedNote {
             VStack(spacing: 0) {
                 HStack(alignment: .center, spacing: NotchSpace.xs) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        TextField("笔记标题", text: titleBinding(for: note.id, fallback: note.title))
-                            .textFieldStyle(.plain)
-                            .focused($isTitleFocused)
-                            .font(NotchType.title)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .notchHelp(note.title)
-                            .overlay(alignment: .bottom) {
-                                Rectangle().fill(isTitleFocused ? NotchPalette.accent : Color.clear)
-                                    .frame(height: 1).offset(y: 2)
-                            }
-                            .foregroundStyle(NotchPalette.textPrimary)
-                            .iBeamCursor()
-
-                        Text("更新于 \(NotchFormatters.shortRelativeDate(note.updatedAt))")
-                            .lineLimit(1)
-                            .font(NotchType.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(NotchPalette.textTertiary)
-                    }
-
-                    Spacer(minLength: NotchSpace.xs)
-
-                    HStack(spacing: 6) {
+                    if renamingID == note.id {
+                        NoteRenameControl(title: note.title) { title in
+                            if let title { store.updateNoteTitle(id: note.id, title: title) }
+                            if renamingID == note.id { renamingID = nil }
+                        }
+                        .id(note.id)
+                    } else {
                         CategoryPickerButton(
                             store: store,
                             scope: .note,
@@ -275,6 +300,25 @@ public struct NotesWorkspaceView: View {
                         ) { chosen in
                             store.assignNoteCategory(id: note.id, category: chosen)
                         }
+
+                        Spacer(minLength: NotchSpace.xs)
+
+                        NotchIconButton(systemName: "pencil", helpText: "重命名笔记") {
+                            renamingID = note.id
+                        }
+                        .accessibilityLabel("重命名笔记")
+                    }
+
+                    HStack(spacing: 6) {
+                        NotchIconButton(
+                            systemName: "folder",
+                            tint: store.noteFiles?.failed.contains(note.id) == true ? NotchPalette.warning : nil,
+                            size: NotchTheme.controlHeight,
+                            helpText: "在访达中显示 Markdown 文件"
+                        ) {
+                            store.revealNoteInFinder(id: note.id)
+                        }
+                        .accessibilityLabel("在访达中显示笔记文件")
 
                         NotchIconButton(
                             systemName: "sparkles",
@@ -298,7 +342,7 @@ public struct NotesWorkspaceView: View {
                 }
                 .padding(.leading, NotchSpace.md)
                 .padding(.trailing, NotchSpace.sm)
-                .padding(.vertical, 11)
+                .frame(height: NotchTheme.controlHeight + 2 * NotchSpace.sm)
 
                 Rectangle()
                     .fill(NotchPalette.separatorColor(for: contrast))
@@ -327,6 +371,7 @@ private struct NoteListRow: View {
     let showCategoryBadge: Bool
     let availableCategories: [String]
     let onSelect: () -> Void
+    let onRename: () -> Void
     let onAssignCategory: (String?) -> Void
     let onDelete: () -> Void
 
@@ -354,6 +399,7 @@ private struct NoteListRow: View {
             .buttonStyle(.plain)
             .notchFocusRing(radius: 12)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .accessibilityAction(named: "重命名笔记") { onRename() }
             .accessibilityAction(named: "删除笔记") { onDelete() }
             .notchHelp([note.title, activeCategory].compactMap { $0 }.joined(separator: " · "))
 
@@ -378,6 +424,7 @@ private struct NoteListRow: View {
         .notchSelectionRow(selected: isSelected, hovered: isHovering)
         .onHover { isHovering = $0 }
         .contextMenu {
+            Button("重命名笔记", action: onRename)
             Menu("移动到类别") {
                 Button("未分类") { onAssignCategory(nil) }
                 if !availableCategories.isEmpty { Divider() }

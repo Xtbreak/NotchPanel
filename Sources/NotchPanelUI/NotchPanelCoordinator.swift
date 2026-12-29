@@ -22,15 +22,8 @@ public final class NotchPanelCoordinator {
         self.notchWindowController.onScreensChanged = { [weak workspacePanelController] in
             workspacePanelController?.repositionToActiveScreen()
         }
-        self.notchWindowController.onToggleWorkspaceOnDisplay = { [weak store, weak notchWindowController, weak workspacePanelController] displayID in
-            guard let store, let notchWindowController else { return }
-            if store.isWorkspaceExpanded && notchWindowController.currentActiveDisplayID != displayID {
-                notchWindowController.setActiveDisplay(displayID)
-                workspacePanelController?.repositionToActiveScreen()
-            } else {
-                notchWindowController.setActiveDisplay(displayID)
-                store.toggleWorkspace()
-            }
+        self.notchWindowController.onToggleWorkspaceOnDisplay = { [weak workspacePanelController] displayID, tab in
+            workspacePanelController?.handleNotchClick(on: displayID, tab: tab)
         }
     }
 

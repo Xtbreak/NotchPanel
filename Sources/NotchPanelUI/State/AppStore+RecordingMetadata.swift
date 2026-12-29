@@ -27,10 +27,9 @@ extension AppStore {
         guard let idx = recordings.firstIndex(where: { $0.id == id }) else { return }
         cancelNaming(id)
         cancelRecordingFinalizer(id: id)
-        if recordingJobs.summary?.id == id {
-            recordingJobs.summary?.task.cancel()
-            recordingJobs.summary = nil
-        }
+        if summaryJob?.recordingID == id { cancelRecordingSummary() }
+        if summarizingRecordingID == id { closeRecordingSummarySheet() }
+        summaryResults[id] = nil
         let removed = recordings.remove(at: idx)
         if selectedRecordingID == id {
             selectedRecordingID = recordings.isEmpty ? nil : recordings[min(idx, recordings.count - 1)].id
@@ -55,8 +54,8 @@ extension AppStore {
     func cancelRecordingAI() {
         recordingJobs.captureNaming = nil
         for id in Array(recordingJobs.naming.keys) { cancelNaming(id) }
-        recordingJobs.summary?.task.cancel()
-        recordingJobs.summary = nil
+        // 已进入本地保存阶段的笔记交给写入队列收尾，改模型不会提前释放任务。
+        if summaryJob?.isSaving != true { cancelRecordingSummary() }
     }
 
     public func renameRecordingSmartly(id: UUID) {
@@ -138,6 +137,10 @@ extension AppStore {
     }
 
     public func openRecordingSummarySheet(for id: UUID) {
+        guard !isGeneratingSummary else {
+            showNotice("已有录音正在后台生成笔记")
+            return
+        }
         guard let item = recordings.first(where: { $0.id == id }) else { return }
         guard !item.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             showNotice("当前录音暂无转写正文，无法总结到笔记")
@@ -156,51 +159,5 @@ extension AppStore {
         next.summaryPresets = presets.isEmpty ? SummaryPromptPreset.builtInDefaults : presets
         next.selectedSummaryPresetID = selectedID
         saveSettings(next)
-    }
-
-    /// 按选定提示词将录音转写总结为 Markdown 笔记，成功后自动持久化并跳转到笔记页；失败时返回脱敏错误信息。
-    public func summarizeRecordingToNote(recordingID: UUID, preset: SummaryPromptPreset) async -> String? {
-        guard acceptsEdits else { return "录音数据正在保存" }
-        guard canUseNaming else {
-            return "请先在「设置 → 录音与音频」中开启智能命名并配置密钥"
-        }
-        guard let recording = recordings.first(where: { $0.id == recordingID }) else {
-            return "未找到该录音记录"
-        }
-        let transcript = recording.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !transcript.isEmpty else {
-            return "当前录音暂无转写正文"
-        }
-        let revision = aiConfigRevision
-        let config = settings.naming
-        guard recordingJobs.summary == nil else { return "已有总结任务正在进行" }
-        let task = Task {
-            guard !Task.isCancelled, canName(revision, config: config) else { throw CancellationError() }
-            return try await services.cloudAIService.summarizeRecordingToNote(
-                transcript: transcript, recordingTitle: recording.title, prompt: preset, config: config
-            )
-        }
-        recordingJobs.summary = (recordingID, task)
-        defer {
-            if recordingJobs.summary?.task == task { recordingJobs.summary = nil }
-        }
-        do {
-            let summary = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: { task.cancel() }
-            guard !Task.isCancelled, !task.isCancelled, canName(revision, config: config),
-                  recordings.contains(where: { $0.id == recordingID }) else { return "总结已取消" }
-            let note = NoteItem(title: summary.title, groupName: summary.groupName, content: summary.markdownBody)
-            notes.insert(note, at: 0)
-            selectedNoteID = note.id
-            ensureCategoryPersisted(note.groupName, scope: .note)
-            guard await persistNote(note).value else { return "笔记尚未写入磁盘，内容已在笔记中保留" }
-            summarizingRecordingID = nil
-            selectedTab = .notes
-            showNotice("已总结并写入笔记「\(note.title)」")
-            return nil
-        } catch {
-            return task.isCancelled ? "总结已取消" : error.localizedDescription
-        }
     }
 }

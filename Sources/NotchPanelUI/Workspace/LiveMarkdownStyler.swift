@@ -39,7 +39,10 @@ enum LiveMarkdownStyler {
         affectedLineIndices: Set<Int>? = nil
     ) {
         guard let storage = textView.textStorage else { return }
-        if affectedLineIndices == nil { layoutManager.parsedDocument = document }
+        if affectedLineIndices == nil {
+            layoutManager.parsedDocument = document
+            layoutManager.prepareTables(storage.string as NSString, sourceMode: isSourceMode)
+        }
         layoutManager.isSourceMode = isSourceMode
         layoutManager.activeSelection = selection
 
@@ -81,7 +84,7 @@ enum LiveMarkdownStyler {
             let isActiveLine = MarkdownSelectionResolver.lineContains(line, selection: selection)
             if isSourceMode {
                 applySourceLine(line, to: storage)
-            } else {
+            } else if !layoutManager.styleTableRow(line, storage: storage) {
                 applyLiveLine(line, isActiveLine: isActiveLine, selection: selection, to: storage)
             }
         }
@@ -333,11 +336,11 @@ enum LiveMarkdownStyler {
         }
     }
 
-    private static func applyInlineContentStyle(
+    static func applyInlineContentStyle(
         _ span: MarkdownInlineSpan,
         baseFont: NSFont,
         revealMarkers: Bool,
-        to storage: NSTextStorage
+        to storage: NSMutableAttributedString
     ) {
         let contentRange = safeRange(span.contentRange, limit: storage.length)
         guard contentRange.length > 0 else { return }
@@ -388,7 +391,7 @@ enum LiveMarkdownStyler {
         }
     }
 
-    private static func hideRange(_ range: NSRange, isStructuralPrefix: Bool, in storage: NSTextStorage) {
+    private static func hideRange(_ range: NSRange, isStructuralPrefix: Bool, in storage: NSMutableAttributedString) {
         let safe = safeRange(range, limit: storage.length)
         guard safe.length > 0 else { return }
         var attrs: [NSAttributedString.Key: Any] = [

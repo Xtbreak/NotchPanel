@@ -142,8 +142,11 @@ final class NotchHelpPresenter: NSObject {
     private(set) weak var source: NotchHelpAnchor?
     private var pending: Task<Void, Never>?
     private var bubble: NSPanel?
+    private let pointerInWindow: (NSWindow) -> NSPoint
 
-    init(notifications: NotificationCenter = .default) {
+    init(notifications: NotificationCenter = .default,
+         pointerInWindow: @escaping (NSWindow) -> NSPoint = { $0.mouseLocationOutsideOfEventStream }) {
+        self.pointerInWindow = pointerInWindow
         super.init()
         notifications.addObserver(self, selector: #selector(closePopovers(_:)), name: .notchClosePopovers, object: nil)
     }
@@ -156,10 +159,25 @@ final class NotchHelpPresenter: NSObject {
         source = anchor
         pending = Task { [weak self, weak anchor] in
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            guard let self, let anchor, self.source === anchor else { return }
-            self.pending = nil
-            self.present(anchor)
+            if !Task.isCancelled, let anchor, self?.source === anchor {
+                self?.present(anchor)
+            } else { return }
+            // 正常移出立即关闭。列表重排时可能漏掉 mouseExited，只在提示可见期间复核热区。
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                guard let anchor, self.source === anchor, self.isHovered(anchor) else {
+                    self.dismiss()
+                    return
+                }
+            }
         }
+    }
+
+    private func isHovered(_ anchor: NotchHelpAnchor) -> Bool {
+        guard let owner = anchor.window, owner.isVisible, !owner.ignoresMouseEvents,
+              !anchor.isHiddenOrHasHiddenAncestor else { return false }
+        return anchor.visibleRect.contains(anchor.convert(pointerInWindow(owner), from: nil))
     }
 
     func refresh(_ anchor: NotchHelpAnchor) {
@@ -167,8 +185,7 @@ final class NotchHelpPresenter: NSObject {
     }
 
     private func present(_ anchor: NotchHelpAnchor) {
-        guard let owner = anchor.window, owner.isVisible, !owner.ignoresMouseEvents,
-              !anchor.isHiddenOrHasHiddenAncestor, !anchor.visibleRect.isEmpty,
+        guard let owner = anchor.window, isHovered(anchor),
               !anchor.message.isEmpty, let screen = owner.screen ?? NSScreen.main else {
             dismiss()
             return

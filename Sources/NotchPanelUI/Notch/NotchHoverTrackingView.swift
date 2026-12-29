@@ -1,10 +1,11 @@
 import AppKit
 
 /// 无焦点悬浮面板基类：点击不抢占前台应用焦点，允许键盘输入时由子类按需开启，并补齐非激活窗内的标准编辑快捷键。
-final class NonActivatingPanel: NSPanel {
+class NonActivatingPanel: NSPanel {
     var allowsKeyWindow: Bool = false
 
     var acceptsClick: ((CGPoint) -> Bool)?
+    weak var inlineEditRegion: NSView?
     lazy var helpPresenter = NotchHelpPresenter()
 
     override func orderOut(_ sender: Any?) {
@@ -17,10 +18,23 @@ final class NonActivatingPanel: NSPanel {
         case .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel:
             helpPresenter.dismiss()
             if acceptsClick?(event.locationInWindow) == false { return }
+            if event.type != .scrollWheel { endInlineEditIfOutside(event.locationInWindow) }
         case .keyDown: helpPresenter.dismiss()
         default: break
         }
         super.sendEvent(event)
+    }
+
+    /// 非激活面板点空白处不会自动失焦。只结束已登记的行内编辑，原点击继续分发。
+    private func endInlineEditIfOutside(_ point: NSPoint) {
+        guard let region = inlineEditRegion, region.window === self,
+              let editor = firstResponder as? NSTextView, editor.isFieldEditor,
+              let field = editor.delegate as? NSTextField, field.currentEditor() === editor else { return }
+        // SwiftUI 移除旧编辑框前，系统的共享编辑器可能已转给其他输入框。
+        let center = NSPoint(x: field.bounds.midX, y: field.bounds.midY)
+        guard region.bounds.contains(field.convert(center, to: region)) else { return }
+        let visible = region.bounds.intersection(region.visibleRect)
+        if !visible.contains(region.convert(point, from: nil)) { makeFirstResponder(nil) }
     }
 
     override var canBecomeKey: Bool { allowsKeyWindow }

@@ -153,6 +153,15 @@ struct RecordingDetailStageView: View {
                     Text(NotchFormatters.shortRelativeDate(item.createdAt))
                         .monospacedDigit()
                         .foregroundStyle(NotchPalette.textTertiary)
+                    if let noteID = store.summaryNoteID(for: item.id) {
+                        Button("查看笔记") {
+                            store.selectNote(id: noteID)
+                            store.selectedTab = .notes
+                        }
+                        .buttonStyle(NotchLinkStyle())
+                        .notchFocusRing()
+                        .fixedSize()
+                    }
                     if item.processingStatus != .ready {
                         Text("·").foregroundStyle(NotchPalette.textTertiary)
                         Text(item.processingStatus.displayLabel)
@@ -176,19 +185,7 @@ struct RecordingDetailStageView: View {
                     store.assignRecordingCategory(id: item.id, category: chosen)
                 }
 
-                Button {
-                    store.openRecordingSummarySheet(for: item.id)
-                } label: {
-                    HStack(spacing: 6) {
-                        NotchSymbol(name: "doc.text", color: canSummarize ? NotchPalette.accent : NotchPalette.textDisabled)
-                            .accessibilityHidden(true)
-                        Text("总结到笔记").lineLimit(1)
-                    }
-                }
-                .buttonStyle(NotchButtonStyle(role: .primary))
-                .fixedSize()
-                .disabled(!canSummarize)
-                .notchHelp(canSummarize ? "选择总结样式并生成笔记" : emptyMessage)
+                summaryButton(for: item.id, available: canSummarize, emptyMessage: emptyMessage)
 
                 Menu {
                     Button("智能命名", systemImage: "sparkles") {
@@ -223,6 +220,49 @@ struct RecordingDetailStageView: View {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    private func summaryButton(for id: UUID, available: Bool, emptyMessage: String) -> some View {
+        let running = store.summaryJob?.recordingID == id
+        let needsSave = store.summaryNeedsSave(for: id)
+        let failure = store.summaryFailure(for: id)
+        let enabled = (available || needsSave) && !store.isGeneratingSummary
+        let title: String
+        let hint: String
+        if running {
+            title = store.summaryJob?.isSaving == true ? "保存笔记中" : "后台生成中"
+            hint = "可以切换页面或收起面板"
+        } else if needsSave {
+            title = "重试保存"
+            hint = "笔记保留在本机内存中，点击重新保存"
+        } else {
+            title = failure == nil ? "总结到笔记" : "重试总结"
+            hint = available ? (failure ?? "选择总结样式并生成笔记") : emptyMessage
+        }
+        return Button {
+            if needsSave {
+                store.retrySummarySave(for: id)
+            } else {
+                store.openRecordingSummarySheet(for: id)
+            }
+        } label: {
+            HStack(spacing: 6) {
+                NotchSymbol(name: running ? "hourglass" : "doc.text",
+                            color: enabled || running ? NotchPalette.accent : NotchPalette.textDisabled)
+                    .frame(width: 12)
+                    .accessibilityHidden(true)
+                Group {
+                    if running { Text(title).foregroundStyle(NotchPalette.textPrimary) }
+                    else { Text(title) }
+                }
+                .lineLimit(1)
+                .frame(minWidth: 58)
+            }
+        }
+        .buttonStyle(NotchButtonStyle(role: .primary))
+        .fixedSize()
+        .disabled(!enabled)
+        .notchHelp(!running && store.isGeneratingSummary ? "另一条录音正在生成笔记" : hint)
     }
 
     private func beginTitleEdit(for item: RecordingItem) {

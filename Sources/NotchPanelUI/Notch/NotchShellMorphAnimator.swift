@@ -2,6 +2,15 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+/// 保持窗口和鼠标区域不变。底部扣除下移后留出两倍模糊半径，让投影在边界处淡出。
+enum WorkspaceShadow {
+    static let horizontalPadding: CGFloat = 28
+    static let bottomPadding: CGFloat = 32
+    static let drop: CGFloat = 7
+    static let radius = min(horizontalPadding, bottomPadding - drop) / 2
+    static let opacity: Float = 0.49
+}
+
 /// 仅动画合成层。shell 是固定尺寸的容器，content 是其中的 SwiftUI 宿主。
 @MainActor
 final class NotchShellMorphAnimator {
@@ -101,9 +110,10 @@ final class NotchShellMorphAnimator {
         // 阴影路径与遮罩同拍，放在未裁剪的父层，保留左右及底部留白。
         if let shadow {
             shadow.shadowColor = NSColor.black.cgColor
-            shadow.shadowRadius = 20
-            shadow.shadowOpacity = 0.45
-            shadow.shadowOffset = CGSize(width: 0, height: shadow.isGeometryFlipped ? 10 : -10)
+            shadow.shadowRadius = WorkspaceShadow.radius
+            shadow.shadowOpacity = WorkspaceShadow.opacity
+            let drop = WorkspaceShadow.drop
+            shadow.shadowOffset = CGSize(width: 0, height: shadow.isGeometryFlipped ? drop : -drop)
         }
         if fading {
             fade(opening: opening, interrupted: interrupted, previous: previous, full: full,

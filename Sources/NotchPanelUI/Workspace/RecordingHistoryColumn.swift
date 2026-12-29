@@ -204,7 +204,7 @@ private struct RecordingRowView: View {
             .notchFocusRing(radius: 12, outset: 0)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .accessibilityAction(named: "删除录音") { onDelete() }
-            .notchHelp([item.title, activeCategory, duration].compactMap { $0 }.joined(separator: " · "))
+            .accessibilityHint(Text(verbatim: [item.title, activeCategory, duration].compactMap { $0 }.joined(separator: " · ")))
 
             // 预留原有删除入口的位置，悬停和 Tab 导航均不会挤动标题或时长。
             if isHovering {

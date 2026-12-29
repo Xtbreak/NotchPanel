@@ -38,7 +38,7 @@ public final class NotchWindowController {
     private var screenObserver: NSObjectProtocol?
     private var floatingState: NotchPanelObservation<Void>?
 
-    public var onToggleWorkspaceOnDisplay: ((CGDirectDisplayID) -> Void)?
+    var onToggleWorkspaceOnDisplay: ((CGDirectDisplayID, WorkspaceTab?) -> Void)?
     public var onScreensChanged: (() -> Void)?
 
     public init(store: AppStore) {
@@ -153,7 +153,7 @@ public final class NotchWindowController {
                 if existing.panel.frame != frame { existing.panel.setFrame(frame, display: true) }
                 if !existing.panel.isVisible { existing.panel.orderFrontRegardless() }
             } else {
-                let panel = NonActivatingPanel(
+                let panel = NotchBarPanel(
                     contentRect: frame,
                     styleMask: [.borderless, .nonactivatingPanel],
                     backing: .buffered,
@@ -170,6 +170,7 @@ public final class NotchWindowController {
                 panel.hidesOnDeactivate = false
 
                 let host = NSHostingView(rootView: makeBarContainer(displayID: displayID, geometry: geometry))
+                panel.barHost = host
                 let tracker = NotchHoverTrackingView.wrap(
                     host,
                     frame: CGRect(origin: .zero, size: frame.size),
@@ -226,8 +227,8 @@ public final class NotchWindowController {
         NotchBarContainerView(
             store: store,
             geometry: geometry,
-            onTap: { [weak self] in
-                self?.onToggleWorkspaceOnDisplay?(displayID)
+            onTap: { [weak self] tab in
+                self?.onToggleWorkspaceOnDisplay?(displayID, tab)
             },
             onHoverChange: { _ in }
         )
@@ -255,7 +256,7 @@ public final class NotchWindowController {
         let host = NSHostingView(hoverContent: HoverPopoverHostView(store: store, geometry: geometry) { [weak self] in
             guard let self else { return }
             let target = self.hoveredDisplayID ?? self.activeDisplayID ?? self.barEntries.keys.first
-            if let target { self.onToggleWorkspaceOnDisplay?(target) }
+            if let target { self.onToggleWorkspaceOnDisplay?(target, nil) }
         })
         panel.contentView = NotchHoverTrackingView.wrap(host, frame: CGRect(origin: .zero, size: frame.size)) { [weak self] in
             self?.store.handlePopoverHover($0)

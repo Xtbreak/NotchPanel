@@ -73,6 +73,9 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
         let switchedNote = lastNoteID != nextParent.noteID
         let switchedMode = lastSourceMode != nextParent.isSourceMode
 
+        if switchedNote || switchedMode || textView.string != nextParent.text {
+            textView.tableEditor?.finish(commit: switchedNote || textView.string == nextParent.text)
+        }
         if textView.hasMarkedText() {
             if switchedNote {
                 finishCompositionIfNeeded()

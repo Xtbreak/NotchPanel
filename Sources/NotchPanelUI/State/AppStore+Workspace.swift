@@ -26,6 +26,34 @@ extension AppStore {
         rescheduleNextDeadlineTimer()
     }
 
+    func beginTodoEdit(_ item: TodoItem) -> TodoInlineDraft {
+        if let editingTodo, editingTodo.id == item.id { return editingTodo }
+        finishPendingTodoEdit()
+        let draft = TodoInlineDraft(item)
+        editingTodo = draft
+        return draft
+    }
+
+    func finishPendingTodoEdit() {
+        if let editingTodo { finishTodoEdit(editingTodo) }
+    }
+
+    func finishTodoEdit(_ draft: TodoInlineDraft, save: Bool = true) {
+        guard editingTodo === draft else { return }
+        editingTodo = nil
+        guard save, draft.original != draft.text,
+              let item = todoBoard.items.first(where: { $0.id == draft.id }) else { return }
+        let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != item.text else { return }
+        updateTodo(id: draft.id, text: text, deadline: item.deadline)
+    }
+
+    // 日期浮窗可能在文字提交之前打开，只改用户实际编辑的字段。
+    func updateTodoDeadline(id: UUID, deadline: Date?) {
+        guard let item = todoBoard.items.first(where: { $0.id == id }) else { return }
+        updateTodo(id: id, text: item.text, deadline: deadline)
+    }
+
     public func updateTodo(id: UUID, text: String, deadline: Date?) {
         guard canEditTodos else { return }
         guard let idx = todoBoard.items.firstIndex(where: { $0.id == id }) else { return }

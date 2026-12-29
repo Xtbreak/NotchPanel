@@ -10,13 +10,14 @@ import NotchPanelCore
 final class LiveMarkdownNSTextView: NSTextView {
     weak var liveLayoutManager: LiveMarkdownLayoutManager?
     weak var coordinator: MarkdownEditorCoordinator?
+    var tableEditor: MarkdownTableEditor?
     var onToggleSourceMode: (() -> Void)?
 
     private let placeholderText = "开始记录…"
 
     override func becomeFirstResponder() -> Bool {
         guard isEditable, super.becomeFirstResponder() else { return false }
-        coordinator?.setEditorFocus(true)
+        coordinator?.setEditorFocus(tableEditor == nil)
         return true
     }
 
@@ -35,6 +36,14 @@ final class LiveMarkdownNSTextView: NSTextView {
             return doc
         }
         return LiveMarkdownParser.parse(string)
+    }
+
+    override func layout() {
+        super.layout()
+        guard let layout = liveLayoutManager, layout.tables.hasTables,
+              layout.tables.width != layout.tableWidth, !hasMarkedText() else { return }
+        coordinator?.restyle(force: true)
+        tableEditor?.position()
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -74,6 +83,13 @@ final class LiveMarkdownNSTextView: NSTextView {
         guard isSelectable else { return }
         let pt = convert(event.locationInWindow, from: nil)
         let mods = event.modifierFlags.intersection([.shift, .command, .option, .control])
+
+        if isEditable, !hasMarkedText(), mods.isEmpty, event.clickCount == 1,
+           let hit = liveLayoutManager?.tableHit(at: pt, origin: textContainerOrigin) {
+            let editor = tableEditor ?? MarkdownTableEditor(host: self)
+            if editor.begin(at: hit.index) { return }
+        }
+        tableEditor?.finish()
 
         // 1. 仅无修饰键单击且不在组合输入态时切换任务复选框，并保持当前选区与滚动位置
         if !hasMarkedText(),
@@ -245,6 +261,15 @@ final class LiveMarkdownNSTextView: NSTextView {
 
     override func insertNewline(_ sender: Any?) {
         let sel = selectedRange()
+        if !isSourceMode, !hasMarkedText(), isEditable, sel.length == 0, let lm = liveLayoutManager,
+           let line = lm.parsedDocument.line(containing: sel.location), sel.location == NSMaxRange(line.lineRange),
+           !lm.tables.groups.contains(where: { $0.rows.contains(where: { $0.lineIndex == line.lineIndex }) }),
+           let edit = MarkdownTableParser.completeHeader(string as NSString, line: line,
+                                                        columnLimit: MarkdownTableLayout.columnLimit(for: lm.tableWidth)) {
+            applyEdit(edit)
+            MarkdownTableEditor(host: self).begin(at: edit.selectedRange.location)
+            return
+        }
         if !hasMarkedText(), sel.length == 0,
            let edit = LiveMarkdownEditorOps.smartNewline(in: string, at: sel.location) {
             applyEdit(edit)
@@ -273,7 +298,19 @@ final class LiveMarkdownNSTextView: NSTextView {
         super.deleteForward(sender)
     }
 
+    private func navigateTable(backward: Bool) -> Bool {
+        let selection = selectedRange()
+        guard isEditable, !isSourceMode, !hasMarkedText(), selection.length == 0,
+              let lm = liveLayoutManager, let line = lm.parsedDocument.line(containing: selection.location),
+              let row = lm.tables.rows[line.lineIndex], !row.divider, let last = row.source.cells.last else { return false }
+        let editor = MarkdownTableEditor(host: self)
+        guard editor.begin(at: min(selection.location, NSMaxRange(last))) else { return false }
+        editor.advance(backward: backward)
+        return true
+    }
+
     override func insertTab(_ sender: Any?) {
+        if navigateTable(backward: false) { return }
         if !hasMarkedText(),
            let edit = LiveMarkdownEditorOps.adjustListIndent(in: string, selection: selectedRange(), outdent: false) {
             applyEdit(edit)
@@ -283,6 +320,7 @@ final class LiveMarkdownNSTextView: NSTextView {
     }
 
     override func insertBacktab(_ sender: Any?) {
+        if navigateTable(backward: true) { return }
         if !hasMarkedText(),
            let edit = LiveMarkdownEditorOps.adjustListIndent(in: string, selection: selectedRange(), outdent: true) {
             applyEdit(edit)
@@ -349,7 +387,7 @@ final class LiveMarkdownNSTextView: NSTextView {
         }
     }
 
-    private func applyEdit(_ edit: MarkdownTextEdit, preserveSelection: NSRange? = nil) {
+    func applyEdit(_ edit: MarkdownTextEdit, preserveSelection: NSRange? = nil) {
         guard isEditable else { return }
         guard !hasMarkedText() else { return }
         let nsLength = (string as NSString).length
@@ -376,6 +414,7 @@ final class LiveMarkdownNSTextView: NSTextView {
               let layout = liveLayoutManager,
               let container = textContainer,
               storage.length > 0 else { return nil }
+        if let hit = layout.tableHit(at: textViewPoint, origin: textContainerOrigin) { return hit.link }
         let containerPoint = NSPoint(
             x: textViewPoint.x - textContainerOrigin.x,
             y: textViewPoint.y - textContainerOrigin.y

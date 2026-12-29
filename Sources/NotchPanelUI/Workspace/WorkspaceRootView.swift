@@ -227,7 +227,7 @@ public struct WorkspaceRootView: View {
             .animation(reduceMotion ? nil : NotchMotion.fast, value: hasSheet)
             .contentShape(Rectangle())
             .onTapGesture {
-                if !store.isGeneratingSummary { store.closeRecordingSummarySheet() }
+                store.closeRecordingSummarySheet()
             }
 
         if hasSheet {

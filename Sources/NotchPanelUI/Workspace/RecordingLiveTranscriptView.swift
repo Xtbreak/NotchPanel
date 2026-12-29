@@ -63,7 +63,7 @@ struct RecordingLiveTranscriptView: View {
                     .foregroundStyle(NotchPalette.textSecondary)
                     .padding(.leading, TranscriptRow.textInset(showsHours: hours))
                     .frame(minHeight: 1)
-                    .id(segments.count)
+                    .id(TranscriptAnchor.liveEnd)
             }
         }
     }

@@ -34,6 +34,27 @@ public enum WorkspaceTab: String, CaseIterable, Identifiable, Codable, Sendable,
     }
 }
 
+public struct NotchClickSettings: Codable, Sendable, Equatable {
+    /// 左键未指定时跟随默认页，右键未指定时显示原菜单。
+    public var left: WorkspaceTab?
+    public var right: WorkspaceTab?
+
+    public init(left: WorkspaceTab?, right: WorkspaceTab?) {
+        self.left = left
+        self.right = right
+    }
+
+    fileprivate init(defaultTab: WorkspaceTab) {
+        self.init(left: nil, right: defaultTab == .clipboard ? .todo : .clipboard)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        left = try? c.decode(WorkspaceTab.self, forKey: .left)
+        right = try? c.decode(WorkspaceTab.self, forKey: .right)
+    }
+}
+
 public enum HotkeyBinding: Codable, Sendable, Equatable, Hashable {
     case fnSingle
     case fnDouble
@@ -351,6 +372,7 @@ public struct SummaryPromptPreset: Identifiable, Codable, Sendable, Equatable {
 
 public struct AppSettings: Codable, Sendable, Equatable {
     public var defaultTab: WorkspaceTab
+    public var notchClicks: NotchClickSettings
     public var showInDock: Bool
     public var summonShortcut: HotkeyBinding?
     public var recordingShortcut: HotkeyBinding?
@@ -366,6 +388,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
 
     public init(
         defaultTab: WorkspaceTab = .todo,
+        notchClicks: NotchClickSettings? = nil,
         showInDock: Bool = false,
         summonShortcut: HotkeyBinding? = .combo(keyCode: 46, modifiers: 0x120000, displayLabel: "⌘⇧M"),
         recordingShortcut: HotkeyBinding? = .fnDouble,
@@ -380,6 +403,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         dataDirectoryPath: String = AppSettings.defaultDataDirectoryPath
     ) {
         self.defaultTab = defaultTab
+        self.notchClicks = notchClicks ?? NotchClickSettings(defaultTab: defaultTab)
         self.showInDock = showInDock
         self.summonShortcut = summonShortcut
         self.recordingShortcut = recordingShortcut
@@ -396,7 +420,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.defaultTab = try c.decodeIfPresent(WorkspaceTab.self, forKey: .defaultTab) ?? .todo
+        self.defaultTab = (try? c.decode(WorkspaceTab.self, forKey: .defaultTab)) ?? .todo
+        // 旧配置没有整个字段。已保存的空对象代表「跟随默认页 / 右键菜单」。
+        self.notchClicks = (try? c.decode(NotchClickSettings.self, forKey: .notchClicks))
+            ?? NotchClickSettings(defaultTab: self.defaultTab)
         self.showInDock = try c.decodeIfPresent(Bool.self, forKey: .showInDock) ?? false
         self.summonShortcut = try c.decodeIfPresent(HotkeyBinding.self, forKey: .summonShortcut)
         self.recordingShortcut = try c.decodeIfPresent(HotkeyBinding.self, forKey: .recordingShortcut)

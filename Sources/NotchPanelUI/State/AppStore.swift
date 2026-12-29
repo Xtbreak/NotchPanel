@@ -45,9 +45,13 @@ public final class AppStore {
 
     // 四大业务模块数据
     public var todoBoard: TodoBoardSnapshot = TodoBoardSnapshot()
+    var editingTodo: TodoInlineDraft?
     let todoDrafts = Dictionary(uniqueKeysWithValues: TodoPriority.allCases.map { ($0, TodoComposerDraft()) })
     public var notes: [NoteItem] = []
-    public var selectedNoteID: UUID?
+    public var selectedNoteID: UUID? {
+        didSet { if oldValue != selectedNoteID { selectedNoteFileChanged() } }
+    }
+    var noteFiles: NoteFileSession?
     public var recordings: [RecordingItem] = []
     public var selectedRecordingID: UUID?
     public var clipboardItems: [ClipboardItem] = []
@@ -63,7 +67,9 @@ public final class AppStore {
 
     // 实时录音与转写状态
     public var isRecording: Bool = false
-    public var isGeneratingSummary = false
+    var summaryJob: SummaryJob?
+    var summaryResults: [UUID: SummaryOutcome] = [:]
+    public var isGeneratingSummary: Bool { summaryJob != nil }
     public internal(set) var isSavingAPIConfiguration = false
     public private(set) var initialIgnoreConcealedPasswords: Bool?
     public var isStartingRecording: Bool = false
@@ -126,6 +132,9 @@ public final class AppStore {
 
     public init(services: ServiceContainer) {
         self.services = services
+        if let data = services.dataDirectoryService, !(data is MockDataDirectoryService) {
+            noteFiles = NoteFileSession(root: data.currentDirectoryURL)
+        }
     }
 
     public func bootstrap() async {
@@ -151,6 +160,7 @@ public final class AppStore {
         guard acceptsEdits else { return }
         await reloadAllData()
         guard acceptsEdits else { return }
+        startNoteFiles()
         subscribeStreams()
 
         await services.hotkeyService.apply(
@@ -183,6 +193,7 @@ public final class AppStore {
     }
 
     public func shutdown() {
+        stopNoteFiles()
         cancelRecordingAI()
         if !isPreparingToExit && (isRecording || !recordingJobs.finishing.isEmpty) {
             Task { _ = await self.finishRecordingsForExit() }
@@ -238,6 +249,7 @@ public final class AppStore {
     }
 
     public func collapseWorkspace() {
+        finishPendingTodoEdit()
         flushPendingNoteSaves()
         isWorkspaceExpanded = false
     }

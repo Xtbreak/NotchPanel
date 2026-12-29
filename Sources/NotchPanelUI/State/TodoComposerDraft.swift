@@ -31,3 +31,18 @@ final class TodoComposerDraft {
         deadline = current
     }
 }
+
+/// 现有待办的编辑与底部新增草稿独立。每次打开都有独立身份，迟到的失焦事件不会提交下一次编辑。
+@MainActor
+@Observable
+final class TodoInlineDraft {
+    let id: UUID
+    let original: String
+    var text: String
+
+    init(_ item: TodoItem) {
+        id = item.id
+        original = item.text
+        text = item.text
+    }
+}

@@ -29,16 +29,15 @@ public struct TodoWorkspaceView: View {
             priority: priority,
             draft: store.todoDrafts[priority, default: TodoComposerDraft()],
             categoryName: store.todoBoard.categoryName(for: priority),
-            categoryNames: store.todoBoard.categoryNames,
             items: items,
             itemOrder: items.map(\.id),
             workspaceExpanded: store.isWorkspaceExpanded,
             onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
             onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
-            onToggleDone: { store.toggleTodoDone(id: $0) },
-            onUpdate: { id, text, deadline in store.updateTodo(id: id, text: text, deadline: deadline) },
-            onMove: { id, target in store.moveTodo(id: id, to: target) },
-            onDelete: { store.deleteTodo(id: $0) },
+            row: { item, compact in
+                TodoRowView(store: store, item: item, compact: compact,
+                            accentColor: NotchTheme.priorityColor(priority.rawValue))
+            },
             onClearDone: { store.clearDoneTodos(in: priority) },
             onDropTodo: { id in store.moveTodo(id: id, to: priority) }
         )
@@ -68,16 +67,12 @@ private struct TodoQuadrantCard: View {
     let priority: TodoPriority
     @Bindable var draft: TodoComposerDraft
     let categoryName: String
-    let categoryNames: [TodoPriority: String]
     let items: [TodoItem]
     let itemOrder: [UUID]
     let workspaceExpanded: Bool
     let onRenameCategory: (String) -> Void
     let onAdd: (String, Date?) -> Void
-    let onToggleDone: (UUID) -> Void
-    let onUpdate: (UUID, String, Date?) -> Void
-    let onMove: (UUID, TodoPriority) -> Void
-    let onDelete: (UUID) -> Void
+    let row: (TodoItem, Bool) -> TodoRowView
     let onClearDone: () -> Void
     let onDropTodo: (UUID) -> Void
 
@@ -128,16 +123,7 @@ private struct TodoQuadrantCard: View {
                             .transition(.opacity)
                         } else {
                             ForEach(items) { item in
-                                TodoRowView(
-                                    item: item,
-                                    compact: compact,
-                                    accentColor: accentColor,
-                                    categoryNames: categoryNames,
-                                    onToggle: { onToggleDone(item.id) },
-                                    onUpdate: { onUpdate(item.id, $0, $1) },
-                                    onMove: { onMove(item.id, $0) },
-                                    onDelete: { onDelete(item.id) }
-                                )
+                                row(item, compact)
                                 .transition(.opacity)
                                 .draggable(item.id.uuidString) {
                                     HStack(spacing: 6) {

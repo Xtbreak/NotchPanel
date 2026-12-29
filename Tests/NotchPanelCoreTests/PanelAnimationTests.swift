@@ -23,6 +23,62 @@ struct PanelAnimationTests {
         return try #require(values as? [CGPath])
     }
 
+    @Test("工作台阴影在窗口左右和底边前淡出，保留面板附近的阴影", arguments: [false, true])
+    func workspaceShadowEdges(reduceMotion: Bool) throws {
+        let frame = CGRect(x: -2100, y: 80, width: 896, height: 500)
+        let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = NSView(frame: CGRect(origin: .zero, size: frame.size))
+        root.wantsLayer = true
+        let (shell, body) = layers()
+        shell.frame = root.bounds
+        body.frame = shell.bounds
+        root.addSubview(shell)
+        window.contentView = root
+        let panel = window.convertToScreen(CGRect(x: 28, y: 32, width: 840, height: 468))
+        let bar = window.convertToScreen(CGRect(x: 327, y: 468, width: 213, height: 32))
+        let animator = NotchShellMorphAnimator()
+        let surface = NotchShellMorphAnimator.Surface.workspace(bar: bar, panel: panel)
+        animator.run(opening: true, surface: surface, shell: shell, content: body, reduceMotion: reduceMotion)
+        let layer = try #require(root.layer)
+        let path = try #require(layer.shadowPath)
+        #expect(path.boundingBoxOfPath == window.convertFromScreen(panel))
+        animator.cancel(shell: shell, content: body, visibleFrame: panel)
+        #expect(layer.shadowPath == path)
+
+        // 空图层不会产生阴影，使用与工作台同形的实心底板，隔离各页内容差异。
+        let plate = CAShapeLayer()
+        plate.frame = layer.bounds
+        plate.path = path
+        plate.fillColor = NSColor.black.cgColor
+        layer.addSublayer(plate)
+        // 用真实合成层在白底上读取最后一个像素，避免仅凭阴影参数判断是否会被切断。
+        let width = Int(frame.width), height = Int(frame.height)
+        let bitmap = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
+        bitmap.fill(root.bounds)
+        layer.render(in: bitmap)
+        let pixels = try #require(bitmap.data).assumingMemoryBound(to: UInt8.self)
+        func value(_ x: Int, _ y: Int) -> UInt8 { pixels[(y * width + x) * 4] }
+        #expect(value(0, height / 2) >= 254)
+        #expect(value(width - 1, height / 2) >= 254)
+        #expect(value(width / 2, height - 1) >= 254)
+        // 最外沿透明和中段仍有悬浮感必须同时满足。只测贴边像素会漏掉过窄的阴影。
+        let inset = Int(panel.minX - window.frame.minX)
+        let bottom = height - Int(panel.minY - window.frame.minY)
+        let distance = 12
+        #expect((190...225).contains(value(width / 2, bottom + distance - 1)))
+        for x in [inset - distance, width - inset + distance - 1] {
+            #expect((215...243).contains(value(x, height / 2)))
+        }
+        #expect(value(width / 2, bottom) < value(width / 2, bottom + distance - 1))
+        #expect(value(inset - 1, height / 2) < value(inset - distance, height / 2))
+    }
+
     @Test("工作台遮罩与阴影共用起点、终点和时长，收起不等待内容退场")
     func topAnchoredPaths() throws {
         let frame = CGRect(x: 110, y: 80, width: 896, height: 500)

@@ -127,6 +127,11 @@ struct TranscriptRow: View {
     }
 }
 
+// 定稿数只触发跟随。临时行不能占用下一条定稿的整数索引，否则列表会复用灰色临时行。
+enum TranscriptAnchor: Hashable {
+    case liveEnd
+}
+
 struct TranscriptScroll<Content: View>: View {
     let target: Int
     var seekRevision = 0
@@ -178,7 +183,11 @@ struct TranscriptScroll<Content: View>: View {
 
     private func reveal(_ index: Int, using proxy: ScrollViewProxy) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-            proxy.scrollTo(index, anchor: live ? .bottom : .center)
+            if live {
+                proxy.scrollTo(TranscriptAnchor.liveEnd, anchor: .bottom)
+            } else {
+                proxy.scrollTo(index, anchor: .center)
+            }
         }
     }
 }

@@ -23,7 +23,6 @@ final class RecordingJobs {
     var unsaved: [UUID: Mutation] = [:]
     var finalizers: [UUID: Task<Void, Never>] = [:]
     var naming: [UUID: NamingJob] = [:]
-    var summary: (id: UUID, task: Task<RecordingSummaryResult, Error>)?
 
     func didTransition() {
         let waiters = captureWaiters

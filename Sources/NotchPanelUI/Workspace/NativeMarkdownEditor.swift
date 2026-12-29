@@ -81,6 +81,7 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
     }
 
     public static func dismantleNSView(_ nsView: NSScrollView, coordinator: MarkdownEditorCoordinator) {
+        coordinator.textView?.tableEditor?.finish()
         coordinator.finishCompositionIfNeeded()
     }
 
@@ -92,6 +93,7 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
         let enabled = context.environment.isEnabled
         guard editor.isEditable != enabled else { return }
         if !enabled {
+            editor.tableEditor?.finish()
             coordinator.finishCompositionIfNeeded()
             if let window = editor.window, window.firstResponder === editor {
                 window.makeFirstResponder(nil)

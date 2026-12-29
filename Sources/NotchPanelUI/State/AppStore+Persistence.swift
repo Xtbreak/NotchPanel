@@ -106,6 +106,7 @@ extension AppStore {
             do {
                 try await services.noteStore.upsert(item)
                 writes.failedNotes.remove(item.id)
+                await syncNoteFile(item)
                 return true
             } catch {
                 writes.failedNotes.insert(item.id)
@@ -121,6 +122,7 @@ extension AppStore {
                 try await services.noteStore.delete(id: note.id)
                 writes.failedNotes.remove(note.id)
                 noteSaveVersions[note.id] = nil
+                await finishNoteFileDeletion(note.id)
                 return true
             } catch {
                 if !notes.contains(where: { $0.id == note.id }) { notes.insert(note, at: 0) }
@@ -180,7 +182,9 @@ extension AppStore {
     public func prepareForTermination() async -> Bool {
         if writes.finishedExit { return true }
         guard !isPreparingToExit, !isChangingDataDirectory else { return false }
+        finishPendingTodoEdit()
         isPreparingToExit = true
+        stopNoteFiles()
         deadlineTimerTask?.cancel()
         invalidateAITasks(asr: false)
         let recordingsOK = await finishRecordingsForExit()
@@ -202,6 +206,7 @@ extension AppStore {
     }
 
     func resumeDataServices() async {
+        startNoteFiles()
         await services.clipboardMonitor.start(maxItems: settings.clipboard.maxItems)
         await activeTodoInbox?.start()
         await reloadClipboard()
@@ -218,7 +223,9 @@ extension AppStore {
             showNotice("请先结束录音并等待保存完成")
             return false
         }
+        finishPendingTodoEdit()
         isChangingDataDirectory = true
+        stopNoteFiles()
         deadlineTimerTask?.cancel()
         invalidateAITasks(asr: false)
         await services.todoInboxService?.stop()
