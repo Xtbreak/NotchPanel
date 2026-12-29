@@ -89,6 +89,25 @@ struct MarkdownTableLayoutTests {
         #expect(lm.tableHit(at: point, origin: origin)?.link == "https://example.org")
     }
 
+    @Test("表格正文在阅读、选中行和单元格输入时使用同一颜色，保留表头层级")
+    func noteTableContrast() throws {
+        let editor = Editor(fixture)
+        let body = NSColor(NotchPalette.rgb(0xEBECEE))
+        let heading = try #require(editor.layout.tables.rows[1]?.cells.first)
+        let cell = try #require(editor.layout.tables.rows[3]?.cells.first)
+        #expect(heading.text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == NSColor(NotchPalette.textPrimary))
+        #expect(cell.text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == body)
+        #expect(cell.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont == NSFont.systemFont(ofSize: 12.5, weight: .semibold))
+        let index = cell.source.location
+        editor.view.setSelectedRange(NSRange(location: index, length: 0))
+        editor.coordinator.setEditorFocus(true)
+        #expect(editor.view.textStorage?.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor == body)
+        let active = MarkdownTableEditor(host: editor.view)
+        try #require(active.begin(at: index))
+        #expect(active.field.textColor == body)
+        #expect(editor.value == fixture)
+    }
+
     @Test("编辑当前行、失焦、源码切换和跨行选择不改变原文或光标")
     func selectionAndSource() throws {
         let editor = Editor(fixture)

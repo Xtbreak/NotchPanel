@@ -5,6 +5,10 @@ import SwiftUI
 
 /// 保留原文和 UTF-16 选区，排版、绘制和点击共用同一组 Core Text 行。
 struct MarkdownTableCellLayout {
+    static func textColor(header: Bool) -> NSColor {
+        header ? NSColor(NotchPalette.textPrimary) : LiveMarkdownStyler.bodyColor
+    }
+
     struct Fragment {
         let line: CTLine
         let x: CGFloat
@@ -27,7 +31,7 @@ struct MarkdownTableCellLayout {
         let font = header ? NSFont.systemFont(ofSize: NotchType.readingSize, weight: .semibold)
                           : NotchType.readingFont
         let string = NSMutableAttributedString(string: content.substring(with: source), attributes: [
-            .font: font, .foregroundColor: NSColor(NotchPalette.textPrimary)
+            .font: font, .foregroundColor: Self.textColor(header: header)
         ])
         var removed = IndexSet()
         func local(_ range: NSRange) -> NSRange {

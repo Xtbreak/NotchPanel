@@ -66,7 +66,7 @@ final class MarkdownTableEditor {
         field.undoManager?.removeAllActions()
         field.string = original
         field.font = row.header ? NSFont.systemFont(ofSize: NotchType.readingSize, weight: .semibold) : NotchType.readingFont
-        field.textColor = NSColor(NotchPalette.textPrimary)
+        field.textColor = MarkdownTableCellLayout.textColor(header: row.header)
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 2
         style.alignment = table.alignments[col]

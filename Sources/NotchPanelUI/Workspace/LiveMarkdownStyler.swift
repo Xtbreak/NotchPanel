@@ -12,7 +12,8 @@ enum LiveMarkdownStyler {
     private static let codeFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     private static let orderedMarkerFont = NSFont.monospacedDigitSystemFont(ofSize: 12.0, weight: .medium)
 
-    private static let textPrimary = NSColor(NotchPalette.textPrimary)
+    // 笔记直接显示在较暗的面板上，正文对比度与待办卡片对齐，标题保留原色。
+    nonisolated static let bodyColor = NSColor(NotchPalette.rgb(0xEBECEE))
     private static let textSecondary = NSColor(NotchPalette.textSecondary)
     private static let textMuted = NSColor(NotchPalette.textTertiary)
     private static let syntaxReveal = NSColor(NotchPalette.textTertiary)
@@ -25,7 +26,7 @@ enum LiveMarkdownStyler {
     static var defaultTypingAttributes: [NSAttributedString.Key: Any] {
         [
             .font: bodyFont,
-            .foregroundColor: textPrimary,
+            .foregroundColor: bodyColor,
             .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing),
         ]
     }
@@ -138,20 +139,20 @@ enum LiveMarkdownStyler {
             let leftMargin = CGFloat(min(4, indent / 2)) * 14 + 20
             return [
                 .font: bodyFont,
-                .foregroundColor: textPrimary,
+                .foregroundColor: bodyColor,
                 .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
             ]
         case .taskList(let indent, _, _, _):
             let leftMargin = CGFloat(min(4, indent / 2)) * 14 + 24
             return [
                 .font: bodyFont,
-                .foregroundColor: textPrimary,
+                .foregroundColor: bodyColor,
                 .paragraphStyle: makeParagraphStyle(lineSpacing: NotchType.readingSpacing, spacingAfter: 2, headIndent: leftMargin, firstLineHeadIndent: leftMargin),
             ]
         case .orderedList(let indent, let number, _):
             return [
                 .font: bodyFont,
-                .foregroundColor: textPrimary,
+                .foregroundColor: bodyColor,
                 .paragraphStyle: orderedListParagraphStyle(indent: indent, number: number),
             ]
         case .blockquote:
@@ -346,17 +347,16 @@ enum LiveMarkdownStyler {
         guard contentRange.length > 0 else { return }
 
         switch span.kind {
-        case .bold:
-            let font = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
+        case .bold, .boldItalic:
+            let emphasis = baseFont == bodyFont
+                ? NSFont.systemFont(ofSize: baseFont.pointSize, weight: .semibold)
+                : NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
+            let font = span.kind == .boldItalic ? NSFontManager.shared.convert(emphasis, toHaveTrait: .italicFontMask) : emphasis
             storage.addAttribute(.font, value: font, range: contentRange)
         case .italic:
             // 支持在粗体内部叠加斜体，保留现有粗体 trait
             let existing = (storage.attribute(.font, at: contentRange.location, effectiveRange: nil) as? NSFont) ?? baseFont
             let font = NSFontManager.shared.convert(existing, toHaveTrait: .italicFontMask)
-            storage.addAttribute(.font, value: font, range: contentRange)
-        case .boldItalic:
-            let bold = NSFontManager.shared.convert(baseFont, toHaveTrait: .boldFontMask)
-            let font = NSFontManager.shared.convert(bold, toHaveTrait: .italicFontMask)
             storage.addAttribute(.font, value: font, range: contentRange)
         case .strikethrough:
             storage.addAttributes([

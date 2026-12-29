@@ -50,6 +50,39 @@ struct LiveMarkdownLayoutTests {
         }
     }
 
+    @Test("笔记正文与输入颜色一致，行内强调减为半粗，保留字号、行距和标题")
+    func noteBodyContrastAndEmphasis() throws {
+        let md = "# 主题\n## 概览\n- **重点**与***Action***\n普通正文"
+        let editor = EditorHarness(text: md)
+        let body = NSColor(NotchPalette.rgb(0xEBECEE))
+        let semibold = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
+        func attrs(_ token: String) -> [NSAttributedString.Key: Any] {
+            editor.storage.attributes(at: (md as NSString).range(of: token).location, effectiveRange: nil)
+        }
+        // TextKit 会把系统字体替换成能显示当前字符的字体。
+        func checkFont(_ token: String, _ font: NSFont) throws {
+            let actual = try #require(attrs(token)[.font] as? NSFont)
+            let expected = CTFontCreateForString(font, token as CFString, CFRange(location: 0, length: 1))
+            #expect(actual.fontName == (CTFontCopyPostScriptName(expected) as String))
+            #expect(actual.pointSize == font.pointSize)
+        }
+        for (token, size) in [("主题", 16.0), ("概览", 14.0)] {
+            #expect(attrs(token)[.foregroundColor] as? NSColor == NSColor(NotchPalette.textPrimary))
+            try checkFont(token, .systemFont(ofSize: size, weight: .semibold))
+        }
+        for token in ["普通正文", "重点", "Action"] {
+            let at = (md as NSString).range(of: token).location
+            let typing = LiveMarkdownStyler.typingAttributes(for: editor.doc, selection: NSRange(location: at, length: 0), isSourceMode: false)
+            #expect(typing[.foregroundColor] as? NSColor == body)
+            #expect(attrs(token)[.foregroundColor] as? NSColor == body)
+            #expect((attrs(token)[.paragraphStyle] as? NSParagraphStyle)?.lineSpacing == 4)
+        }
+        try checkFont("普通正文", .systemFont(ofSize: 12.5))
+        try checkFont("重点", semibold)
+        try checkFont("Action", NSFontManager.shared.convert(semibold, toHaveTrait: .italicFontMask))
+        #expect(editor.textView.string == md)
+    }
+
     /// 线上笔记 `产品团队职责分工` 第 8–13 行精确复现文本
     private static let productionFixture = [
         "- **产品迭代**：根据用户反馈与数据分析，持续优化产品功能。",

@@ -36,8 +36,9 @@ extension LiveMarkdownLayoutManager {
             paragraph.paragraphSpacing = 6
             storage.addAttribute(.paragraphStyle, value: paragraph, range: line.fullLineRange)
             storage.addAttribute(.foregroundColor, value: NSColor(NotchPalette.textTertiary), range: line.lineRange)
+            let color = MarkdownTableCellLayout.textColor(header: row.header)
             for cell in row.source.cells where cell.length > 0 {
-                storage.addAttribute(.foregroundColor, value: NSColor(NotchPalette.textPrimary), range: cell)
+                storage.addAttribute(.foregroundColor, value: color, range: cell)
             }
         } else {
             let toolHeight = editingCell?.header == line.lineIndex ? MarkdownCellPosition.toolbarHeight : 0
