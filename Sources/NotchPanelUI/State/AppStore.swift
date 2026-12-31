@@ -38,6 +38,8 @@ public final class AppStore {
     public var isHoverPopoverVisible: Bool = false
     public var isPreviewDrawerOpen: Bool = false
     public var activeReminder: TodoReminderEvent?
+    /// 一批连续到期的提醒共用屏幕和位置，不依赖窗口淡出或计时器回调的时序。
+    private(set) var reminderBatchID = UUID()
     /// 仅记录当前工作台需要承载的提醒，切屏和退场后清空。
     var inlineReminderID: UUID?
     public var transientNotice: String?
@@ -330,25 +332,17 @@ public final class AppStore {
         deadlineTimerTask?.cancel()
         deadlineTimerTask = nil
 
-        guard activeReminder == nil, !writes.boardUnreadable, acceptsEdits else { return }
-        let now = Date()
-        let pending = todoBoard.items
-            .filter { !$0.isDone && $0.remindedAt == nil }
-            .compactMap { item -> (TodoItem, Date)? in
-                guard let deadline = item.deadline else { return nil }
-                return (item, deadline)
-            }
-            .sorted { $0.1 < $1.1 }
-
-        guard let next = pending.first else { return }
-        let delay = max(0, next.1.timeIntervalSince(now))
+        guard activeReminder == nil, !writes.boardUnreadable, acceptsEdits,
+              let next = nextPendingReminder else { return }
+        let id = todoBoard.items[next.index].id
+        let delay = next.deadline.timeIntervalSinceNow
 
         deadlineTimerTask = Task { [weak self] in
             if delay > 0 {
                 try? await Task.sleep(for: .seconds(delay))
             }
             guard !Task.isCancelled, let self else { return }
-            self.triggerReminder(for: next.0.id)
+            self.triggerReminder(for: id)
         }
     }
 
@@ -358,11 +352,18 @@ public final class AppStore {
             rescheduleNextDeadlineTimer()
             return
         }
+        reminderBatchID = UUID()
+        presentReminder(at: idx)
+    }
+
+    func presentReminder(at idx: Int) {
+        let wasInline = inlineReminderID != nil && inlineReminderID == activeReminder?.id
         todoBoard.items[idx].remindedAt = Date()
         let item = todoBoard.items[idx]
         let category = todoBoard.categoryName(for: item.priority)
         isHoverPopoverVisible = false
         activeReminder = TodoReminderEvent(item: item, categoryName: category)
+        if wasInline { inlineReminderID = item.id }
         persistTodoBoard()
         rescheduleNextDeadlineTimer()
     }

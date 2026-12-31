@@ -31,9 +31,8 @@ public final class NotchWindowController {
     private var hoverPanelShown = false
     private var workspaceVisible = false
     private var hoverTarget: CGRect?
-    private var reminderAnchor: (id: UUID, screen: CGDirectDisplayID)?
+    private var reminderAnchor = NotchReminderAnchor()
     private var reminderPanel: NonActivatingPanel?
-    private var reminderPlacement: NotchReminderPlacement?
     private var hoverResize: NSViewAnimation?
     private var screenObserver: NSObjectProtocol?
     private var floatingState: NotchPanelObservation<Void>?
@@ -69,8 +68,7 @@ public final class NotchWindowController {
         reminderPanel?.withdrawReminder()
         reminderPanel = nil
         store.inlineReminderID = nil
-        reminderPlacement = nil
-        reminderAnchor = nil
+        reminderAnchor = NotchReminderAnchor()
     }
 
     public var currentActiveDisplayID: CGDirectDisplayID? { activeDisplayID }
@@ -410,22 +408,21 @@ public final class NotchWindowController {
         guard let panel = reminderPanel, let host = panel.contentView as? NSHostingView<ReminderToastHostView> else { return }
         guard let event = store.activeReminder else {
             if store.inlineReminderID != nil { store.inlineReminderID = nil }
-            reminderAnchor = nil
-            reminderPlacement = nil
+            reminderAnchor = NotchReminderAnchor()
             panel.showReminder(at: nil)
             return
         }
-        if reminderAnchor?.id != event.id || reminderAnchor.flatMap({ barEntries[$0.screen] }) == nil {
-            let display = entry(containing: NSEvent.mouseLocation)?.displayID ?? activeDisplayID
-            reminderAnchor = display.map { (event.id, $0) }
-        }
-        let geometry = reminderAnchor.flatMap { barEntries[$0.screen]?.geometry } ?? currentGeometry
+        let pointer = NSEvent.mouseLocation
+        let batch = store.reminderBatchID
+        let pinned = reminderAnchor.display(for: batch).flatMap { barEntries[$0] }
+        let display = pinned?.displayID ?? entry(containing: pointer)?.displayID ?? activeDisplayID
+        let geometry = display.flatMap { barEntries[$0]?.geometry } ?? currentGeometry
         if host.rootView.event != event {
-            if host.rootView.event?.id != event.id { reminderPlacement = nil }
+            panel.helpPresenter.dismiss()
             host.rootView = ReminderToastHostView(store: store, event: event)
             host.layoutSubtreeIfNeeded()
         }
-        let screen = NSScreen.screens.first { $0.notchDisplayID == reminderAnchor?.screen }
+        let screen = NSScreen.screens.first { $0.notchDisplayID == display }
         let sameScreen = currentGeometry.screenFrame == geometry.screenFrame
         let workspace = sameScreen && (workspaceVisible || store.isWorkspaceExpanded)
             ? geometry.workspacePanelFrame(width: NotchTheme.panelWidth, height: NotchTheme.panelHeight)
@@ -434,13 +431,10 @@ public final class NotchWindowController {
             geometry: geometry, visibleFrame: screen?.visibleFrame ?? geometry.screenFrame,
             workspace: workspace, size: host.fittingSize
         )
-        let presented = store.inlineReminderID == event.id || (panel.isVisible && !panel.ignoresMouseEvents)
-        guard !presented || layout != reminderPlacement else { return }
-        reminderPlacement = layout
-        if let target = layout.floatingFrame(avoiding: NSEvent.mouseLocation) {
+        if let target = reminderAnchor.resolve(batch: batch, display: display, placement: layout, pointer: pointer) {
             store.inlineReminderID = nil
             panel.showReminder(at: target)
-        } else {
+        } else if store.inlineReminderID != event.id || panel.isVisible {
             panel.withdrawReminder()
             store.inlineReminderID = event.id
         }

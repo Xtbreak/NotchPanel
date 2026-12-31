@@ -19,11 +19,12 @@ extension AppStore {
         guard canEditTodos else { return }
         guard let idx = todoBoard.items.firstIndex(where: { $0.id == id }) else { return }
         todoBoard.items[idx].isDone.toggle()
-        if activeReminder?.item.id == id && todoBoard.items[idx].isDone {
-            activeReminder = nil
-        }
         persistTodoBoard()
-        rescheduleNextDeadlineTimer()
+        if activeReminder?.item.id == id && todoBoard.items[idx].isDone {
+            advanceReminder()
+        } else {
+            rescheduleNextDeadlineTimer()
+        }
     }
 
     func beginTodoEdit(_ item: TodoItem) -> TodoInlineDraft {
@@ -64,13 +65,13 @@ extension AppStore {
         todoBoard.items[idx].deadline = deadline
         if deadlineChanged {
             todoBoard.items[idx].remindedAt = nil
-            if activeReminder?.id == id { activeReminder = nil }
         } else if activeReminder?.id == id {
             let item = todoBoard.items[idx]
             activeReminder = TodoReminderEvent(item: item, categoryName: todoBoard.categoryName(for: item.priority))
         }
         persistTodoBoard()
-        rescheduleNextDeadlineTimer()
+        if deadlineChanged && activeReminder?.id == id { advanceReminder() }
+        else { rescheduleNextDeadlineTimer() }
     }
 
     public func moveTodo(id: UUID, to priority: TodoPriority) {
@@ -83,9 +84,9 @@ extension AppStore {
     public func deleteTodo(id: UUID) {
         guard canEditTodos else { return }
         todoBoard.items.removeAll { $0.id == id }
-        if activeReminder?.item.id == id { activeReminder = nil }
         persistTodoBoard()
-        rescheduleNextDeadlineTimer()
+        if activeReminder?.id == id { advanceReminder() }
+        else { rescheduleNextDeadlineTimer() }
     }
 
     public func clearDoneTodos(in priority: TodoPriority) {
@@ -101,33 +102,49 @@ extension AppStore {
         persistTodoBoard()
     }
 
+    var nextPendingReminder: (index: Int, deadline: Date)? {
+        todoBoard.items.enumerated().compactMap { index, item -> (Int, Date)? in
+            guard !item.isDone, item.remindedAt == nil, let deadline = item.deadline else { return nil }
+            return (index, deadline)
+        }.min { $0.1 < $1.1 }
+    }
+
+    /// 同一轮内直接替换到期内容，避免窗口先收起，等异步计时器再弹出。
+    private func advanceReminder() {
+        if acceptsEdits, !writes.boardUnreadable, let next = nextPendingReminder, next.deadline <= Date() {
+            presentReminder(at: next.index)
+        } else {
+            activeReminder = nil
+            inlineReminderID = nil
+            rescheduleNextDeadlineTimer()
+        }
+    }
+
     public func completeActiveReminder() {
         guard canEditTodos else { return }
         guard let reminder = activeReminder else { return }
-        activeReminder = nil
         if let idx = todoBoard.items.firstIndex(where: { $0.id == reminder.item.id }) {
             todoBoard.items[idx].isDone = true
             persistTodoBoard()
         }
-        rescheduleNextDeadlineTimer()
+        advanceReminder()
     }
 
     public func snoozeActiveReminder(minutes: Int = 10) {
         guard canEditTodos else { return }
         guard let reminder = activeReminder else { return }
-        activeReminder = nil
         if let idx = todoBoard.items.firstIndex(where: { $0.id == reminder.item.id }) {
             todoBoard.items[idx].deadline = Date().addingTimeInterval(TimeInterval(minutes * 60))
             todoBoard.items[idx].remindedAt = nil
             persistTodoBoard()
         }
-        rescheduleNextDeadlineTimer()
+        advanceReminder()
         showNotice("已延后 \(minutes) 分钟提醒")
     }
 
     public func dismissActiveReminder() {
-        activeReminder = nil
-        rescheduleNextDeadlineTimer()
+        guard activeReminder != nil else { return }
+        advanceReminder()
     }
 
     // MARK: - Clipboard

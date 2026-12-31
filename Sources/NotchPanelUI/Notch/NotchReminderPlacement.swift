@@ -1,5 +1,30 @@
 import AppKit
 
+/// 保留首条实际选中的位置，包括它为了避开指针而产生的偏移。
+struct NotchReminderAnchor {
+    private var batchID: UUID?
+    private var screen: CGDirectDisplayID?
+    private var layout: NotchReminderPlacement?
+    private var target: CGRect?
+
+    func display(for batch: UUID) -> CGDirectDisplayID? {
+        batchID == batch ? screen : nil
+    }
+
+    mutating func resolve(batch: UUID, display: CGDirectDisplayID?, placement: NotchReminderPlacement,
+                          pointer: CGPoint) -> CGRect? {
+        let continuing = batchID == batch && screen == display
+        if continuing && layout == placement { return target }
+        let keep = continuing && layout?.geometry == placement.geometry &&
+            layout?.visibleFrame == placement.visibleFrame && layout?.workspace == placement.workspace
+        target = placement.floatingFrame(avoiding: pointer, keeping: keep ? target : nil)
+        batchID = batch
+        screen = display
+        layout = placement
+        return target
+    }
+}
+
 /// 只在提醒、可用区域或工作台位置发生变化时重新选位，不跟着指针移动。
 struct NotchReminderPlacement: Equatable {
     let geometry: NotchGeometrySnapshot
@@ -8,15 +33,15 @@ struct NotchReminderPlacement: Equatable {
     let size: CGSize
 
     /// 同屏安全区放不下两个窗口才使用工作台内嵌条。指针位置不能单独触发内嵌。
-    func floatingFrame(avoiding pointer: CGPoint) -> CGRect? {
-        let target = frame(avoiding: pointer)
+    func floatingFrame(avoiding pointer: CGPoint, keeping previous: CGRect? = nil) -> CGRect? {
+        let target = frame(avoiding: pointer, keeping: previous)
         if let workspace, workspace.intersects(geometry.screenFrame), workspace.intersects(target) {
             return nil
         }
         return target
     }
 
-    func frame(avoiding pointer: CGPoint) -> CGRect {
+    func frame(avoiding pointer: CGPoint, keeping previous: CGRect? = nil) -> CGRect {
         let gap = NotchGeometrySnapshot.belowNotchGap
         let screen = geometry.screenFrame
         let visible = screen.intersection(visibleFrame)
@@ -42,6 +67,11 @@ struct NotchReminderPlacement: Equatable {
         }
         func avoidsPointer(_ rect: CGRect) -> Bool {
             !rect.insetBy(dx: -gap, dy: -gap).contains(pointer)
+        }
+        if let previous {
+            // 遇到两行标题时仍固定顶边、水平居中，放不下才重新选位。
+            let pinned = CGRect(x: previous.midX - w / 2, y: previous.maxY - h, width: w, height: h)
+            if area.contains(pinned), clearsWorkspace(pinned, spacing: gap) { return pinned }
         }
         if clearsWorkspace(main, spacing: gap), avoidsPointer(main) { return main }
 
@@ -87,6 +117,10 @@ extension NonActivatingPanel {
         let moving = target.map { $0 != frame } ?? false
         if opening {
             guard !isVisible || ignoresMouseEvents || moving else { return }
+            if isVisible, !ignoresMouseEvents, let target, target.maxY == frame.maxY, target.midX == frame.midX {
+                setFrame(target, display: true)
+                return
+            }
             if moving || !isVisible { alphaValue = 0 }
             if moving, let target { setFrame(target, display: false) }
             if !isVisible { orderFrontRegardless() }

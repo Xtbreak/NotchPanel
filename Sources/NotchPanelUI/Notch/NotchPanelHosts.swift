@@ -95,9 +95,9 @@ struct ReminderToastHostView: View {
         if let event {
             TodoReminderToastView(
                 event: event,
-                onComplete: { store.completeActiveReminder() },
-                onSnooze: { store.snoozeActiveReminder(minutes: 10) },
-                onDismiss: { store.dismissActiveReminder() },
+                onComplete: { if store.activeReminder?.id == event.id { store.completeActiveReminder() } },
+                onSnooze: { if store.activeReminder?.id == event.id { store.snoozeActiveReminder(minutes: 10) } },
+                onDismiss: { if store.activeReminder?.id == event.id { store.dismissActiveReminder() } },
                 inline: inline
             )
         } else {
