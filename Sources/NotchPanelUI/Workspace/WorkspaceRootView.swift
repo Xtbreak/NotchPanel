@@ -1,8 +1,11 @@
 import NotchPanelCore
 import SwiftUI
 
-/// 刘海一体顶栏与深灰工作台。
-/// 开口顶部 U 型描边从几何根源杜绝顶部白边；纯黑刘海平滑延展至深色主底。
+extension WorkspaceTab {
+    var usesReadingCard: Bool { self == .notes || self == .recordings }
+}
+
+/// 刘海一体顶栏与深灰工作台。开口 U 型描边避免顶部白边。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
     public let geometry: NotchGeometrySnapshot
@@ -30,6 +33,14 @@ public struct WorkspaceRootView: View {
 
     private var headerHeight: CGFloat {
         max(geometry.notchHeight, 40)
+    }
+
+    private func panelStroke(lip: Bool = false) -> AnyShapeStyle {
+        if store.selectedTab.usesReadingCard {
+            return AnyShapeStyle(NotchPalette.borderColor(for: contrast, strong: lip))
+        }
+        return AnyShapeStyle(lip ? NotchTheme.notchLipStroke(contrast: contrast)
+                                 : NotchTheme.openTopPanelBorderStroke(contrast: contrast))
     }
 
     private var leftWingWidth: CGFloat {
@@ -104,16 +115,22 @@ public struct WorkspaceRootView: View {
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
-            ZStack(alignment: .top) {
-                if !reduceTransparency {
-                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                        .padding(.top, 12)
+            if store.selectedTab.usesReadingCard {
+                NotchPalette.canvas.overlay(alignment: .top) {
+                    NotchTheme.notchBlack.frame(height: headerHeight)
                 }
-                NotchTheme.graphitePanelTint(
-                    notchHeight: headerHeight,
-                    totalHeight: panelFrame.height,
-                    reduceTransparency: reduceTransparency
-                )
+            } else {
+                ZStack(alignment: .top) {
+                    if !reduceTransparency {
+                        VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                            .padding(.top, 12)
+                    }
+                    NotchTheme.graphitePanelTint(
+                        notchHeight: headerHeight,
+                        totalHeight: panelFrame.height,
+                        reduceTransparency: reduceTransparency
+                    )
+                }
             }
         }
         .tint(NotchPalette.accent)
@@ -144,7 +161,7 @@ public struct WorkspaceRootView: View {
         .clipShape(clipShape)
         .overlay {
             OpenTopPanelBorderShape(bottomRadius: NotchRadius.panel)
-                .stroke(NotchTheme.openTopPanelBorderStroke(contrast: contrast), lineWidth: contrast == .increased ? 1.0 : 0.75)
+                .stroke(panelStroke(), lineWidth: contrast == .increased ? 1.0 : 0.75)
         }
         .padding(.horizontal, shadowHorizontalPadding)
         .padding(.bottom, shadowBottomPadding)
@@ -262,7 +279,7 @@ public struct WorkspaceRootView: View {
 
                 OpenTopPanelBorderShape(bottomRadius: NotchRadius.m)
                     .stroke(
-                        NotchTheme.notchLipStroke(contrast: contrast),
+                        panelStroke(lip: true),
                         lineWidth: contrast == .increased ? 1.0 : 0.75
                     )
                     .frame(width: centerNotchReserveWidth, height: min(headerHeight, geometry.notchHeight + 2))
@@ -335,10 +352,6 @@ public struct WorkspaceRootView: View {
             TodoWorkspaceView(store: store)
         case .recordings:
             RecordingsWorkspaceView(store: store)
-                .environment(\.recordingLayout, RecordingLayout(
-                    width: max(panelFrame.width, 610),
-                    contentHeight: max(panelFrame.height - headerHeight - reminderInset, 258)
-                ))
         case .notes:
             NotesWorkspaceView(store: store)
         case .clipboard:

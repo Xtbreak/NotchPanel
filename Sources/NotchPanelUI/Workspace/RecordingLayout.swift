@@ -15,7 +15,7 @@ struct RecordingLayout: Equatable, Sendable {
     var playerHeight: CGFloat { isCompact ? 40 : 44 }
     var waveHeight: CGFloat { isCompact ? 22 : 26 }
     var headerHeight: CGFloat { isCompact ? 36 : 40 }
-    var sidebarWidth: CGFloat { min(268, max(204, (width * 0.33).rounded())) }
+    var sidebarWidth: CGFloat { min(244, max(204, (width * 0.33).rounded())) }
 }
 
 private struct RecordingLayoutKey: EnvironmentKey {

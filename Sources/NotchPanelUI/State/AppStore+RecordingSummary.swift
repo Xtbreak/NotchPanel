@@ -99,7 +99,8 @@ extension AppStore {
                     transcript: transcript, recordingTitle: title, prompt: prompt, config: config
                 )
                 guard let self, current() else { return "总结已取消" }
-                let note = NoteItem(title: result.title, groupName: result.groupName, content: result.markdownBody)
+                let body = RecordingSummaryBody(result.markdownBody, title: result.title)
+                let note = NoteItem(title: result.title, groupName: result.groupName, content: String(body.content))
                 self.summaryJob?.isSaving = true
                 self.notes.insert(note, at: 0)
                 self.summaryResults[id] = .note(note.id)
@@ -145,5 +146,28 @@ extension AppStore {
             return nil
         }
         summaryJob = SummaryJob(recordingID: id, token: token, task: task, isSaving: true)
+    }
+}
+
+/// 只拆出服务已经提取为标题的首行，不改动小节、代码缩进或正文中同名的行。
+struct RecordingSummaryBody {
+    let content: Substring
+    let titlePrefix: Substring
+
+    init(_ markdown: String, title: String) {
+        var rest = markdown[...]
+        if markdown.hasPrefix("# ") {
+            let first = markdown.prefix { !$0.isNewline }
+            let heading = first.dropFirst(2).trimmingCharacters(in: .whitespaces)
+            if !heading.isEmpty, heading == title.trimmingCharacters(in: .whitespaces) {
+                rest = markdown[first.endIndex...]
+                while let newline = rest.firstIndex(where: \.isNewline),
+                      rest[..<newline].allSatisfy(\.isWhitespace) {
+                    rest = rest[rest.index(after: newline)...]
+                }
+            }
+        }
+        content = rest
+        titlePrefix = markdown[..<rest.startIndex]
     }
 }

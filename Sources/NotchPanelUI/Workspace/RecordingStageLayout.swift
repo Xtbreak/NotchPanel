@@ -11,11 +11,7 @@ struct RecordingStageLayout<Header: View, Transport: View, Transcript: View>: Vi
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: NotchRadius.m, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
-            header
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: layout.headerHeight)
-                .zIndex(1)
-                .padding(.bottom, layout.isCompact ? 6 : 10)
+            header.zIndex(1)
             transport
                 .padding(.horizontal, layout.padding)
                 .frame(maxWidth: .infinity)
@@ -25,12 +21,12 @@ struct RecordingStageLayout<Header: View, Transport: View, Transcript: View>: Vi
                     shape.strokeBorder(NotchPalette.borderColor(for: contrast), lineWidth: 0.75)
                         .allowsHitTesting(false)
                 }
+                .padding(.horizontal, layout.isCompact ? NotchSpace.sm : NotchSpace.md)
                 .padding(.bottom, layout.isCompact ? 8 : 12)
             transcript
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.horizontal, layout.isCompact ? NotchSpace.sm : NotchSpace.md)
         }
-        .padding(.horizontal, layout.isCompact ? NotchSpace.sm : NotchSpace.md)
-        .padding(.top, layout.topInset)
         .padding(.bottom, layout.padding)
     }
 }

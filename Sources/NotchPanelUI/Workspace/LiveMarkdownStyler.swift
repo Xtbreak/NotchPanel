@@ -37,6 +37,7 @@ enum LiveMarkdownStyler {
         layoutManager: LiveMarkdownLayoutManager,
         selection: NSRange,
         isSourceMode: Bool,
+        summaryPrefixLength: Int = 0,
         affectedLineIndices: Set<Int>? = nil
     ) {
         guard let storage = textView.textStorage else { return }
@@ -85,6 +86,11 @@ enum LiveMarkdownStyler {
             let isActiveLine = MarkdownSelectionResolver.lineContains(line, selection: selection)
             if isSourceMode {
                 applySourceLine(line, to: storage)
+            } else if line.fullLineRange.location < summaryPrefixLength && !isActiveLine {
+                let style = NSMutableParagraphStyle()
+                style.maximumLineHeight = 0.5
+                storage.setAttributes([.paragraphStyle: style, .foregroundColor: NSColor.clear,
+                                       .liveMarkdownHidden: true], range: line.fullLineRange)
             } else if !layoutManager.styleTableRow(line, storage: storage) {
                 applyLiveLine(line, isActiveLine: isActiveLine, selection: selection, to: storage)
             }
@@ -394,13 +400,8 @@ enum LiveMarkdownStyler {
     private static func hideRange(_ range: NSRange, isStructuralPrefix: Bool, in storage: NSMutableAttributedString) {
         let safe = safeRange(range, limit: storage.length)
         guard safe.length > 0 else { return }
-        var attrs: [NSAttributedString.Key: Any] = [
-            .liveMarkdownHidden: true,
-            .foregroundColor: NSColor.clear,
-        ]
-        if isStructuralPrefix {
-            attrs[.liveMarkdownPrefixHidden] = true
-        }
+        var attrs: [NSAttributedString.Key: Any] = [.liveMarkdownHidden: true, .foregroundColor: NSColor.clear]
+        if isStructuralPrefix { attrs[.liveMarkdownPrefixHidden] = true }
         storage.addAttributes(attrs, range: safe)
     }
 

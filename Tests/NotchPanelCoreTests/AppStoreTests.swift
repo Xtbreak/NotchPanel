@@ -188,6 +188,10 @@ struct AppStoreTests {
         #expect(store.selectedTab == .notes)
         #expect(store.notes.count == initialNoteCount + 1)
         #expect(store.notes.first?.groupName == "精炼纪要")
+        #expect(store.notes.first?.title == "\(recording.title) · 精炼纪要")
+        #expect(store.notes.first?.content.hasPrefix("## 核心要点\n") == true)
+        let saved = try? await store.services.noteStore.loadAll()
+        #expect(saved?.first { $0.id == store.selectedNoteID } == store.notes.first)
         #expect(store.selectedNoteID == store.notes.first?.id)
 
         store.shutdown()

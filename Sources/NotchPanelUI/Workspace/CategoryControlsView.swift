@@ -233,6 +233,7 @@ struct CategoryPickerButton: View {
     let currentGroupName: String
     let onSelect: (String?) -> Void
 
+    @Environment(\.recordingLayout) private var layout
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isOpen = false
@@ -269,7 +270,7 @@ struct CategoryPickerButton: View {
                     .foregroundStyle(isOpen ? NotchPalette.textPrimary : NotchPalette.textTertiary)
             }
             .padding(.horizontal, 9)
-            .frame(maxWidth: 132, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
+            .frame(maxWidth: layout.isSmall ? 98 : 132, minHeight: NotchTheme.controlHeight, maxHeight: NotchTheme.controlHeight)
             .fixedSize(horizontal: true, vertical: false)
             .background(
                 ZStack {
@@ -338,6 +339,7 @@ struct CategoryPickerButton: View {
 struct CategoryDateLabel: View {
     let category: String?
     let date: Date
+    var color: Color = NotchPalette.textSecondary
 
     var body: some View {
         let label = NotchFormatters.shortRelativeDate(date)
@@ -355,7 +357,7 @@ struct CategoryDateLabel: View {
         .font(NotchType.caption)
         .monospacedDigit()
         .lineLimit(1)
-        .foregroundStyle(NotchPalette.textSecondary)
+        .foregroundStyle(color)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([category, label].compactMap { $0 }.joined(separator: "，"))
     }

@@ -14,6 +14,7 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
 
     private(set) var cachedText: String = ""
     private(set) var cachedDocument = MarkdownDocumentParseResult(lines: [])
+    private var summaryPrefixLength = 0
     private var lastRevealSignature: String = ""
     private var lastActiveLineIndices: Set<Int> = []
     private var isApplyingProgrammaticChange = false
@@ -72,6 +73,7 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
         guard let textView else { return }
         let switchedNote = lastNoteID != nextParent.noteID
         let switchedMode = lastSourceMode != nextParent.isSourceMode
+        let changedTitle = parent.summaryTitle != nextParent.summaryTitle
 
         if switchedNote || switchedMode || textView.string != nextParent.text {
             textView.tableEditor?.finish(commit: switchedNote || textView.string == nextParent.text)
@@ -81,7 +83,7 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
                 finishCompositionIfNeeded()
             } else {
                 parent = nextParent
-                if switchedMode { hasPendingModeChange = true }
+                if switchedMode || changedTitle { hasPendingModeChange = true }
                 if cachedText != nextParent.text { hasPendingExternalSync = true }
                 return
             }
@@ -109,7 +111,7 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
             hasPendingExternalSync = false
             hasPendingModeChange = false
             restyle(force: true)
-        } else if switchedMode || hasPendingModeChange {
+        } else if switchedMode || changedTitle || hasPendingModeChange {
             lastSourceMode = nextParent.isSourceMode
             hasPendingModeChange = false
             restyle(force: true)
@@ -125,6 +127,10 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
         if force || textChanged {
             cachedText = currentText
             cachedDocument = LiveMarkdownParser.parse(currentText)
+            // 旧纪要只折叠同名首行，保留原文件、原始选区和撤销坐标。
+            summaryPrefixLength = parent.summaryTitle.map {
+                RecordingSummaryBody(currentText, title: $0).titlePrefix.utf16.count
+            } ?? 0
         }
 
         // 未聚焦的阅读状态不显露最后一行的围栏或链接分隔符。
@@ -164,6 +170,7 @@ public final class MarkdownEditorCoordinator: NSObject, NSTextViewDelegate {
             layoutManager: layoutManager,
             selection: selection,
             isSourceMode: parent.isSourceMode,
+            summaryPrefixLength: summaryPrefixLength,
             affectedLineIndices: affectedLines
         )
     }

@@ -104,7 +104,7 @@ struct TranscriptRow: View {
         .padding(.horizontal, NotchSpace.xs)
         .background {
             RoundedRectangle(cornerRadius: NotchRadius.s, style: .continuous)
-                .fill(active ? NotchPalette.surface2 : (hovered ? NotchPalette.hoverOverlay : Color.clear))
+                .fill(active ? NotchPalette.readingSelection : (hovered ? NotchPalette.hoverOverlay : Color.clear))
         }
         .overlay(alignment: .leading) {
             if active {

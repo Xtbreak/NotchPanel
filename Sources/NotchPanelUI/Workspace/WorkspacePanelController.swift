@@ -274,8 +274,10 @@ public final class WorkspacePanelController {
         if panel.isVisible && changed && !moving {
             morph.cancel(shell: animContainer, content: hostingView, visibleFrame: contentFrame)
         } else {
-            morph.run(opening: true, surface: .workspace(bar: geometry.collapsedBarFrame, panel: contentFrame),
-                      shell: animContainer, content: hostingView)
+            let surface = NotchShellMorphAnimator.Surface.workspace(
+                bar: geometry.collapsedBarFrame, panel: contentFrame, solid: store.selectedTab.usesReadingCard
+            )
+            morph.run(opening: true, surface: surface, shell: animContainer, content: hostingView)
         }
         notchController.setWorkspaceVisible(true)
         panel.makeKeyAndOrderFront(nil)
@@ -310,7 +312,8 @@ public final class WorkspacePanelController {
         }
 
         let surface = NotchShellMorphAnimator.Surface.workspace(
-            bar: hostingView.rootView.geometry.collapsedBarFrame, panel: visiblePanelFrame
+            bar: hostingView.rootView.geometry.collapsedBarFrame, panel: visiblePanelFrame,
+            solid: store.selectedTab.usesReadingCard
         )
         morph.run(opening: false, surface: surface, shell: animContainer, content: hostingView) { [weak self] in
             guard let self, !self.store.isWorkspaceExpanded else { return }

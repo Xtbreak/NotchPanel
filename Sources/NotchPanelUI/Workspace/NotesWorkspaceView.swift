@@ -61,15 +61,10 @@ public struct NotesWorkspaceView: View {
     public var body: some View {
         let visibleNotes = filteredNotes
         let categories = store.noteCategories
-        HStack(spacing: 0) {
+        ReadingSplitView {
             sidebar(notes: visibleNotes, categories: categories)
-                .frame(width: 244)
-                .notchSidebarSurface()
-            Rectangle()
-                .fill(NotchPalette.separatorColor(for: contrast))
-                .frame(width: 1)
+        } detail: {
             editorArea
-                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         }
         .onChange(of: searchQuery) { _, _ in alignSelection(with: visibleNotes) }
         .onChange(of: selectedCategory) { _, _ in alignSelection(with: visibleNotes) }
@@ -285,64 +280,28 @@ public struct NotesWorkspaceView: View {
     private var editorArea: some View {
         if let note = selectedNote {
             VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: NotchSpace.xs) {
-                    if renamingID == note.id {
-                        NoteRenameControl(title: note.title) { title in
-                            if let title { store.updateNoteTitle(id: note.id, title: title) }
-                            if renamingID == note.id { renamingID = nil }
-                        }
-                        .id(note.id)
-                    } else {
-                        CategoryPickerButton(
-                            store: store,
-                            scope: .note,
-                            currentGroupName: note.groupName
-                        ) { chosen in
-                            store.assignNoteCategory(id: note.id, category: chosen)
-                        }
-
-                        Spacer(minLength: NotchSpace.xs)
-
-                        NotchIconButton(systemName: "pencil", helpText: "重命名笔记") {
-                            renamingID = note.id
-                        }
-                        .accessibilityLabel("重命名笔记")
+                ReadingCardHeader(
+                    store: store, scope: .note, itemID: note.id, title: note.title,
+                    date: note.updatedAt, groupName: note.groupName, renamingID: $renamingID
+                ) {
+                    EmptyView()
+                } primary: {
+                    ReadingCardAction(
+                        symbol: isSourceMode ? "doc.richtext" : "chevron.left.forwardslash.chevron.right",
+                        title: isSourceMode ? "返回正文" : "源码模式"
+                    ) {
+                        isSourceMode.toggle()
                     }
-
-                    HStack(spacing: 6) {
-                        NotchIconButton(
-                            systemName: "folder",
-                            tint: store.noteFiles?.failed.contains(note.id) == true ? NotchPalette.warning : nil,
-                            size: NotchTheme.controlHeight,
-                            helpText: "在访达中显示 Markdown 文件"
-                        ) {
-                            store.revealNoteInFinder(id: note.id)
-                        }
-                        .accessibilityLabel("在访达中显示笔记文件")
-
-                        NotchIconButton(
-                            systemName: "sparkles",
-                            isLoading: store.noteNamingTasks[note.id] != nil,
-                            tint: NotchPalette.warning,
-                            size: NotchTheme.controlHeight,
-                            helpText: "AI 智能命名与归类"
-                        ) {
-                            store.smartNameNote(id: note.id)
-                        }
-
-                        NotchIconButton(
-                            systemName: "chevron.left.forwardslash.chevron.right",
-                            isSelected: isSourceMode,
-                            size: NotchTheme.controlHeight,
-                            helpText: isSourceMode ? "退出源码模式 (⌘/)" : "源码模式 (⌘/)"
-                        ) {
-                            isSourceMode.toggle()
-                        }
+                    .notchHelp(isSourceMode ? "退出源码模式 (⌘/)" : "源码模式 (⌘/)")
+                } items: {
+                    Button("智能命名与归类", systemImage: "sparkles") {
+                        store.smartNameNote(id: note.id)
+                    }
+                    .disabled(store.noteNamingTasks[note.id] != nil)
+                    Button("在访达中显示", systemImage: "folder") {
+                        store.revealNoteInFinder(id: note.id)
                     }
                 }
-                .padding(.leading, NotchSpace.md)
-                .padding(.trailing, NotchSpace.sm)
-                .frame(height: NotchTheme.controlHeight + 2 * NotchSpace.sm)
 
                 Rectangle()
                     .fill(NotchPalette.separatorColor(for: contrast))
@@ -351,7 +310,8 @@ public struct NotesWorkspaceView: View {
                 LiveMarkdownEditorView(
                     noteID: note.id,
                     text: contentBinding(for: note.id, fallback: note.content),
-                    isSourceMode: $isSourceMode
+                    isSourceMode: $isSourceMode,
+                    summaryTitle: store.settings.summaryPresets.contains { $0.name == note.groupName } ? note.title : nil
                 )
             }
         } else {
@@ -375,11 +335,13 @@ private struct NoteListRow: View {
     let onAssignCategory: (String?) -> Void
     let onDelete: () -> Void
 
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isHovering = false
 
     var body: some View {
         let activeCategory = ContentCategoryScope.normalizedCategoryName(note.groupName)
+        let style = ReadingSidebarStyle(selected: isSelected, hovered: isHovering, contrast: contrast)
 
         HStack(spacing: 2) {
             Button(action: onSelect) {
@@ -387,9 +349,10 @@ private struct NoteListRow: View {
                     VStack(alignment: .leading, spacing: NotchTheme.sidebarLineSpacing) {
                         Text(note.title.isEmpty ? "未命名笔记" : note.title)
                             .font(isSelected ? NotchType.bodySemibold : NotchType.body)
-                            .foregroundStyle(NotchPalette.textPrimary)
+                            .foregroundStyle(style.title)
                             .lineLimit(1)
-                        CategoryDateLabel(category: showCategoryBadge ? activeCategory : nil, date: note.updatedAt)
+                        CategoryDateLabel(category: showCategoryBadge ? activeCategory : nil,
+                                          date: note.updatedAt, color: style.metadata)
                     }
                     Spacer(minLength: 0)
                 }
@@ -421,7 +384,7 @@ private struct NoteListRow: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, NotchSpace.xs)
-        .notchSelectionRow(selected: isSelected, hovered: isHovering)
+        .readingSidebarRow(style)
         .onHover { isHovering = $0 }
         .contextMenu {
             Button("重命名笔记", action: onRename)

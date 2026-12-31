@@ -15,7 +15,7 @@ enum WorkspaceShadow {
 @MainActor
 final class NotchShellMorphAnimator {
     enum Surface {
-        case workspace(bar: CGRect, panel: CGRect)
+        case workspace(bar: CGRect, panel: CGRect, solid: Bool = false)
         case popover
     }
 
@@ -53,9 +53,11 @@ final class NotchShellMorphAnimator {
         let small: CGRect
         let full: CGRect
         let popover: Bool
+        let solid: Bool
         let shadow: CALayer?
         switch surface {
-        case let .workspace(bar, panel):
+        case let .workspace(bar, panel, useSolid):
+            solid = useSolid
             guard let window = shell.window else {
                 running = false
                 completion()
@@ -74,6 +76,7 @@ final class NotchShellMorphAnimator {
             // 首次 orderFront 前 AppKit 尚未挂接 CALayer 树，视图层级此时已经可靠。
             shadow = shell.superview?.layer
         case .popover:
+            solid = false
             small = CGRect(x: bounds.midX - 14, y: flipped ? bounds.minY : bounds.maxY - 8,
                            width: 28, height: 8)
             full = bounds
@@ -146,7 +149,11 @@ final class NotchShellMorphAnimator {
         backing.frame = full
         backing.cornerRadius = popover ? NotchRadius.notch : 0
         backing.cornerCurve = .continuous
-        if popover {
+        backing.backgroundColor = solid ? NSColor.black.cgColor : nil
+        if solid {
+            backing.colors = nil
+            backing.locations = nil
+        } else if popover {
             // 与额度浮层共用从刘海黑到工作台底色的渐变，淡入时不闪灰。
             backing.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
             backing.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)

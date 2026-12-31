@@ -7,8 +7,6 @@ import SwiftUI
 public struct RecordingsWorkspaceView: View {
     @Bindable public var store: AppStore
 
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.recordingLayout) private var layout
     @ViewState private var selectedCategory: CategoryFilterSelection = .all
     @ViewState private var audioPlayer: AVAudioPlayer?
     @ViewState private var loadedRecordingID: UUID?
@@ -26,15 +24,12 @@ public struct RecordingsWorkspaceView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        ReadingSplitView {
             RecordingHistoryColumn(store: store, selectedCategory: $selectedCategory) { id in
                 if loadedRecordingID == id { stopPlayback() }
                 store.deleteRecording(id: id)
             }
-            .frame(width: layout.sidebarWidth)
-            Rectangle()
-                .fill(NotchPalette.separatorColor(for: contrast))
-                .frame(width: 0.5)
+        } detail: {
             RecordingDetailStageView(
                 store: store,
                 activePlaybackRecordingID: loadedRecordingID,
@@ -47,7 +42,6 @@ public struct RecordingsWorkspaceView: View {
                 onCyclePlaybackRate: { cyclePlaybackRate() },
                 playbackVolume: $playbackVolume
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onDisappear { stopPlayback() }
         .onChange(of: playbackVolume) { _, volume in audioPlayer?.volume = volume }

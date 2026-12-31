@@ -23,7 +23,8 @@ private actor SummaryProbe: CloudAIServiceProtocol {
         let number = calls
         let success = await withCheckedContinuation { pending[number] = $0 }
         guard success else { throw URLError(.timedOut) }
-        return .init(title: "总结 \(number)", groupName: prompt.name, markdownBody: transcript)
+        let title = "总结 \(number)"
+        return .init(title: title, groupName: prompt.name, markdownBody: "# \(title)\n\n\(transcript)")
     }
 
     nonisolated func startRealtimeASR(sessionID: UUID, pcmStream: AsyncStream<RecordingPCMChunk>,
@@ -146,6 +147,7 @@ struct BackgroundRecordingSummaryTests {
         let saved = try await store.services.noteStore.loadAll()
         #expect(saved.count == 2)
         #expect(saved.first { $0.id == draft.id }?.content == "继续编辑")
+        #expect(saved.first { $0.id == id }?.title == "总结 1")
         #expect(saved.first { $0.id == id }?.content == item.transcript)
     }
 

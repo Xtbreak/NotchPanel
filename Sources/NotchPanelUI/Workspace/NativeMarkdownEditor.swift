@@ -8,7 +8,10 @@ public struct LiveMarkdownEditorView: NSViewRepresentable {
     @Binding public var text: String
     @Binding public var isSourceMode: Bool
 
-    public init(noteID: UUID, text: Binding<String>, isSourceMode: Binding<Bool>) {
+    let summaryTitle: String?
+
+    public init(noteID: UUID, text: Binding<String>, isSourceMode: Binding<Bool>, summaryTitle: String? = nil) {
+        self.summaryTitle = summaryTitle
         self.noteID = noteID
         self._text = text
         self._isSourceMode = isSourceMode

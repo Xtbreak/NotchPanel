@@ -15,12 +15,7 @@ struct RecordingDetailStageView: View {
     let onCyclePlaybackRate: () -> Void
 
     @Binding var playbackVolume: Float
-    @Environment(\.recordingLayout) private var layout
-    @ViewState private var editingTitleRecordingID: UUID?
-    @ViewState private var draftTitle = ""
-    @ViewState private var isTitleHovered = false
-    @ViewState private var isMenuHovered = false
-    @FocusState private var isTitleFieldFocused: Bool
+    @ViewState private var renamingID: UUID?
 
     var body: some View {
         if store.isRecording || store.isStartingRecording || store.isSavingRecording {
@@ -85,9 +80,6 @@ struct RecordingDetailStageView: View {
                 .id(item.id)
             }
         }
-        .onChange(of: item.id) { _, _ in
-            editingTitleRecordingID = nil
-        }
     }
 
     private func seek(_ item: RecordingItem, to target: RecordingSeekTarget) {
@@ -97,130 +89,41 @@ struct RecordingDetailStageView: View {
     private func headerSection(for item: RecordingItem, hasTranscript: Bool) -> some View {
         let canSummarize = hasTranscript && item.processingStatus != .transcribing
         let emptyMessage = item.processingStatus == .transcribing ? "正在完成转写…" : "暂无转写内容"
-        return HStack(alignment: .top, spacing: NotchSpace.xs) {
-            VStack(alignment: .leading, spacing: NotchSpace.xxs) {
-                if editingTitleRecordingID == item.id {
-                    TextField("录音标题", text: $draftTitle)
-                        .lineLimit(1)
-                        .textFieldStyle(.plain)
-                        .font(NotchType.title)
-                        .foregroundStyle(NotchPalette.textPrimary)
-                        .focused($isTitleFieldFocused)
-                        .padding(.horizontal, NotchSpace.xxs)
-                        .padding(.vertical, 1)
-                        .background(NotchPalette.surface2, in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                                .strokeBorder(NotchPalette.accent.opacity(0.65), lineWidth: 1.0)
-                        )
-                        .iBeamCursor()
-                        .onSubmit { commitTitleEdit(for: item) }
-                        .onExitCommand { cancelTitleEdit() }
-                        .onChange(of: isTitleFieldFocused) { _, focused in
-                            if !focused && editingTitleRecordingID == item.id {
-                                commitTitleEdit(for: item)
-                            }
-                        }
-                } else {
-                    Button {
-                        beginTitleEdit(for: item)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(item.title)
-                                .font(NotchType.title)
-                                .minimumScaleFactor(0.89)
-                                .foregroundStyle(NotchPalette.textPrimary)
-                                .lineLimit(1)
-                            Image(systemName: "pencil")
-                                .font(NotchType.captionMedium)
-                                .foregroundStyle(NotchPalette.textTertiary)
-                                .opacity(isTitleHovered ? 1 : 0)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.horizontal, NotchSpace.xxs)
-                        .padding(.vertical, 1)
-                        .background(
-                            isTitleHovered ? NotchPalette.hoverOverlay : Color.clear,
-                            in: RoundedRectangle(cornerRadius: NotchRadius.xs, style: .continuous)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .notchFocusRing()
-                    .onHover { isTitleHovered = $0 }
-                    .notchHelp(item.title + " · 点击修改标题")
-                    .accessibilityHint("修改录音标题")
+        return ReadingCardHeader(
+            store: store, scope: .recording, itemID: item.id, title: item.title,
+            date: item.createdAt, groupName: item.groupName, renamingID: $renamingID
+        ) {
+            if let noteID = store.summaryNoteID(for: item.id) {
+                Button("查看笔记") {
+                    store.selectNote(id: noteID)
+                    store.selectedTab = .notes
                 }
-
-                HStack(spacing: 6) {
-                    Text(NotchFormatters.shortRelativeDate(item.createdAt))
-                        .monospacedDigit()
-                        .foregroundStyle(NotchPalette.textTertiary)
-                    if let noteID = store.summaryNoteID(for: item.id) {
-                        Button("查看笔记") {
-                            store.selectNote(id: noteID)
-                            store.selectedTab = .notes
-                        }
-                        .buttonStyle(NotchLinkStyle())
-                        .notchFocusRing()
-                        .fixedSize()
-                    }
-                    if item.processingStatus != .ready {
-                        Text("·").foregroundStyle(NotchPalette.textTertiary)
-                        Text(item.processingStatus.displayLabel)
-                            .foregroundStyle(NotchPalette.warning)
-                    }
-                }
-                .font(NotchType.caption)
-                .lineLimit(1)
-                .foregroundStyle(NotchPalette.textSecondary)
-                .padding(.leading, NotchSpace.xxs)
+                .buttonStyle(NotchLinkStyle())
+                .notchFocusRing()
+                .fixedSize()
             }
-
-            Spacer(minLength: NotchSpace.xs)
-
-            HStack(spacing: 6) {
-                CategoryPickerButton(
-                    store: store,
-                    scope: .recording,
-                    currentGroupName: item.groupName
-                ) { chosen in
-                    store.assignRecordingCategory(id: item.id, category: chosen)
-                }
-
-                summaryButton(for: item.id, available: canSummarize, emptyMessage: emptyMessage)
-
-                Menu {
-                    Button("智能命名", systemImage: "sparkles") {
-                        store.renameRecordingSmartly(id: item.id)
-                    }
-                    .disabled(!hasTranscript || item.processingStatus == .naming)
-                    Button("在访达中显示", systemImage: "folder") {
-                        store.revealRecordingInFinder(id: item.id)
-                    }
-                    Button("复制转写文本", systemImage: "doc.on.doc") {
-                        guard hasTranscript else { return }
-                        NSPasteboard.general.clearContents()
-                        let copied = NSPasteboard.general.setString(item.transcript, forType: .string)
-                        store.showNotice(copied ? "已复制转写文本" : "复制失败，请重试")
-                    }
-                    .disabled(!hasTranscript)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(NotchType.headline)
-                        .foregroundStyle(NotchPalette.textSecondary)
-                        .frame(width: NotchTheme.controlHeight, height: NotchTheme.controlHeight)
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .frame(width: NotchTheme.controlHeight, height: NotchTheme.controlHeight)
-                .contentShape(Circle())
-                .background(isMenuHovered ? NotchPalette.hoverOverlay : Color.clear, in: RoundedRectangle(cornerRadius: NotchRadius.s))
-                .onHover { isMenuHovered = $0 }
-                .notchHelp("更多操作")
-                .accessibilityLabel("更多录音操作")
+            if item.processingStatus != .ready {
+                Text("·").foregroundStyle(NotchPalette.textTertiary)
+                Text(item.processingStatus.displayLabel)
+                    .foregroundStyle(NotchPalette.warning)
             }
-            .fixedSize(horizontal: true, vertical: false)
+        } primary: {
+            summaryButton(for: item.id, available: canSummarize, emptyMessage: emptyMessage)
+        } items: {
+            Button("智能命名", systemImage: "sparkles") {
+                store.renameRecordingSmartly(id: item.id)
+            }
+            .disabled(!hasTranscript || item.processingStatus == .naming)
+            Button("在访达中显示", systemImage: "folder") {
+                store.revealRecordingInFinder(id: item.id)
+            }
+            Button("复制转写文本", systemImage: "doc.on.doc") {
+                guard hasTranscript else { return }
+                NSPasteboard.general.clearContents()
+                let copied = NSPasteboard.general.setString(item.transcript, forType: .string)
+                store.showNotice(copied ? "已复制转写文本" : "复制失败，请重试")
+            }
+            .disabled(!hasTranscript)
         }
     }
 
@@ -241,46 +144,14 @@ struct RecordingDetailStageView: View {
             title = failure == nil ? "总结到笔记" : "重试总结"
             hint = available ? (failure ?? "选择总结样式并生成笔记") : emptyMessage
         }
-        return Button {
+        return ReadingCardAction(symbol: running ? "hourglass" : "doc.text", title: title,
+                                 running: running, enabled: enabled) {
             if needsSave {
                 store.retrySummarySave(for: id)
             } else {
                 store.openRecordingSummarySheet(for: id)
             }
-        } label: {
-            HStack(spacing: 6) {
-                NotchSymbol(name: running ? "hourglass" : "doc.text",
-                            color: enabled || running ? NotchPalette.accent : NotchPalette.textDisabled)
-                    .frame(width: 12)
-                    .accessibilityHidden(true)
-                Group {
-                    if running { Text(title).foregroundStyle(NotchPalette.textPrimary) }
-                    else { Text(title) }
-                }
-                .lineLimit(1)
-                .frame(minWidth: 58)
-            }
         }
-        .buttonStyle(NotchButtonStyle(role: .primary))
-        .fixedSize()
-        .disabled(!enabled)
         .notchHelp(!running && store.isGeneratingSummary ? "另一条录音正在生成笔记" : hint)
-    }
-
-    private func beginTitleEdit(for item: RecordingItem) {
-        draftTitle = item.title
-        editingTitleRecordingID = item.id
-        DispatchQueue.main.async { isTitleFieldFocused = true }
-    }
-
-    private func commitTitleEdit(for item: RecordingItem) {
-        store.renameRecording(id: item.id, title: draftTitle)
-        editingTitleRecordingID = nil
-        isTitleFieldFocused = false
-    }
-
-    private func cancelTitleEdit() {
-        editingTitleRecordingID = nil
-        isTitleFieldFocused = false
     }
 }

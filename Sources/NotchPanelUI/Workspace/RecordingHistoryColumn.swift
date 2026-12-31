@@ -164,18 +164,20 @@ private struct RecordingRowView: View {
     let onDelete: () -> Void
 
     @Environment(\.recordingLayout) private var layout
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var isHovering = false
 
     var body: some View {
         let activeCategory = ContentCategoryScope.normalizedCategoryName(item.groupName)
         let duration = NotchFormatters.clockDuration(item.durationSeconds)
+        let style = ReadingSidebarStyle(selected: isSelected, hovered: isHovering, contrast: contrast)
         HStack(spacing: 2) {
             Button(action: onSelect) {
                 VStack(alignment: .leading, spacing: NotchTheme.sidebarLineSpacing) {
                         Text(item.title)
                             .font(isSelected ? NotchType.bodySemibold : NotchType.body)
-                            .foregroundStyle(NotchPalette.textPrimary)
+                            .foregroundStyle(style.title)
                             .lineLimit(1)
                         HStack(spacing: 5) {
                             if item.processingStatus != .ready {
@@ -187,12 +189,12 @@ private struct RecordingRowView: View {
                             }
                             CategoryDateLabel(
                                 category: showCategoryBadge && item.processingStatus == .ready ? activeCategory : nil,
-                                date: item.createdAt
+                                date: item.createdAt, color: style.metadata
                             )
-                        Text("·").foregroundStyle(NotchPalette.textTertiary)
+                        Text("·").foregroundStyle(style.metadata)
                         Text(duration)
                             .font(NotchType.captionMono)
-                            .foregroundStyle(NotchPalette.textTertiary)
+                            .foregroundStyle(style.metadata)
                             .fixedSize()
                     }
                 }
@@ -224,7 +226,7 @@ private struct RecordingRowView: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, layout.isCompact ? 4 : 8)
-        .notchSelectionRow(selected: isSelected, hovered: isHovering)
+        .readingSidebarRow(style)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isSelected)
         .onHover { isHovering = $0 }
         .contextMenu {
