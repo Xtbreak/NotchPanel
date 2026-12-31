@@ -312,7 +312,7 @@ public struct NotchMoreMenuButton: View {
                     }
                     .padding(NotchSpace.xxs)
                     .frame(width: menuWidth)
-                    .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
+                    .notchFloatingSurface(cornerRadius: NotchRadius.m)
                     .offset(y: NotchTheme.controlHeight + NotchSpace.xxs)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
                     .zIndex(20)

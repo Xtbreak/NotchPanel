@@ -153,14 +153,7 @@ struct SettingsInsetControl: ViewModifier {
             : (focused ? NotchPalette.focusColor(for: contrast) : NotchPalette.borderColor(for: contrast, strong: hovered))
         content
             .frame(height: NotchTheme.controlHeight)
-            .background(
-                LinearGradient(
-                    colors: [NotchPalette.inset, NotchPalette.canvas],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
-                in: shape
-            )
+            .background(NotchPalette.inset, in: shape)
             .overlay {
                 shape.strokeBorder(border, lineWidth: focused || contrast == .increased ? 1.5 : 0.75)
                     .allowsHitTesting(false)

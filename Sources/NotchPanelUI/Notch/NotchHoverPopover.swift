@@ -54,8 +54,7 @@ public struct NotchHoverPopoverView: View {
         .frame(maxHeight: availableSize.height, alignment: .top)
         .background {
             RoundedRectangle(cornerRadius: NotchRadius.notch, style: .continuous)
-                .fill(LinearGradient(colors: [NotchTheme.notchBlack, NotchPalette.canvas],
-                                     startPoint: .top, endPoint: .bottom))
+                .fill(NotchPalette.canvas)
         }
         .overlay {
             RoundedRectangle(cornerRadius: NotchRadius.notch, style: .continuous)

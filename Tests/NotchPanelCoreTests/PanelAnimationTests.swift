@@ -79,8 +79,8 @@ struct PanelAnimationTests {
         #expect(value(inset - 1, height / 2) < value(inset - distance, height / 2))
     }
 
-    @Test("工作台遮罩与阴影共用起点、终点和时长，收起不等待内容退场", arguments: [false, true])
-    func topAnchoredPaths(solid: Bool) throws {
+    @Test("工作台遮罩与阴影共用起点、终点和时长，收起不等待内容退场")
+    func topAnchoredPaths() throws {
         let frame = CGRect(x: 110, y: 80, width: 896, height: 500)
         let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
@@ -96,13 +96,13 @@ struct PanelAnimationTests {
         let panel = window.convertToScreen(CGRect(x: 28, y: 32, width: 840, height: 468))
         let bar = window.convertToScreen(CGRect(x: 327, y: 468, width: 213, height: 32))
         let animator = NotchShellMorphAnimator()
-        let surface = NotchShellMorphAnimator.Surface.workspace(bar: bar, panel: panel, solid: solid)
+        let surface = NotchShellMorphAnimator.Surface.workspace(bar: bar, panel: panel)
         defer { animator.cancel(shell: shell, content: body) }
         for opening in [true, false] {
             animator.run(opening: opening, surface: surface, shell: shell, content: body, reduceMotion: false)
-            let backing = try #require(shell.layer?.sublayers?.compactMap { $0 as? CAGradientLayer }.first)
-            #expect((backing.colors == nil) == solid)
-            #expect((backing.backgroundColor != nil) == solid)
+            let backing = try #require(shell.layer?.sublayers?.first)
+            #expect(type(of: backing) == CALayer.self)
+            #expect(backing.backgroundColor == NSColor.black.cgColor)
             let center = CGPoint(x: shell.bounds.midX, y: shell.bounds.midY)
             if opening {
                 #expect(!animator.acceptsClick(at: center, shell: shell, content: body))

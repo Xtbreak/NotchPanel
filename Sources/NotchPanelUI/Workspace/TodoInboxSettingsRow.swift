@@ -66,7 +66,7 @@ struct TodoInboxSettingsRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, NotchSpace.xs)
-        .notchFloatingSurface(cornerRadius: NotchRadius.s, useMaterial: false)
+        .notchFloatingSurface(cornerRadius: NotchRadius.s)
     }
 
     private func dismiss() {

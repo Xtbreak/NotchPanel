@@ -140,7 +140,7 @@ private struct TodoQuadrantCard: View {
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .notchFloatingSurface(cornerRadius: NotchRadius.s, useMaterial: false)
+                                    .notchFloatingSurface(cornerRadius: NotchRadius.s)
                                 }
                             }
                         }

@@ -275,7 +275,7 @@ public final class WorkspacePanelController {
             morph.cancel(shell: animContainer, content: hostingView, visibleFrame: contentFrame)
         } else {
             let surface = NotchShellMorphAnimator.Surface.workspace(
-                bar: geometry.collapsedBarFrame, panel: contentFrame, solid: store.selectedTab.usesReadingCard
+                bar: geometry.collapsedBarFrame, panel: contentFrame
             )
             morph.run(opening: true, surface: surface, shell: animContainer, content: hostingView)
         }
@@ -312,8 +312,7 @@ public final class WorkspacePanelController {
         }
 
         let surface = NotchShellMorphAnimator.Surface.workspace(
-            bar: hostingView.rootView.geometry.collapsedBarFrame, panel: visiblePanelFrame,
-            solid: store.selectedTab.usesReadingCard
+            bar: hostingView.rootView.geometry.collapsedBarFrame, panel: visiblePanelFrame
         )
         morph.run(opening: false, surface: surface, shell: animContainer, content: hostingView) { [weak self] in
             guard let self, !self.store.isWorkspaceExpanded else { return }

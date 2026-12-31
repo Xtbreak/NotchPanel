@@ -26,9 +26,9 @@ struct ReadingAndTodoStyleTests {
         #expect(LiveMarkdownStyler.bodyColor == NSColor(NotchPalette.rgb(0xEBECEE)))
     }
 
-    @Test("两页共用分栏位置，右侧纯色卡片四边有描边且与外框留有间距",
-          arguments: [WorkspaceTab.notes, .recordings], [610, 720, 840])
-    func readingCard(tab: WorkspaceTab, width: Int) throws {
+    @Test("五页顶栏下方均为纯色，笔记和录音使用同位描边卡片",
+          arguments: WorkspaceTab.allCases, [610, 720, 840])
+    func workspaceSurface(tab: WorkspaceTab, width: Int) throws {
         _ = NSApplication.shared
         let store = AppStore(services: MockServiceContainer.makeDefault())
         defer { store.shutdown() }
@@ -57,14 +57,17 @@ struct ReadingAndTodoStyleTests {
             let color = try #require(image.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB))
             return Int((255 * color.greenComponent).rounded())
         }
-        let edge = width == 840 ? 244 : (width == 720 ? 238 : 204)
-        let inside = try green(edge + 5, 200)
-        let outside = try green(edge - 3, 200)
-        #expect(inside > outside + 5)
-        // 从顶栏下第一行到卡片底部，左右留白均为同一纯色。
+        // 顶栏下第一行至底部的留白应为纯色，首尾包含旧版过渡区域。
+        let outside = try green(width - 4, 200)
+        #expect(outside > 10)
         for y in [40, 44, 50, 62, 80, 260, 435] {
             #expect(try green(width - 4, y) == outside)
         }
+        guard tab == .notes || tab == .recordings else { return }
+        let edge = width == 840 ? 244 : (width == 720 ? 238 : 204)
+        let inside = try green(edge + 5, 200)
+        #expect(try green(edge - 3, 200) == outside)
+        #expect(inside > outside + 5)
         // 顶部和底部沿卡片内侧空白取样，避免采到按钮、标题和滚动内容。
         for y in [62, 75, 85, 260, 435] {
             #expect(abs(try green(edge + 5, y) - inside) <= 3)

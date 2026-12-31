@@ -1,10 +1,6 @@
 import NotchPanelCore
 import SwiftUI
 
-extension WorkspaceTab {
-    var usesReadingCard: Bool { self == .notes || self == .recordings }
-}
-
 /// 刘海一体顶栏与深灰工作台。开口 U 型描边避免顶部白边。
 public struct WorkspaceRootView: View {
     @Bindable public var store: AppStore
@@ -13,7 +9,6 @@ public struct WorkspaceRootView: View {
     let shadowHorizontalPadding: CGFloat
     let shadowBottomPadding: CGFloat
 
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -33,14 +28,6 @@ public struct WorkspaceRootView: View {
 
     private var headerHeight: CGFloat {
         max(geometry.notchHeight, 40)
-    }
-
-    private func panelStroke(lip: Bool = false) -> AnyShapeStyle {
-        if store.selectedTab.usesReadingCard {
-            return AnyShapeStyle(NotchPalette.borderColor(for: contrast, strong: lip))
-        }
-        return AnyShapeStyle(lip ? NotchTheme.notchLipStroke(contrast: contrast)
-                                 : NotchTheme.openTopPanelBorderStroke(contrast: contrast))
     }
 
     private var leftWingWidth: CGFloat {
@@ -115,22 +102,8 @@ public struct WorkspaceRootView: View {
         }
         .frame(width: panelFrame.width, height: panelFrame.height)
         .background {
-            if store.selectedTab.usesReadingCard {
-                NotchPalette.canvas.overlay(alignment: .top) {
-                    NotchTheme.notchBlack.frame(height: headerHeight)
-                }
-            } else {
-                ZStack(alignment: .top) {
-                    if !reduceTransparency {
-                        VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                            .padding(.top, 12)
-                    }
-                    NotchTheme.graphitePanelTint(
-                        notchHeight: headerHeight,
-                        totalHeight: panelFrame.height,
-                        reduceTransparency: reduceTransparency
-                    )
-                }
+            NotchPalette.canvas.overlay(alignment: .top) {
+                NotchTheme.notchBlack.frame(height: headerHeight)
             }
         }
         .tint(NotchPalette.accent)
@@ -161,7 +134,7 @@ public struct WorkspaceRootView: View {
         .clipShape(clipShape)
         .overlay {
             OpenTopPanelBorderShape(bottomRadius: NotchRadius.panel)
-                .stroke(panelStroke(), lineWidth: contrast == .increased ? 1.0 : 0.75)
+                .stroke(NotchPalette.borderColor(for: contrast), lineWidth: contrast == .increased ? 1.0 : 0.75)
         }
         .padding(.horizontal, shadowHorizontalPadding)
         .padding(.bottom, shadowBottomPadding)
@@ -220,7 +193,7 @@ public struct WorkspaceRootView: View {
             .padding(.leading, NotchSpace.sm)
             .padding(.trailing, NotchSpace.xs)
             .padding(.vertical, 5)
-            .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
+            .notchFloatingSurface(cornerRadius: NotchRadius.m)
             .padding(.horizontal, NotchSpace.sm)
             .padding(.bottom, store.selectedTab == .todo ? 56 : NotchSpace.sm)
             .transition(NotchMotion.arrival(reduceMotion: reduceMotion))
@@ -230,7 +203,7 @@ public struct WorkspaceRootView: View {
                 .foregroundStyle(NotchPalette.textPrimary)
                 .padding(.horizontal, NotchSpace.sm)
                 .padding(.vertical, 6)
-                .notchFloatingSurface(cornerRadius: NotchRadius.m, useMaterial: false)
+                .notchFloatingSurface(cornerRadius: NotchRadius.m)
                 .padding(.horizontal, NotchSpace.lg)
                 .padding(.bottom, store.selectedTab == .todo ? 56 : NotchSpace.sm)
                 .allowsHitTesting(false)
@@ -279,7 +252,7 @@ public struct WorkspaceRootView: View {
 
                 OpenTopPanelBorderShape(bottomRadius: NotchRadius.m)
                     .stroke(
-                        panelStroke(lip: true),
+                        NotchPalette.borderColor(for: contrast, strong: true),
                         lineWidth: contrast == .increased ? 1.0 : 0.75
                     )
                     .frame(width: centerNotchReserveWidth, height: min(headerHeight, geometry.notchHeight + 2))

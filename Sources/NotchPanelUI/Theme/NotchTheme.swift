@@ -114,79 +114,6 @@ public enum NotchTheme {
         if percent >= 60 { return NotchPalette.warning }
         return NotchPalette.success
     }
-
-    // MARK: - 面板开口 U 型外描边与刘海品牌唇线
-    public static func openTopPanelBorderStroke(contrast: ColorSchemeContrast = .standard) -> LinearGradient {
-        let boost: Double = contrast == .increased ? 2.2 : 1.0
-        return LinearGradient(
-            stops: [
-                .init(color: Color.white.opacity(0.0), location: 0.0),
-                .init(color: Color.white.opacity(min(0.28, 0.05 * boost)), location: 0.14),
-                .init(color: Color.white.opacity(min(0.32, 0.08 * boost)), location: 0.65),
-                .init(color: Color.white.opacity(min(0.36, 0.10 * boost)), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    public static var openTopPanelBorderStroke: LinearGradient {
-        openTopPanelBorderStroke(contrast: .standard)
-    }
-
-    public static func notchLipStroke(contrast: ColorSchemeContrast = .standard) -> LinearGradient {
-        let boost: Double = contrast == .increased ? 1.8 : 1.0
-        return LinearGradient(
-            stops: [
-                .init(color: Color.white.opacity(0.0), location: 0.0),
-                .init(color: Color.white.opacity(min(0.32, 0.09 * boost)), location: 0.25),
-                .init(color: Color.white.opacity(min(0.40, 0.16 * boost)), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    public static func cardSpecularStroke(
-        highlighted: Bool = false,
-        contrast: ColorSchemeContrast = .standard
-    ) -> LinearGradient {
-        let topAlpha: Double = contrast == .increased
-            ? (highlighted ? 0.30 : 0.20)
-            : (highlighted ? 0.14 : 0.08)
-        let midAlpha: Double = contrast == .increased
-            ? (highlighted ? 0.22 : 0.14)
-            : (highlighted ? 0.09 : 0.055)
-        return LinearGradient(
-            stops: [
-                .init(color: Color.white.opacity(topAlpha), location: 0.0),
-                .init(color: Color.white.opacity(midAlpha), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
-
-    /// 顶部纯黑刘海自然延展至 #0E0F11 墨岩主底（降低透明度偏好开启时切换为全不透明底）
-    public static func graphitePanelTint(
-        notchHeight: CGFloat,
-        totalHeight: CGFloat,
-        reduceTransparency: Bool = false
-    ) -> LinearGradient {
-        let notchStop = min(0.18, max(0.06, notchHeight / max(totalHeight, 1)))
-        let blendStop = min(0.28, notchStop + 0.07)
-        let bodyAlpha: Double = reduceTransparency ? 1.0 : 0.96
-        return LinearGradient(
-            stops: [
-                .init(color: Color.black, location: 0.0),
-                .init(color: Color.black.opacity(reduceTransparency ? 1.0 : 0.99), location: notchStop),
-                .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: blendStop),
-                .init(color: NotchPalette.canvas.opacity(bodyAlpha), location: 1.0),
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-    }
 }
 
 /// 开口顶部 U 型描边路径：仅绘制左、底、右三边与底部圆角，绝不在顶部 y=0 处画白线
@@ -289,7 +216,7 @@ public struct ObsidianCardModifier: ViewModifier {
             }
             .overlay {
                 shape.strokeBorder(
-                    NotchTheme.cardSpecularStroke(highlighted: isHovered || isSelected, contrast: contrast),
+                    NotchPalette.borderColor(for: contrast, strong: isHovered || isSelected),
                     lineWidth: contrast == .increased ? 1.0 : 0.75
                 )
                 .animation(reduceMotion ? nil : NotchMotion.fast, value: isHovered)

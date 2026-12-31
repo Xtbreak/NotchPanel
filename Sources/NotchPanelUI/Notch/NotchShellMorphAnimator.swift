@@ -15,12 +15,12 @@ enum WorkspaceShadow {
 @MainActor
 final class NotchShellMorphAnimator {
     enum Surface {
-        case workspace(bar: CGRect, panel: CGRect, solid: Bool = false)
+        case workspace(bar: CGRect, panel: CGRect)
         case popover
     }
 
     private let mask = CAShapeLayer()
-    private let backing = CAGradientLayer()
+    private let backing = CALayer()
     private weak var shadowLayer: CALayer?
     private var generation: UInt64 = 0
     private(set) var running = false
@@ -53,11 +53,9 @@ final class NotchShellMorphAnimator {
         let small: CGRect
         let full: CGRect
         let popover: Bool
-        let solid: Bool
         let shadow: CALayer?
         switch surface {
-        case let .workspace(bar, panel, useSolid):
-            solid = useSolid
+        case let .workspace(bar, panel):
             guard let window = shell.window else {
                 running = false
                 completion()
@@ -76,7 +74,6 @@ final class NotchShellMorphAnimator {
             // 首次 orderFront 前 AppKit 尚未挂接 CALayer 树，视图层级此时已经可靠。
             shadow = shell.superview?.layer
         case .popover:
-            solid = false
             small = CGRect(x: bounds.midX - 14, y: flipped ? bounds.minY : bounds.maxY - 8,
                            width: 28, height: 8)
             full = bounds
@@ -149,25 +146,7 @@ final class NotchShellMorphAnimator {
         backing.frame = full
         backing.cornerRadius = popover ? NotchRadius.notch : 0
         backing.cornerCurve = .continuous
-        backing.backgroundColor = solid ? NSColor.black.cgColor : nil
-        if solid {
-            backing.colors = nil
-            backing.locations = nil
-        } else if popover {
-            // 与额度浮层共用从刘海黑到工作台底色的渐变，淡入时不闪灰。
-            backing.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
-            backing.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
-            backing.colors = [NSColor.black.cgColor, NSColor(NotchPalette.canvas).cgColor]
-            backing.locations = nil
-        } else {
-            let base = NSColor(NotchPalette.canvas).cgColor
-            let black = NSColor.black.cgColor
-            let stop = min(0.13, max(0.02, max(small.height, 32) / max(full.height, 1)))
-            backing.startPoint = CGPoint(x: 0.5, y: flipped ? 0 : 1)
-            backing.endPoint = CGPoint(x: 0.5, y: flipped ? 1 : 0)
-            backing.colors = [black, black, base, base]
-            backing.locations = [0, NSNumber(value: Double(stop)), NSNumber(value: Double(stop + 0.043)), 1]
-        }
+        backing.backgroundColor = popover ? NSColor(NotchPalette.canvas).cgColor : NSColor.black.cgColor
         if backing.superlayer == nil { host.insertSublayer(backing, at: 0) }
         backing.opacity = opening ? 0 : 1
         let blend = Timing(duration: 0.04, delay: opening ? reveal.delay + reveal.duration - 0.04 : 0,

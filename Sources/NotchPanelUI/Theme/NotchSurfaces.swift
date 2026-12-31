@@ -38,14 +38,9 @@ struct NotchMedallion: View {
         NotchSymbol(name: symbol, color: tint)
             .font(.system(size: (size * 0.46).rounded(), weight: .semibold))
             .frame(width: size, height: size)
-            .background {
-                Circle().fill(LinearGradient(
-                    colors: [NotchPalette.raised, NotchPalette.surface3],
-                    startPoint: .top, endPoint: .bottom
-                ))
-            }
+            .background(NotchPalette.raised, in: Circle())
             .overlay {
-                Circle().strokeBorder(NotchTheme.cardSpecularStroke(highlighted: true, contrast: contrast), lineWidth: 1)
+                Circle().strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 1)
             }
             .accessibilityHidden(true)
     }

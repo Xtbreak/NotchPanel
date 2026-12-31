@@ -72,7 +72,7 @@ public struct RecordingSummarySheetView: View {
         .padding(.horizontal, NotchSpace.md)
         .padding(.vertical, compact ? NotchSpace.xs : NotchSpace.sm)
         .frame(maxWidth: 752, maxHeight: 352)
-        .notchFloatingSurface(cornerRadius: NotchRadius.l, useMaterial: false)
+        .notchFloatingSurface(cornerRadius: NotchRadius.l)
         .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, 6)
         .preferredColorScheme(.dark)

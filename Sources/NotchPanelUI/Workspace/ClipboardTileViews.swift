@@ -121,12 +121,12 @@ struct ClipboardGridTile: View {
         }
         .contentShape(shape)
         .onTapGesture(perform: onSelect)
-        // 图片和渐变共用一条裁剪边界。底栏按钮在选择手势上方，避免操作时触发粘贴。
+        // 底栏按钮在选择手势上方，避免操作时触发粘贴。
         .overlay(alignment: .bottom) { footer }
 
         Group {
             if item.kind == .image {
-                // 只栅格化蒙版，让图片与底栏渐变共用一次圆角抗锯齿，避免浅色边缘透出。
+                // 图片和底栏共用圆角蒙版，避免白色缩略图在边缘透出。
                 content.mask { shape.fill(.white).drawingGroup() }
             } else {
                 content.clipShape(shape)
@@ -227,28 +227,10 @@ struct ClipboardGridTile: View {
             }
         }
         .padding(.horizontal, isHovering ? 6 : 10)
-        .padding(.top, isImage ? 18 : 4)
-        .padding(.bottom, isImage ? 8 : 7)
+        .padding(.top, isImage ? 6 : 4)
+        .padding(.bottom, isImage ? 6 : 7)
         .padding(1)
-        .background {
-            if isImage {
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(0.0),
-                        Color.black.opacity(isHovering ? 0.62 : 0.42),
-                        Color.black.opacity(isHovering ? 0.88 : 0.72),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            } else if isHovering {
-                LinearGradient(
-                    colors: [NotchPalette.surface2.opacity(0.0), NotchPalette.surface2.opacity(0.96)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-        }
+        .background(isImage || isHovering ? NotchPalette.surface2 : Color.clear)
         .animation(NotchMotion.resolve(NotchMotion.fast, reduceMotion: reduceMotion), value: isHovering)
     }
 

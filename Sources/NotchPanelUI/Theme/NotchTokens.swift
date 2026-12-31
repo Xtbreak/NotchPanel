@@ -182,24 +182,12 @@ public enum NotchMotion {
 /// 唯一浮层阴影修饰器：卡片禁用阴影，仅浮层/菜单/弹窗使用
 public struct NotchFloatingSurfaceModifier: ViewModifier {
     let cornerRadius: CGFloat
-    let useMaterial: Bool
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background {
-                ZStack {
-                    if useMaterial && !reduceTransparency {
-                        VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                    }
-                    LinearGradient(colors: [NotchPalette.raised, NotchPalette.surface3],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                        .opacity(reduceTransparency || !useMaterial ? 1.0 : 0.97)
-                }
-                .clipShape(shape)
-            }
+            .background(NotchPalette.surface3, in: shape)
             .overlay {
                 shape.strokeBorder(NotchPalette.borderColor(for: contrast, strong: true), lineWidth: 0.75)
             }
@@ -286,11 +274,8 @@ public struct NotchSwitchToggleStyle: ToggleStyle {
 }
 
 extension View {
-    public func notchFloatingSurface(
-        cornerRadius: CGFloat = NotchRadius.l,
-        useMaterial: Bool = true
-    ) -> some View {
-        modifier(NotchFloatingSurfaceModifier(cornerRadius: cornerRadius, useMaterial: useMaterial))
+    public func notchFloatingSurface(cornerRadius: CGFloat = NotchRadius.l) -> some View {
+        modifier(NotchFloatingSurfaceModifier(cornerRadius: cornerRadius))
     }
 
     public func notchFocusRing(_ isFocused: Bool, cornerRadius: CGFloat = NotchRadius.s) -> some View {
