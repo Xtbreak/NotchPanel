@@ -7,6 +7,7 @@ struct TodoRowView: View {
     let item: TodoItem
     let compact: Bool
     let accentColor: Color
+    let onCompletion: (CGPoint) -> Void
 
     private var edit: TodoInlineDraft? {
         guard let draft = store.editingTodo, draft.id == item.id else { return nil }
@@ -25,7 +26,10 @@ struct TodoRowView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            checkButton
+            GeometryReader { proxy in
+                checkButton(in: proxy)
+            }
+            .frame(width: 24, height: 24)
             Text(item.text)
                 .font(NotchType.body)
                 .foregroundStyle(item.isDone ? NotchPalette.textTertiary : NotchPalette.textPrimary)
@@ -99,8 +103,14 @@ struct TodoRowView: View {
         }
     }
 
-    private var checkButton: some View {
-        Button(action: { store.toggleTodoDone(id: item.id) }) {
+    private func checkButton(in proxy: GeometryProxy) -> some View {
+        Button {
+            let frame = proxy.frame(in: .named(item.priority))
+            store.toggleTodoDone(id: item.id)
+            guard !reduceMotion, !item.isDone,
+                  store.todoBoard.items.first(where: { $0.id == item.id })?.isDone == true else { return }
+            onCompletion(CGPoint(x: frame.midX, y: frame.midY))
+        } label: {
             ZStack {
                 if item.isDone {
                     Circle().fill(accentColor)

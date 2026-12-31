@@ -34,9 +34,10 @@ public struct TodoWorkspaceView: View {
             workspaceExpanded: store.isWorkspaceExpanded,
             onRenameCategory: { store.renameTodoCategory(priority, name: $0) },
             onAdd: { text, deadline in store.addTodo(priority: priority, text: text, deadline: deadline) },
-            row: { item, compact in
+            row: { item, compact, onCompletion in
                 TodoRowView(store: store, item: item, compact: compact,
-                            accentColor: NotchTheme.priorityColor(priority.rawValue))
+                            accentColor: NotchTheme.priorityColor(priority.rawValue),
+                            onCompletion: onCompletion)
             },
             onClearDone: { store.clearDoneTodos(in: priority) },
             onDropTodo: { id in store.moveTodo(id: id, to: priority) }
@@ -72,7 +73,7 @@ private struct TodoQuadrantCard: View {
     let workspaceExpanded: Bool
     let onRenameCategory: (String) -> Void
     let onAdd: (String, Date?) -> Void
-    let row: (TodoItem, Bool) -> TodoRowView
+    let row: (TodoItem, Bool, @escaping (CGPoint) -> Void) -> TodoRowView
     let onClearDone: () -> Void
     let onDropTodo: (UUID) -> Void
 
@@ -86,6 +87,7 @@ private struct TodoQuadrantCard: View {
     @ViewState private var isInputHovered = false
     @ViewState private var isDeadlineButtonHovered = false
     @ViewState private var isTargeted = false
+    @ViewState private var ripples: [TodoCheckRipple.Event] = []
     @FocusState private var clearFocused: Bool
     @FocusState private var isCategoryFocused: Bool
     @FocusState private var isInputFocused: Bool
@@ -123,7 +125,10 @@ private struct TodoQuadrantCard: View {
                             .transition(.opacity)
                         } else {
                             ForEach(items) { item in
-                                row(item, compact)
+                                row(item, compact) { center in
+                                    guard workspaceExpanded, !reduceMotion else { return }
+                                    ripples.append(.init(center: center))
+                                }
                                 .transition(.opacity)
                                 .draggable(item.id.uuidString) {
                                     HStack(spacing: 6) {
@@ -143,6 +148,18 @@ private struct TodoQuadrantCard: View {
                     .animation(reduceMotion ? nil : NotchMotion.fast, value: itemOrder)
                 }
                 .notchScroll()
+                .overlay {
+                    ForEach(ripples) { event in
+                        TodoCheckRipple(event: event, color: accentColor) {
+                            ripples.removeAll { $0.id == event.id }
+                        }
+                    }
+                }
+                .coordinateSpace(name: priority)
+                .onChange(of: workspaceExpanded && !reduceMotion) { _, enabled in
+                    if !enabled { ripples.removeAll() }
+                }
+                .onDisappear { ripples.removeAll() }
             }
 
             quietAddBar
@@ -150,11 +167,7 @@ private struct TodoQuadrantCard: View {
         .padding(.horizontal, NotchSpace.sm)
         .padding(.vertical, NotchSpace.sm)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .obsidianCard(
-            cornerRadius: NotchTheme.cardCornerRadius,
-            isHovered: isCardHovered || isTargeted,
-            isSelected: isTargeted
-        )
+        .background { TodoCardSurface(hovered: isCardHovered, targeted: isTargeted) }
         .overlay {
             RoundedRectangle(cornerRadius: NotchTheme.cardCornerRadius, style: .continuous)
                 .strokeBorder(accentColor.opacity(isTargeted ? 0.62 : 0.0), lineWidth: 1.25)
